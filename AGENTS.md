@@ -581,7 +581,13 @@ current revision, fully prepare the candidate before saving it, and append the v
 with its safe audit event in one transaction. Conflicts return
 `409 configuration.revision_conflict`. Successful saves publish immediately on the receiving
 replica. Capacity changes are saved with `activation: restart_required` and retain the
-current runtime until restart. Pinned requests, bodies, mirrors, and WebSockets keep
+current runtime until restart. If durable quota definitions also change, the admin
+response includes `durableQuotaWarning` (affected names and restart advice), the
+server logs it, and the Console shows a persistent localized warning. The first
+replica starting that document activates its definitions (scale-up, crash recovery,
+or rolling restart); other replicas fail new reservations for retired definitions
+with `503 gateway.limiter_unavailable` until restarted. Restart all replicas together.
+Pinned requests, bodies, mirrors, and WebSockets keep
 their generation. Replacing TLS files alone does not reload prepared transports.
 Publication retains the active pools for upstreams with the same target URLs,
 protocols, effective connect timeout, and loaded TLS material.

@@ -169,6 +169,7 @@ async fn updates_publish_after_saving_and_stale_revisions_change_neither_documen
         assert_eq!(response.status(), StatusCode::OK);
         let saved = json_body(response).await;
         assert_eq!(saved["activation"], "applied");
+        assert!(saved.get("durableQuotaWarning").is_none());
         assert_eq!(saved["version"], 2);
         assert_ne!(saved["revision"], initial.revision);
         assert_eq!(saved["updatedBy"], context().actor().id().unwrap());
@@ -388,6 +389,7 @@ async fn capacity_changes_are_saved_for_restart_without_publishing() {
         assert_eq!(response.status(), StatusCode::OK);
         let saved = json_body(response).await;
         assert_eq!(saved["activation"], "restart_required");
+        assert!(saved.get("durableQuotaWarning").is_none());
         assert_eq!(saved["version"], 2);
         assert!(Arc::ptr_eq(&active, &gate.snapshot()));
         let stored = db::get_active_config_document(ConfigKind::Gateway)
@@ -398,6 +400,88 @@ async fn capacity_changes_are_saved_for_restart_without_publishing() {
         let restarted = crate::gate::test_support::gate(raw);
         assert_eq!(restarted.resources.budgets.primary_concurrency, 2048);
         assert_eq!(restarted.snapshot().core.graph.routers[0].service, "ready");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn restart_required_saves_warn_only_about_changed_durable_quota_definitions() {
+    with_test_database(async {
+        let mut original = routed_config();
+        for name in ["daily", "monthly", "unchanged"] {
+            original["limits"][name] = json!({
+                "strategy": "quota_tracker",
+                "params": {"limit": 100, "period": "day", "timezone": "UTC"},
+            });
+        }
+        original["limits"]["hourly"] = json!({
+            "strategy": "quota_tracker", "params": {"limit": 100, "period": "hour"},
+        });
+        let initial = seed(
+            ConfigKind::Gateway,
+            serde_json::from_value::<Config>(original.clone())
+                .unwrap()
+                .to_yaml_string()
+                .unwrap(),
+        )
+        .await;
+        let gate = Arc::new(
+            Gate::new(
+                Arc::new(lim::State::new()),
+                crate::gate::prepare_config(serde_json::from_value(original.clone()).unwrap())
+                    .unwrap(),
+                gate::PolicySnapshot::default(),
+                Some(Arc::new(crate::gate::limits::SqlQuotaLedger::new(
+                    db::service(),
+                ))),
+            )
+            .unwrap(),
+        );
+        let active = gate.snapshot();
+        let app = router(gate.clone());
+        let mut revision = initial.revision;
+        for change_quotas in [false, true, true, false] {
+            let mut config = original.clone();
+            config["runtime"]["primary_concurrency"] = json!(2048);
+            // Short quota changes never retire a durable definition.
+            config["limits"]["hourly"]["params"]["limit"] = json!(200);
+            if change_quotas {
+                config["limits"]["daily"]["params"]["limit"] = json!(200);
+                config["limits"]["monthly"]["params"]["period"] = json!("month");
+                config["limits"]["monthly"]["params"]["anchor_day"] = json!(15);
+            }
+            let response = app
+                .clone()
+                .oneshot(request(
+                    "PUT",
+                    "/admin/configurations",
+                    Some(json!({"revision": revision, "config": config})),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let saved = json_body(response).await;
+            assert_eq!(saved["activation"], "restart_required");
+            if change_quotas {
+                let warning = &saved["durableQuotaWarning"];
+                assert_eq!(warning["quotas"], json!(["daily", "monthly"]));
+                let message = warning["message"].as_str().unwrap();
+                for consequence in [
+                    "first replica",
+                    "scale-up",
+                    "crash",
+                    "rolling restart",
+                    "503 gateway.limiter_unavailable",
+                    "Restart all replicas together",
+                ] {
+                    assert!(message.contains(consequence), "{message}");
+                }
+            } else {
+                assert!(saved.get("durableQuotaWarning").is_none());
+            }
+            assert!(Arc::ptr_eq(&active, &gate.snapshot()));
+            revision = saved["revision"].as_str().unwrap().into();
+        }
     })
     .await;
 }

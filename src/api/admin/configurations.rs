@@ -4,7 +4,7 @@ use super::{
 };
 use crate::data::db;
 use crate::err::{ErrorCode, ErrorResponse};
-use crate::gate::{ConfigActivation, Gate, save_gateway_config};
+use crate::gate::{ConfigActivation, DurableQuotaRestartWarning, Gate, save_gateway_config};
 use ::db::ent::{ConfigDocument, ConfigKind};
 use axum::{
     Json,
@@ -60,6 +60,13 @@ pub struct UpdateConfigurationResponse {
     #[serde(flatten)]
     document: ConfigurationDocument,
     activation: ConfigActivation,
+    /// Present only for restart-required saves that change durable quota definitions.
+    /// Lists affected quotas and explains why all replicas should restart together.
+    #[serde(
+        rename = "durableQuotaWarning",
+        skip_serializing_if = "Option::is_none"
+    )]
+    durable_quota_warning: Option<DurableQuotaRestartWarning>,
 }
 
 #[utoipa::path(
@@ -102,7 +109,7 @@ pub async fn get_configurations(req: Request) -> Result<Response, ErrorResponse>
     request_body = UpdateConfigurationRequest,
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
-        (status = 200, description = "Configuration saved", body = UpdateConfigurationResponse),
+        (status = 200, description = "Configuration saved; restart-required changes to durable quotas include durableQuotaWarning", body = UpdateConfigurationResponse),
         (status = 400, description = "Invalid configuration", body = ErrorResponse),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
@@ -119,11 +126,11 @@ pub async fn update_configurations(mut req: Request) -> Result<Response, ErrorRe
         .cloned()
         .ok_or_else(|| ErrorResponse::internal("Gateway runtime extension is missing"))?;
     let payload: UpdateConfigurationRequest = extract_json(req).await?;
-    let (document, activation) =
-        save_gateway_config(gate, payload.config, payload.revision, context).await?;
+    let saved = save_gateway_config(gate, payload.config, payload.revision, context).await?;
     Ok(Json(UpdateConfigurationResponse {
-        document: ConfigurationDocument::from_document(document)?,
-        activation,
+        document: ConfigurationDocument::from_document(saved.document)?,
+        activation: saved.activation,
+        durable_quota_warning: saved.durable_quota_warning,
     })
     .into_response())
 }

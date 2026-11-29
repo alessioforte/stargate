@@ -348,6 +348,7 @@
     "apiKeyDeleted": "Chiave API eliminata",
     "gatewayConfigurationUpdateFailed": "Impossibile aggiornare la configurazione del gateway",
     "gatewayConfigurationRestartRequired": "Configurazione del gateway salvata. Riavvia Stargate per applicare le modifiche alle capacità.",
+    "gatewayConfigurationDurableQuotaWarning": "Configurazione del gateway salvata. Quote durevoli cambiate: {{quotas}}. La prima replica che si avvia, anche per scale-up, crash o riavvio progressivo, le attiva. Le repliche con le definizioni precedenti rispondono 503 quando prenotano nuovi lotti, fino al riavvio. Riavvia tutte le repliche insieme.",
     "gatewayConfigurationUpdated": "Configurazione del gateway aggiornata",
     "oauthClientCreateFailed": "Impossibile creare il client OAuth",
     "oauthClientCreated": "Client OAuth creato",
