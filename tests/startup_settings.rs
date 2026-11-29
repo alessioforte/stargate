@@ -27,6 +27,7 @@ fn assert_startup_fails(variable: &str, value: &str) {
         .env_remove("CORS_ORIGINS")
         .env_remove("TRUSTED_ORIGINS")
         .env_remove("OAUTH_CLIENT_CA_FILE")
+        .env_remove("OAUTH_CLIENT_ALLOWED_IPS")
         .env_remove("STORE_MAX_MEMORY_MB")
         .env_remove("CONFIG_PATH")
         .env_remove("DATA_PATH")
@@ -58,6 +59,7 @@ fn invalid_security_settings_stop_startup() {
         "OAUTH_CLIENT_CA_FILE",
         "/nonexistent/stargate-oauth-client-ca.pem",
     );
+    assert_startup_fails("OAUTH_CLIENT_ALLOWED_IPS", "10.0.0.0/8");
     if cfg!(feature = "edge") {
         assert_startup_fails("STORE_MAX_MEMORY_MB", "0");
         assert_startup_fails("DATA_PATH", "");

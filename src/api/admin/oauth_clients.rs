@@ -1078,6 +1078,12 @@ mod tests {
             create(serde_json::json!({"jwks": public_jwks()})).err(),
             Some(ErrorCode::OAuthClientJwksUnexpected)
         );
+        assert!(
+            create(serde_json::json!({
+                "tokenEndpointAuthMethod": method, "jwksUri": "http://[::1]:3000/jwks"
+            }))
+            .is_ok()
+        );
         assert!(!uses_client_secret(AUTH_METHOD_PRIVATE_KEY_JWT));
     }
 
@@ -1096,6 +1102,7 @@ mod tests {
         assert!(validate(None).is_ok());
         assert!(validate(Some("https://app.example/logout?x=1")).is_ok());
         assert!(validate(Some("http://localhost:3000/logout")).is_ok());
+        assert!(validate(Some("http://[::1]:3000/logout")).is_ok());
         for uri in [
             "http://app.example/logout",
             "https://app.example/logout#frag",
@@ -1110,6 +1117,7 @@ mod tests {
     fn initiate_login_uri_is_absolute_https_without_fragment() {
         let create_with = |uri: &str| create(serde_json::json!({ "initiateLoginUri": uri }));
         assert!(create_with("https://app.example/login?tenant=acme").is_ok());
+        assert!(create_with("http://[::1]:3000/login").is_ok());
         assert!(
             create_with("").is_ok(),
             "an empty value removes the endpoint"
@@ -1134,6 +1142,7 @@ mod tests {
             "https://app.example.com/cb".to_string(),
             "http://localhost:3000/cb".to_string(),
             "http://127.0.0.1:3000/cb".to_string(),
+            "http://[::1]:3000/cb".to_string(),
         ];
 
         assert!(validate_redirect_uris(&uris).is_ok());

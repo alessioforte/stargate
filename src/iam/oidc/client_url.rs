@@ -25,7 +25,7 @@ pub fn is_client_endpoint_url(uri: &str) -> bool {
 /// Whether plain HTTP is acceptable for this host: a loopback host, as for
 /// redirect URIs.
 pub fn is_loopback_host(host: Option<&str>) -> bool {
-    matches!(host, Some("localhost" | "127.0.0.1" | "::1"))
+    matches!(host, Some("localhost" | "127.0.0.1" | "[::1]"))
 }
 
 #[cfg(test)]
@@ -37,6 +37,7 @@ mod tests {
         assert!(is_client_endpoint_url("https://app.example/login"));
         assert!(is_client_endpoint_url("http://localhost:3000/login"));
         assert!(is_client_endpoint_url("http://127.0.0.1/login"));
+        assert!(is_client_endpoint_url("http://[::1]:3000/login"));
         assert!(!is_client_endpoint_url("http://app.example/login"));
         assert!(!is_client_endpoint_url(
             "https://app.example/login#fragment"
