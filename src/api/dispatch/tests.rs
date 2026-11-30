@@ -1,5 +1,9 @@
+use super::HostDispatch;
 use crate::{
-    api::server_router, conf::hosts::IamHosts, gate::test_support, srv::health::Lifecycle,
+    api::server_router,
+    conf::hosts::{IamHost, IamHosts},
+    gate::test_support,
+    srv::health::Lifecycle,
 };
 use axum::{Extension, Router, body::Body, response::Response};
 use http::{Request, StatusCode, Version};
@@ -60,6 +64,59 @@ async fn unrestricted_hosts_preserve_iam_routes() {
     let app = app(IamHosts::default(), 100, Lifecycle::default());
     for host in [Some("identity.example.com"), Some("api.example.com"), None] {
         assert_openapi(app.clone().oneshot(request("/docs", host)).await.unwrap()).await;
+    }
+}
+
+#[tokio::test]
+async fn host_dispatch_marks_only_requests_on_iam_hosts() {
+    async fn iam(request: Request<Body>) -> StatusCode {
+        if request.extensions().get::<IamHost>().is_some() {
+            StatusCode::OK
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
+    async fn gateway(request: Request<Body>) -> StatusCode {
+        if request.extensions().get::<IamHost>().is_some() {
+            StatusCode::INTERNAL_SERVER_ERROR
+        } else {
+            StatusCode::NO_CONTENT
+        }
+    }
+    fn dispatch(hosts: IamHosts) -> HostDispatch {
+        HostDispatch::new(
+            hosts,
+            Router::new().fallback(iam),
+            Router::new().fallback(gateway),
+        )
+    }
+
+    // Without `IAM_HOSTS` every host, including a hostless request, is an IAM
+    // host and reaches the marked branch.
+    let unrestricted = dispatch(IamHosts::default());
+    for host in [Some("identity.example.com"), Some("api.example.com"), None] {
+        let response = unrestricted
+            .clone()
+            .oneshot(request("/", host))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{host:?}");
+    }
+
+    // With `IAM_HOSTS` only the listed hosts are marked; other hosts and a
+    // hostless request go straight to the gateway.
+    let restricted = dispatch(iam_hosts());
+    for (host, status) in [
+        (Some("identity.example.com"), StatusCode::OK),
+        (Some("api.example.com"), StatusCode::NO_CONTENT),
+        (None, StatusCode::NO_CONTENT),
+    ] {
+        let response = restricted
+            .clone()
+            .oneshot(request("/", host))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status, "{host:?}");
     }
 }
 
