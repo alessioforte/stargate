@@ -1,8 +1,10 @@
 // Prerenders the pages the provider sends browsers to into `<route>.html`
 // after `vite build`, so they work without JavaScript (their forms post
 // natively to /oauth/login and /oauth/logout/confirm) and hydrate when
-// JavaScript runs. Also inlines Mantine's color scheme script into every
-// HTML entry to avoid a flash of the wrong theme.
+// JavaScript runs. Also writes Mantine's color scheme script as an external
+// file in `assets/` and references it from every HTML entry, so the pages need
+// no inline script and the Content-Security-Policy can stay `script-src 'self'`.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -40,7 +42,20 @@ const template = fs.readFileSync(indexPath, "utf8");
 if (!template.includes(ROOT_PLACEHOLDER)) {
   throw new Error(`${indexPath} has no ${ROOT_PLACEHOLDER}`);
 }
-const withScheme = template.replace("</head>", `${colorSchemeScript()}</head>`);
+
+const schemeScript = colorSchemeScript()
+  .replace(/^<script[^>]*>/, "")
+  .replace(/<\/script>\s*$/, "");
+const schemeHash = crypto
+  .createHash("sha256")
+  .update(schemeScript)
+  .digest("hex")
+  .slice(0, 12);
+const schemeFile = `assets/color-scheme-${schemeHash}.js`;
+fs.mkdirSync(path.join(outDir, "assets"), { recursive: true });
+fs.writeFileSync(path.join(outDir, schemeFile), schemeScript);
+const schemeTag = `<script src="${basename === "/" ? "/" : `${basename}/`}${schemeFile}"></script>`;
+const withScheme = template.replace("</head>", `${schemeTag}</head>`);
 
 fs.writeFileSync(indexPath, withScheme);
 for (const route of PRERENDERED_ROUTES) {

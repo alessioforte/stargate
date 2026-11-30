@@ -497,8 +497,9 @@ them closes the relay instead of making the gateway buffer the message.
 
 On IAM hosts (every host while `IAM_HOSTS` is unset), Stargate owns the origin of
 its session cookie. Gateway responses from upstreams on those hosts drop every
-`Set-Cookie` for the `jwt` session cookie, so an upstream cannot plant, replace,
-or delete the session. Other cookies pass through unchanged.
+`Set-Cookie` for the `jwt` or `__Host-jwt` session cookie (names matched
+case-insensitively), so an upstream cannot plant, replace, or delete the
+session. Other cookies pass through unchanged.
 
 ### Forwarded request headers
 
@@ -754,11 +755,12 @@ http:
 
 Upstreams default to `forward_credentials: false`. Before HTTP dispatch or a
 WebSocket handshake, Stargate removes `Authorization`, `x-api-key`, the `jwt`
-session cookie, and the `token`, `access_token`, and `jwt` query parameters,
-including percent-encoded parameter names. Without internal context, cookie
-removal tolerates application values such as JSON or comma-separated consent
-values: only `jwt=` items are removed, preserving other cookie bytes and items
-without `=`. Internal-context dispatch keeps its strict cookie parsing.
+and `__Host-jwt` session cookies, and the `token`, `access_token`, and `jwt`
+query parameters, including percent-encoded parameter names. Without internal
+context, cookie removal tolerates application values such as JSON or
+comma-separated consent values: only `jwt=` and `__Host-jwt=` items are removed,
+preserving other cookie bytes and items without `=`. Internal-context dispatch
+keeps its strict cookie parsing.
 Malformed percent encoding in a query parameter name is retained unchanged
 without internal context; credential parameters are still removed. With internal
 context, malformed names return `400 request.invalid` before dispatch.
@@ -782,9 +784,10 @@ http:
       forward_credentials: true
 ```
 
-This forwards `Authorization`, `x-api-key`, the `jwt` cookie, and token query
-parameters to that upstream. `Proxy-Authorization` is never forwarded, and
-fields nominated by `Connection` are always removed by hop-by-hop cleanup.
+This forwards `Authorization`, `x-api-key`, the `jwt` cookie (or `__Host-jwt`
+over HTTPS), and token query parameters to that upstream. `Proxy-Authorization`
+is never forwarded, and fields nominated by `Connection` are always removed by
+hop-by-hop cleanup.
 Credential forwarding cannot be enabled together with `internal_context` on
 the same upstream.
 

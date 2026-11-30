@@ -1,3 +1,10 @@
+use axum::extract::{Request, State};
+use axum::middleware::Next;
+use axum::response::Response;
+use http::header::{
+    CACHE_CONTROL, CONTENT_ENCODING, CONTENT_SECURITY_POLICY, CONTENT_TYPE, REFERRER_POLICY,
+    STRICT_TRANSPORT_SECURITY, VARY, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+};
 use http::{HeaderMap, HeaderName, HeaderValue, header::CONNECTION};
 use std::time::Duration;
 
@@ -102,25 +109,144 @@ pub async fn security_headers_middleware(
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     use crate::web::request::RequestExt;
-    use http::header;
     let https = req.is_https();
     let mut response = next.run(req).await;
     let headers = response.headers_mut();
     headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
+        X_CONTENT_TYPE_OPTIONS,
         http::HeaderValue::from_static("nosniff"),
     );
-    headers.insert(
-        header::X_FRAME_OPTIONS,
-        http::HeaderValue::from_static("DENY"),
-    );
+    headers.insert(X_FRAME_OPTIONS, http::HeaderValue::from_static("DENY"));
     if https {
         headers.insert(
-            header::STRICT_TRANSPORT_SECURITY,
+            STRICT_TRANSPORT_SECURITY,
             http::HeaderValue::from_static("max-age=63072000; includeSubDomains"),
         );
     }
     response
+}
+
+/// The security policy of a hosted app (the auth app and the Console): its
+/// pages load scripts and fonts only from their own build, fetch only the API
+/// origins they talk to, and are never framed.
+#[derive(Clone, Debug)]
+pub(crate) struct HostedAppPolicy {
+    content_security_policy: HeaderValue,
+}
+
+impl HostedAppPolicy {
+    /// `extra_origins` are deployment origins besides the app's own, as
+    /// browser-serialized `scheme://host[:port]` strings.
+    ///
+    /// Forms are unrestricted. The auth app's native forms are answered by the
+    /// provider, which then redirects to a relying party's origin that is not
+    /// known in advance; Chromium applies `form-action` to that redirect too.
+    pub(crate) fn new(extra_origins: &[String]) -> Self {
+        Self::build(extra_origins, false)
+    }
+
+    /// The Console has no native forms, so it also restricts form submissions
+    /// to its own origins.
+    pub(crate) fn with_form_action(extra_origins: &[String]) -> Self {
+        Self::build(extra_origins, true)
+    }
+
+    fn build(extra_origins: &[String], form_action: bool) -> Self {
+        let sources = source_list(extra_origins);
+        let form_action = if form_action {
+            format!(" form-action {sources};")
+        } else {
+            String::new()
+        };
+        let policy = format!(
+            "default-src 'self'; \
+             base-uri 'self'; \
+             frame-ancestors 'none'; \
+             object-src 'none'; \
+             script-src 'self'; \
+             style-src 'self' 'unsafe-inline'; \
+             img-src 'self' https: http: data:; \
+             font-src 'self'; \
+             connect-src {sources};{form_action}"
+        );
+        Self {
+            content_security_policy: HeaderValue::from_str(&policy)
+                .expect("hosted-app CSP sources are validated URLs"),
+        }
+    }
+}
+
+fn source_list(extra_origins: &[String]) -> String {
+    let mut sources = vec!["'self'".to_string()];
+    for origin in extra_origins {
+        if !sources.contains(origin) {
+            sources.push(origin.clone());
+        }
+    }
+    sources.join(" ")
+}
+
+/// Headers for the hosted apps: the CSP above, `strict-origin` (it never
+/// sends paths or queries, so token links stay out of referrers, and it keeps
+/// `Origin` on the native forms), no powerful browser features, and an
+/// isolated browsing context. HTML is revalidated on every request; the
+/// build's hashed files under `assets/` never change and are cached as
+/// immutable.
+pub async fn hosted_app_middleware(
+    State(policy): State<HostedAppPolicy>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let hashed_asset = req.uri().path().contains("/assets/");
+    let mut response = next.run(req).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        CONTENT_SECURITY_POLICY,
+        policy.content_security_policy.clone(),
+    );
+    headers.insert(REFERRER_POLICY, HeaderValue::from_static("strict-origin"));
+    headers.insert(
+        HeaderName::from_static("permissions-policy"),
+        HeaderValue::from_static(
+            "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), \
+             microphone=(), payment=(), usb=()",
+        ),
+    );
+    headers.insert(
+        HeaderName::from_static("cross-origin-opener-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    // A precompressed variant depends on `Accept-Encoding`, and its immutable
+    // cache policy would otherwise let a shared cache serve it to every client.
+    if headers.contains_key(CONTENT_ENCODING) {
+        ensure_vary_accept_encoding(headers);
+    }
+    let html = headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/html"));
+    if html {
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    } else if hashed_asset {
+        headers.insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+    }
+    response
+}
+
+fn ensure_vary_accept_encoding(headers: &mut http::HeaderMap) {
+    let already_listed = headers.get_all(VARY).iter().any(|value| {
+        value.to_str().is_ok_and(|value| {
+            value
+                .split(',')
+                .any(|token| token.trim().eq_ignore_ascii_case("accept-encoding"))
+        })
+    });
+    if !already_listed {
+        headers.append(VARY, HeaderValue::from_static("Accept-Encoding"));
+    }
 }
 
 #[cfg(test)]
@@ -227,5 +353,63 @@ mod tests {
             retry_after_header_value(Some(Duration::MAX)),
             "18446744073709551616"
         );
+    }
+
+    #[test]
+    fn hosted_app_policy_lists_self_once_and_each_origin_once() {
+        let policy = HostedAppPolicy::with_form_action(&[
+            "https://identity.example.com".to_string(),
+            "https://identity.example.com".to_string(),
+            "https://admin.example.com".to_string(),
+        ]);
+        let csp = policy.content_security_policy.to_str().unwrap();
+
+        assert!(
+            csp.contains(
+                "connect-src 'self' https://identity.example.com https://admin.example.com"
+            )
+        );
+        assert!(
+            csp.contains(
+                "form-action 'self' https://identity.example.com https://admin.example.com"
+            )
+        );
+        assert!(csp.contains("script-src 'self'"));
+        assert!(csp.contains("frame-ancestors 'none'"));
+        assert!(csp.contains("base-uri 'self'"));
+        assert!(csp.contains("font-src 'self'"));
+    }
+
+    #[test]
+    fn auth_app_pages_leave_form_actions_unrestricted() {
+        let policy = HostedAppPolicy::new(&["https://identity.example.com".to_string()]);
+        let csp = policy.content_security_policy.to_str().unwrap();
+
+        assert!(csp.contains("connect-src 'self' https://identity.example.com"));
+        assert!(!csp.contains("form-action"), "{csp}");
+    }
+
+    #[test]
+    fn vary_accept_encoding_is_added_once() {
+        let mut headers = http::HeaderMap::new();
+        headers.append(VARY, HeaderValue::from_static("Origin"));
+        ensure_vary_accept_encoding(&mut headers);
+        ensure_vary_accept_encoding(&mut headers);
+
+        let tokens = headers
+            .get_all(VARY)
+            .iter()
+            .map(|value| value.to_str().unwrap())
+            .collect::<Vec<_>>()
+            .join(", ");
+        assert_eq!(
+            tokens
+                .split(',')
+                .filter(|token| token.trim().eq_ignore_ascii_case("accept-encoding"))
+                .count(),
+            1,
+            "{tokens}"
+        );
+        assert_eq!(tokens, "Origin, Accept-Encoding");
     }
 }

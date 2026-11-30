@@ -9,7 +9,10 @@ use axum::extract::{Form, FromRequest, Query, Request};
 use axum::http::StatusCode;
 use axum::response::Response;
 use chrono::{TimeZone, Utc};
-use http::header::{CACHE_CONTROL, CONTENT_TYPE, LOCATION, PRAGMA, SET_COOKIE};
+use http::header::{
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, LOCATION, PRAGMA, REFERRER_POLICY,
+    SET_COOKIE,
+};
 use oidc::scopes::{
     AUTH_METHOD_NONE, AUTHORIZATION_CODE_TTL_SECS, GRANT_AUTHORIZATION_CODE, GRANT_REFRESH_TOKEN,
     PKCE_METHOD_S256, RESPONSE_CODE, SCOPE_OFFLINE_ACCESS, SCOPE_OPENID,
@@ -419,8 +422,8 @@ fn client_response(
 }
 
 /// An HTML page whose form posts `params` to `action` as soon as it loads;
-/// without JavaScript the user presses the button. Inline handlers need no
-/// Content-Security-Policy exception today; adding a CSP would need one.
+/// without JavaScript the user presses the button. The response allows the
+/// page's one inline script by hash and posts only to the action's origin.
 fn form_post_response(action: &str, params: &[(&str, &str)]) -> OAuthResult<Response> {
     let inputs = params
         .iter()
@@ -436,21 +439,32 @@ fn form_post_response(action: &str, params: &[(&str, &str)]) -> OAuthResult<Resp
         r#"<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Continue</title></head>
-<body onload="document.forms[0].submit()">
+<body>
 <form method="post" action="{action}">{inputs}<noscript><button type="submit">Continue</button></noscript></form>
+<script>{FORM_POST_SCRIPT}</script>
 </body>
 </html>
 "#,
         action = html_escape(action)
+    );
+    let csp = format!(
+        "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; script-src '{FORM_POST_SCRIPT_HASH}'"
     );
     Response::builder()
         .status(StatusCode::OK)
         .header(CONTENT_TYPE, "text/html; charset=utf-8")
         .header(CACHE_CONTROL, "no-store")
         .header(PRAGMA, "no-cache")
+        .header(CONTENT_SECURITY_POLICY, csp)
+        .header(REFERRER_POLICY, "no-referrer")
         .body(Body::from(body))
         .map_err(OAuthErrorResponse::internal)
 }
+
+/// The inline script that submits the form, and its CSP hash. A test keeps the
+/// two in sync.
+const FORM_POST_SCRIPT: &str = "document.forms[0].submit()";
+const FORM_POST_SCRIPT_HASH: &str = "sha256-ePniVEkSivX/c7XWBGafqh8tSpiRrKiqYeqbG7N1TOE=";
 
 fn html_escape(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
@@ -957,6 +971,12 @@ mod tests {
         .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+        assert_eq!(
+            response.headers()[CONTENT_SECURITY_POLICY],
+            "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
+             script-src 'sha256-ePniVEkSivX/c7XWBGafqh8tSpiRrKiqYeqbG7N1TOE='"
+        );
+        assert_eq!(response.headers()[REFERRER_POLICY], "no-referrer");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .unwrap();
@@ -967,6 +987,23 @@ mod tests {
         ));
         assert!(body.contains(r#"<input type="hidden" name="code" value="c&lt;1&gt;">"#));
         assert!(body.contains(r#"<input type="hidden" name="state" value="s&#39;&amp;&quot;">"#));
+        assert!(body.contains("<script>document.forms[0].submit()</script>"));
+        assert!(!body.contains("onload"));
+    }
+
+    #[test]
+    fn the_form_post_script_hash_matches_the_script() {
+        use base64::Engine as _;
+        use sha2::{Digest, Sha256};
+
+        let digest = Sha256::digest(FORM_POST_SCRIPT.as_bytes());
+        assert_eq!(
+            FORM_POST_SCRIPT_HASH,
+            format!(
+                "sha256-{}",
+                base64::engine::general_purpose::STANDARD.encode(digest)
+            )
+        );
     }
 
     #[test]

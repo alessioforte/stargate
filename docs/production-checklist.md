@@ -77,6 +77,17 @@ example hostname, CIDR, Secret name and image tag.
       sensitive IAM routes;
       non-browser calls without those headers remain supported. Test any reverse proxy
       preserves both headers.
+- [ ] **Hosted app pages**: `/auth` and the Console answer with a strict
+      Content-Security-Policy (scripts only from their own build, API origins in
+      `connect-src`), `Referrer-Policy: strict-origin`, `Permissions-Policy` and
+      `Cross-Origin-Opener-Policy: same-origin`. The auth app leaves `form-action`
+      unrestricted so its native forms can follow redirects to relying-party
+      origins; the Console restricts it to its own origins. HTML is `no-cache`
+      while hashed `assets/` are immutable and precompressed variants add
+      `Vary: Accept-Encoding`. Keep these headers if a reverse proxy rewrites
+      responses. Over HTTPS the session cookie is `__Host-jwt` (browser-enforced
+      `Secure`, `Path=/`, no `Domain`); plain HTTP uses `jwt`, and upstreams never
+      receive either.
 - [ ] **Admin credentials**: use bearer tokens or `x-api-key` headers. Cookies and
       query credentials cannot authenticate `/admin`; IAM access tokens in query
       parameters are ignored. `GET /signup` verification uses a bearer purpose

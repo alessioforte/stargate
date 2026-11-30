@@ -939,11 +939,13 @@ async fn only_a_tls_listener_marks_cookies_secure_and_sends_hsts() {
     let plain = plain_response(listeners.addresses[0], "/oauth/logout").await;
     assert_eq!(response_status(&plain), 303);
     assert_eq!(header_value(&plain, "strict-transport-security"), "");
+    assert!(header_value(&plain, "set-cookie").starts_with("jwt="));
     assert!(!header_value(&plain, "set-cookie").contains("Secure"));
 
     let tls = https_response(listeners.addresses[1], "/oauth/logout").await;
     assert_eq!(response_status(&tls), 303);
     assert!(!header_value(&tls, "strict-transport-security").is_empty());
+    assert!(header_value(&tls, "set-cookie").starts_with("__Host-jwt="));
     assert!(header_value(&tls, "set-cookie").contains("Secure"));
 
     listeners.stop().await;

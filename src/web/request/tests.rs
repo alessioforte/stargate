@@ -25,6 +25,36 @@ fn token_from_cookie_jwt() {
     assert_eq!(r.get_token().as_deref(), Some("xyz.tok"));
 }
 
+fn https_req_with(headers: &[(&str, &str)]) -> Request<()> {
+    let mut request = req_with(headers, None);
+    request.extensions_mut().insert(crate::srv::ConnectionInfo {
+        peer: "127.0.0.1:1234".parse().unwrap(),
+        listener: std::sync::Arc::new(crate::srv::ListenerInfo {
+            name: "test".to_owned(),
+            planes: crate::api::plane::PlaneSet::ALL,
+            tls: true,
+            trusted_proxies: Default::default(),
+            ipv6_prefix: crate::srv::client_ip::Ipv6Prefix::DEFAULT,
+        }),
+    });
+    request
+}
+
+#[test]
+fn each_scheme_reads_only_its_own_cookie_name() {
+    let https = https_req_with(&[("cookie", "jwt=plain; __Host-jwt=host; other=1")]);
+    assert_eq!(https.get_token().as_deref(), Some("host"));
+
+    let plain = req_with(&[("cookie", "__Host-jwt=host; jwt=plain")], None);
+    assert_eq!(plain.get_token().as_deref(), Some("plain"));
+
+    let https_without_host = https_req_with(&[("cookie", "jwt=plain")]);
+    assert_eq!(https_without_host.get_token(), None);
+
+    let plain_without_name = req_with(&[("cookie", "__Host-jwt=host")], None);
+    assert_eq!(plain_without_name.get_token(), None);
+}
+
 #[test]
 fn only_the_gateway_reads_query_credentials_when_the_route_allows_them() {
     for key in super::TOKEN_QUERY_KEYS {

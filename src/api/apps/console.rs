@@ -1,7 +1,9 @@
 use crate::api::middleware::features::disabled;
 use crate::conf::apps::console_app_base_path;
 use crate::conf::features::{Feature, features};
+use crate::web::headers::hosted_app_middleware;
 use axum::Router;
+use axum::middleware::from_fn_with_state;
 use axum::routing::any;
 use std::path::PathBuf;
 use tower_http::services::{ServeDir, ServeFile};
@@ -28,9 +30,21 @@ fn disabled_router(base_path: &str) -> Router {
 
 fn router_from(base_path: String, app_dir: PathBuf) -> Router {
     let index = app_dir.join("index.html");
-    let service = ServeDir::new(app_dir).fallback(ServeFile::new(index));
+    let service = ServeDir::new(app_dir)
+        .precompressed_gzip()
+        .precompressed_br()
+        .fallback(
+            ServeFile::new(index)
+                .precompressed_gzip()
+                .precompressed_br(),
+        );
 
-    Router::new().nest_service(&base_path, service)
+    Router::new()
+        .nest_service(&base_path, service)
+        .layer(from_fn_with_state(
+            super::console_app_policy(),
+            hosted_app_middleware,
+        ))
 }
 
 #[cfg(test)]
@@ -42,6 +56,29 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
     use tower::ServiceExt;
+
+    async fn response_of(
+        router: axum::Router,
+        uri: &str,
+        headers: &[(&str, &str)],
+    ) -> axum::response::Response {
+        let mut builder = Request::builder().uri(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        router
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    fn header(response: &axum::response::Response, name: &str) -> String {
+        response
+            .headers()
+            .get(name)
+            .map(|value| value.to_str().unwrap().to_string())
+            .unwrap_or_default()
+    }
 
     #[tokio::test]
     async fn serves_console_spa_under_base_path() {
@@ -79,6 +116,32 @@ mod tests {
         let body = asset.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&body[..], b"console.log('ok');");
 
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn console_pages_and_assets_carry_security_and_cache_headers() {
+        let dir = temp_console_app_dir();
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("index.html"), "console-index").unwrap();
+        std::fs::write(dir.join("assets/app-abc123.js"), "console.log('ok');").unwrap();
+
+        let app = router_from("/stargate".to_string(), dir.clone());
+        let page = response_of(app.clone(), "/stargate/users", &[]).await;
+        let csp = header(&page, "content-security-policy");
+        assert!(csp.contains("script-src 'self'"), "{csp}");
+        assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+        assert!(csp.contains("form-action 'self'"), "{csp}");
+        assert_eq!(header(&page, "referrer-policy"), "strict-origin");
+        assert!(header(&page, "permissions-policy").contains("camera=()"));
+        assert_eq!(header(&page, "cross-origin-opener-policy"), "same-origin");
+        assert_eq!(header(&page, "cache-control"), "no-cache");
+
+        let asset = response_of(app, "/stargate/assets/app-abc123.js", &[]).await;
+        assert_eq!(
+            header(&asset, "cache-control"),
+            "public, max-age=31536000, immutable"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
