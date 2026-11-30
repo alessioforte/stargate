@@ -60,8 +60,12 @@ jobs:
           key: redis-failures
       - name: Build the cluster profile
         run: cargo build --no-default-features --features cluster
-      # test_redis_prefix.py reruns the ignored tests with --offline; build
-      # their targets first so the registry cache is complete.
+      # The suites below rerun tests with --offline: the store and limiter
+      # crates, their ignored Redis tests and the stargate binary tests. Fetch
+      # every locked dependency before building the binaries they run, so the
+      # registry cache holds the dev-dependencies the cluster build skips.
+      - name: Fetch the Redis test dependencies
+        run: cargo fetch --locked
       - name: Build the Redis test binaries
         run: >-
           cargo test -p store -p lim --locked --features redis
