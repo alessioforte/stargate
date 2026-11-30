@@ -69,6 +69,21 @@ a replica that is behind still activates the document. A change to process
 capacity budgets is saved with `activation: restart_required`. The replica
 continues to use its existing routing and quota definitions until it restarts.
 Saving the document leaves durable quota reservation permissions in place.
+If that restart-required save adds, removes, or changes durable quota definitions
+relative to the receiving replica's active runtime, the response also includes
+`durableQuotaWarning: { quotas: ["daily"], message: "..." }`. The names are sorted;
+the field is absent for applied saves and when durable definitions are unchanged.
+The server logs the affected names and the same warning. The Console shows a
+persistent, localized warning recommending that all replicas restart together.
+
+The first replica to start with the saved document activates its durable quota
+definitions. This can happen during **scale-up**, after a **crash**, or at the
+start of a **rolling restart**. Replicas still using a retired definition can
+spend their already reserved units, but new batch reservations for that quota
+return `503 gateway.limiter_unavailable` until those replicas restart. Unchanged
+quotas remain available. Restart all replicas together when changing both process
+capacity and durable quota definitions to avoid this mixed-definition interval.
+
 The Console preserves the draft on a revision conflict and offers Reload or
 Overwrite using the latest document revision. It warns when a restart
 is required. Restart always uses the latest database document.
@@ -1339,7 +1354,10 @@ previous definition. Replicas serving it can spend units they already reserved
 until their batches expire, and new reservations return
 `503 gateway.limiter_unavailable` until the replicas apply the change. A
 configuration saved for restart only changes quota permissions when a replica
-activates it. Each SQL reservation
+activates it, including when a replica starts during scale-up, crash recovery,
+or a rolling restart. Restart all replicas together for restart-required changes
+to durable quota definitions; the admin save response lists the affected quotas
+in `durableQuotaWarning`. Each SQL reservation
 attempt has a 5-second timeout, including a retry. If the request runs out of
 traffic budget while a reservation is in flight, its cost is still deducted
 from any batch the reservation returns. When a reservation is refused for lack

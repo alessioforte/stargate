@@ -133,26 +133,37 @@ pub(crate) enum ConfigActivation {
     RestartRequired,
 }
 
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub(crate) struct DurableQuotaRestartWarning {
+    /// Names of durable quotas added, removed, or changed relative to this replica's active runtime.
+    pub quotas: Vec<String>,
+    /// The first replica to start activates these definitions; restart all replicas together.
+    pub message: &'static str,
+}
+
+pub(crate) struct SavedGatewayConfig {
+    pub document: ConfigDocument,
+    pub activation: ConfigActivation,
+    pub durable_quota_warning: Option<DurableQuotaRestartWarning>,
+}
+
 pub(crate) async fn save_gateway_config(
     gate: Arc<super::Gate>,
     config: Config,
     revision: String,
     context: TrustedAuditContext,
-) -> Result<(ConfigDocument, ConfigActivation), ErrorResponse> {
+) -> Result<SavedGatewayConfig, ErrorResponse> {
     let runtime = gate.clone();
-    let (yaml, activation) = tokio::task::spawn_blocking(move || {
+    let (yaml, activation, changed_quotas) = tokio::task::spawn_blocking(move || {
         let prepared = prepare_config(config).map_err(invalid_config)?;
         let yaml = prepared
             .config
             .raw
             .to_yaml_string()
             .map_err(ErrorResponse::internal)?;
-        let activation = match runtime.prepare_activation(prepared) {
-            Ok(activation) => Some(activation),
-            Err(GatewayPreparationError::BudgetChange) => None,
-            Err(error) => return Err(invalid_config(error)),
-        };
-        Ok::<_, ErrorResponse>((yaml, activation))
+        let (activation, changed_quotas) =
+            runtime.prepare_update(prepared).map_err(invalid_config)?;
+        Ok::<_, ErrorResponse>((yaml, activation, changed_quotas))
     })
     .await
     .map_err(ErrorResponse::internal)??;
@@ -172,7 +183,11 @@ pub(crate) async fn save_gateway_config(
         ConfigSaveOutcome::Unchanged(document)
             if gate.snapshot().config_document_version == document.version =>
         {
-            return Ok((document, ConfigActivation::Applied));
+            return Ok(SavedGatewayConfig {
+                document,
+                activation: ConfigActivation::Applied,
+                durable_quota_warning: None,
+            });
         }
         ConfigSaveOutcome::Saved(document) | ConfigSaveOutcome::Unchanged(document) => document,
     };
@@ -186,7 +201,23 @@ pub(crate) async fn save_gateway_config(
         }
         None => ConfigActivation::RestartRequired,
     };
-    Ok((document, outcome))
+    let durable_quota_warning = (!changed_quotas.is_empty()).then(|| {
+        let warning = DurableQuotaRestartWarning {
+            quotas: changed_quotas,
+            message: "The first replica to start, including after scale-up, a crash, or a rolling restart, activates the changed durable quotas. Replicas using the previous definitions return 503 gateway.limiter_unavailable when reserving new batches until restarted. Restart all replicas together.",
+        };
+        tracing::warn!(
+            version = document.version,
+            quotas = ?warning.quotas,
+            "{}", warning.message
+        );
+        warning
+    });
+    Ok(SavedGatewayConfig {
+        document,
+        activation: outcome,
+        durable_quota_warning,
+    })
 }
 
 fn invalid_config(error: GatewayPreparationError) -> ErrorResponse {

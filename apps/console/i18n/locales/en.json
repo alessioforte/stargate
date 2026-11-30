@@ -348,6 +348,7 @@
     "apiKeyDeleted": "API key deleted successfully",
     "gatewayConfigurationUpdateFailed": "Failed to update gateway configuration",
     "gatewayConfigurationRestartRequired": "Gateway configuration saved. Restart Stargate to apply the capacity changes.",
+    "gatewayConfigurationDurableQuotaWarning": "Gateway configuration saved. Changed durable quotas: {{quotas}}. The first replica to start, including after scale-up, a crash, or a rolling restart, activates them. Replicas using the previous definitions return 503 when reserving new batches until restarted. Restart all replicas together.",
     "gatewayConfigurationUpdated": "Gateway configuration updated successfully",
     "oauthClientCreateFailed": "Failed to create OAuth client",
     "oauthClientCreated": "OAuth client created successfully",

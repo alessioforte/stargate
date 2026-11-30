@@ -197,7 +197,7 @@ async fn replicas_converge_on_notifications_and_periodic_checks_and_shutdown_cle
             ::db::ent::TrustedAdminActor::admin("01JZ000000000000000000000A"),
             request,
         );
-        let (saved, _) = save_gateway_config(
+        let saved = save_gateway_config(
             first.clone(),
             configuration("notified"),
             barrier.revision,
@@ -205,7 +205,7 @@ async fn replicas_converge_on_notifications_and_periodic_checks_and_shutdown_cle
         )
         .await
         .unwrap();
-        wait_for(&second, &saved.revision, false).await;
+        wait_for(&second, &saved.document.revision, false).await;
         assert_eq!(
             first.snapshot().config_revision,
             second.snapshot().config_revision

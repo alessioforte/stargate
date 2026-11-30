@@ -135,11 +135,34 @@ impl Gate {
         &self,
         prepared: PreparedConfig,
     ) -> Result<PreparedActivation, GatewayPreparationError> {
-        if prepared.config.compiled.runtime.budgets != self.resources.budgets {
-            return Err(GatewayPreparationError::BudgetChange);
-        }
+        self.prepare_update(prepared)?
+            .0
+            .ok_or(GatewayPreparationError::BudgetChange)
+    }
+
+    pub(super) fn prepare_update(
+        &self,
+        prepared: PreparedConfig,
+    ) -> Result<(Option<PreparedActivation>, Vec<String>), GatewayPreparationError> {
         let core = self.builder.prepare(&prepared.config)?;
-        Ok(PreparedActivation { core, prepared })
+        if prepared.config.compiled.runtime.budgets != self.resources.budgets {
+            let active = self.snapshot();
+            let previous: std::collections::BTreeMap<_, _> =
+                active.core.limiter.durable_quota_definitions().collect();
+            let next: std::collections::BTreeMap<_, _> =
+                core.limiter.durable_quota_definitions().collect();
+            let changed = previous
+                .keys()
+                .chain(next.keys())
+                .filter(|name| previous.get(*name) != next.get(*name))
+                .copied()
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            return Ok((None, changed));
+        }
+        Ok((Some(PreparedActivation { core, prepared }), Vec::new()))
     }
 
     pub(super) async fn publish_document(

@@ -217,6 +217,7 @@ export interface UpdateConfigurationRequest {
 
 export type UpdateConfigurationResponse = ConfigurationDocument & {
   activation: "applied" | "restart_required";
+  durableQuotaWarning?: { quotas: string[]; message: string };
 };
 
 export type AccessControlEffect = "allow" | "deny";

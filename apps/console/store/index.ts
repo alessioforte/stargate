@@ -165,11 +165,13 @@ function showStoreNotification(
   locale: string,
   type: "error" | "success" | "warning",
   message: string,
+  autoClose?: number | boolean,
 ) {
   showNotification({
     type,
     title: translate(locale, type),
     message,
+    autoClose,
   });
 }
 
@@ -852,7 +854,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       return false;
     }
 
-    const { activation, ...savedDocument } = data;
+    const { activation, durableQuotaWarning, ...savedDocument } = data;
     set({
       configuration: item.setSuccess(savedDocument),
       configurationConflict: null,
@@ -862,10 +864,14 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       activation === "restart_required" ? "warning" : "success",
       notificationText(
         get().language,
-        activation === "restart_required"
-          ? "gatewayConfigurationRestartRequired"
-          : "gatewayConfigurationUpdated",
+        durableQuotaWarning
+          ? "gatewayConfigurationDurableQuotaWarning"
+          : activation === "restart_required"
+            ? "gatewayConfigurationRestartRequired"
+            : "gatewayConfigurationUpdated",
+        { quotas: durableQuotaWarning?.quotas.join(", ") ?? "" },
       ),
+      durableQuotaWarning ? false : undefined,
     );
     return true;
   },

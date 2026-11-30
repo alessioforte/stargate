@@ -12,11 +12,9 @@ use axum::body::Body;
 use db::ent::{ConfigDocument, ConfigKind, ConfigSaveOutcome, ConfigSource, TrustedAuditContext};
 use gate::cfg::Config;
 use http::{Request, StatusCode};
-#[cfg(feature = "sqlite")]
 use http_body_util::BodyExt;
 #[cfg(feature = "sqlite")]
 use lim::{QuotaBalance, QuotaLedger, Reservation, ReservationRequest};
-#[cfg(feature = "sqlite")]
 use serde_json::Value;
 use serde_json::json;
 use std::net::SocketAddr;
@@ -28,12 +26,13 @@ const IP: &str = "203.0.113.78:1000";
 const API_KEY_ID: &str = "01JZ0000000000000000000KEY";
 
 fn config(on_store_error: &str) -> Config {
+    // Replica clocks cache time independently; allow their skew in traffic buckets.
     serde_json::from_value(json!({
         "schema": "stargate/v1",
         "ingress": {"limit": "ingress", "timeout": "250ms"},
         "limits": {
-            "ingress": {"strategy": "gcra", "params": {"max_burst": 1000, "replenish_1_per": "1us"}},
-            "default": {"strategy": "gcra", "params": {"max_burst": 1000, "replenish_1_per": "1us"}},
+            "ingress": {"strategy": "gcra", "params": {"max_burst": 1000, "replenish_1_per": "1ms"}},
+            "default": {"strategy": "gcra", "params": {"max_burst": 1000, "replenish_1_per": "1ms"}},
             "daily": {"strategy": "quota_tracker", "params": {"limit": 6, "period": "day", "timezone": "UTC"}}
         },
         "http": {
@@ -142,7 +141,7 @@ async fn verify_capacity_change(store: Arc<lim::State>) {
         TrustedAdminActor::admin_key(API_KEY_ID),
         TrustedAuditRequest::from_http("quota-capacity-change", None, None, None),
     );
-    let (saved, activation) = save_gateway_config(
+    let saved = save_gateway_config(
         gate.clone(),
         serde_json::from_value(config).unwrap(),
         original.revision,
@@ -150,8 +149,12 @@ async fn verify_capacity_change(store: Arc<lim::State>) {
     )
     .await
     .unwrap();
-    assert_eq!(saved.version, original.version + 1);
-    assert!(matches!(activation, ConfigActivation::RestartRequired));
+    assert_eq!(saved.document.version, original.version + 1);
+    assert!(matches!(
+        saved.activation,
+        ConfigActivation::RestartRequired
+    ));
+    assert!(saved.durable_quota_warning.is_none());
     assert!(Arc::ptr_eq(&snapshot, &gate.snapshot()));
     // This cost requires a new SQL batch of three units.
     let next = issue().await.unwrap();
@@ -168,13 +171,92 @@ async fn capacity_saved_for_restart_keeps_durable_quota_available() {
 #[cfg(feature = "postgres")]
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL and Redis services"]
-async fn postgres_capacity_saved_for_restart_keeps_durable_quota_available() {
+async fn postgres_durable_quota_activation() {
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL URL");
     let database = db::service::init(&url).await.unwrap();
     database.migrate().await.unwrap();
     let url = std::env::var("TEST_REDIS_URL").expect("disposable Redis URL");
     let store = Arc::new(lim::State::new(&url).await.unwrap());
-    crate::data::db::with_test_service(database, verify_capacity_change(store)).await;
+    crate::data::db::with_test_service(database, async {
+        verify_capacity_change(store.clone()).await;
+        verify_hot_quota_activation(store).await;
+    })
+    .await;
+}
+
+async fn verify_hot_quota_activation(store: Arc<lim::State>) {
+    use crate::gate::{ConfigActivation, save_gateway_config};
+    use db::ent::{TrustedAdminActor, TrustedAuditRequest};
+
+    let previous = crate::data::db::get_active_config_document(ConfigKind::Gateway)
+        .await
+        .unwrap();
+    let original = save_quota(6, 3, "day", previous).await;
+    let gate = open_gateway(&original, store.clone()).await;
+    let old_replica = open_gateway(&original, store).await;
+    let snapshot = gate.snapshot();
+    let id = ulid::Ulid::generate().to_string();
+    let issue = |runtime: &Arc<Gate>| {
+        crate::gate::service(request(runtime, {
+            let id = id.clone();
+            move || {
+                VerifiedIdentity::test_api_key(Subject::new(id.clone(), SubjectType::ApiKey, None))
+            }
+        }))
+    };
+    let first = issue(&old_replica).await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(first.headers()["x-quota-remaining"], "3");
+
+    let mut config = serde_json::to_value(config("allow")).unwrap();
+    config["limits"]["daily"]["params"]["limit"] = json!(12);
+    let saved = save_gateway_config(
+        gate.clone(),
+        serde_json::from_value(config).unwrap(),
+        original.revision,
+        TrustedAuditContext::admin_control_plane(
+            TrustedAdminActor::admin_key(API_KEY_ID),
+            TrustedAuditRequest::from_http("quota-hot-activation", None, None, None),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(saved.activation, ConfigActivation::Applied));
+    assert!(saved.durable_quota_warning.is_none());
+    assert_eq!(gate.snapshot().version, snapshot.version + 1);
+    assert_eq!(gate.snapshot().config_revision, saved.document.revision);
+    assert!(!Arc::ptr_eq(&snapshot, &gate.snapshot()));
+
+    // The old replica has spent its batch and can no longer reserve.
+    let stale = issue(&old_replica).await.unwrap();
+    assert_eq!(stale.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(stale.headers()["retry-after"], "10");
+    assert_eq!(code(stale).await, "gateway.limiter_unavailable");
+    // The hot-published definition can reserve, preserving the first charge.
+    for remaining in [6, 3, 0] {
+        let response = issue(&gate).await.unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "expected remaining {remaining}; headers: {:?}",
+            response.headers()
+        );
+        assert_eq!(response.headers()["x-quota-limit"], "12");
+        assert_eq!(
+            response.headers()["x-quota-remaining"],
+            remaining.to_string()
+        );
+    }
+    assert_eq!(
+        issue(&gate).await.unwrap().status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn hot_activation_retires_the_changed_durable_quota_definition() {
+    with_test_database(verify_hot_quota_activation(Arc::new(lim::State::new()))).await;
 }
 
 fn request(
@@ -209,7 +291,6 @@ async fn send(gate: &Arc<Gate>) -> axum::response::Response {
     crate::gate::service(request(gate, api_key)).await.unwrap()
 }
 
-#[cfg(feature = "sqlite")]
 async fn code(response: axum::response::Response) -> String {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     serde_json::from_slice::<Value>(&body).unwrap()["code"]
