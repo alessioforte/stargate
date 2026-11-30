@@ -279,9 +279,9 @@ let bk   = MemoryStore::backup_file("data/store.bin").await?; // Option<backup_p
 
 ## RedisStore
 
-Redis-backed implementation using a lock-free round-robin connection pool. Each slot is a `redis::aio::ConnectionManager` with its own TCP socket, enabling true parallel I/O.
+Redis-backed implementation using a round-robin pool of multiplexed connections, opened on demand. Each entry owns one socket in standalone mode, or one per node in Redis Cluster mode. The cluster client routes commands to the master of their slot and follows topology changes.
 
-Requires Redis >= 7.4 when `hset` is used with a TTL (per-field expiry via `HEXPIRE`); all other operations work on older versions.
+Every socket requires Redis 7.4+ or Valkey 9.0+ and permission to run `COMMAND INFO HEXPIRE`, even when the current operation uses no field expiry.
 
 ### Construction
 
@@ -299,7 +299,15 @@ let config = RedisPoolConfig::new(8)
 let store = RedisStore::with_config("redis://localhost:6379", config).await?;
 ```
 
-Timed-out commands fail with `StoreError::Timeout` instead of hanging callers when the server is unresponsive.
+For a cluster, pass seed connection settings and optional private TLS roots to
+`RedisStore::with_cluster(RedisClusterNodes { nodes, root_cert }, config)`.
+All nodes must use database 0 and the same credentials and TLS mode. The server
+selects these settings with `REDIS_MODE`, `REDIS_URL` and
+`REDIS_CONNECT_TIMEOUT_MS`; see [Redis topologies](../../docs/redis-topologies.md).
+
+Timeouts bound waits when the server is unresponsive. A command whose reply was
+lost may already have run and is never resent. Cluster redirects and commands
+refused by the server can be retried within the response timeout.
 
 ### Compression (optional, `compression` feature)
 

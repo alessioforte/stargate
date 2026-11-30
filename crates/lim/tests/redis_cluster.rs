@@ -1,11 +1,11 @@
 #![cfg(feature = "redis")]
 
-//! Lua limiters against a Redis Cluster node.
+//! Lua limiters through the production Redis Cluster client.
 //!
 //! Every script declares all the keys it touches, and those keys carry the
-//! entity hash tag, so the node accepts them in one slot. A derived key inside
-//! a script would fail here with `non local key`; two cross-slot keys with
-//! `CROSSSLOT`.
+//! entity hash tag, so the master of that slot accepts them. A derived key
+//! inside a script would fail here with `non local key`; two cross-slot keys
+//! with `CROSSSLOT`.
 
 use lim::{
     CachedClock,
@@ -16,20 +16,27 @@ use lim::{
         token_bucket::{TokenBucket, TokenBucketConfig},
     },
 };
+use redis::IntoConnectionInfo;
 use std::{sync::Arc, time::Duration};
-use store::Store;
+use store::{RedisClusterNodes, RedisPoolConfig, Store};
 
 #[tokio::test]
-#[ignore = "requires a Redis Cluster node that owns REDIS_CLUSTER_TAG"]
+#[ignore = "requires a Redis Cluster in REDIS_CLUSTER_NODES"]
 async fn all_lua_limiters_keep_their_keys_in_the_entity_slot()
 -> Result<(), Box<dyn std::error::Error>> {
-    let url = std::env::var("REDIS_CLUSTER_URL")?;
-    let tag = std::env::var("REDIS_CLUSTER_TAG")?;
+    let nodes = std::env::var("REDIS_CLUSTER_NODES")?
+        .split(',')
+        .map(IntoConnectionInfo::into_connection_info)
+        .collect::<Result<Vec<_>, _>>()?;
+    let nodes = RedisClusterNodes {
+        nodes,
+        root_cert: None,
+    };
     let store = Arc::new(
-        store::RedisStore::new(&url)
-            .await?
+        store::RedisStore::with_cluster(nodes, RedisPoolConfig::default())?
             .with_key_prefix("tenant:"),
     );
+    let tag = format!("test:{}", ulid::Ulid::generate());
     let clock = CachedClock::new();
     let gcra = Gcra::new(
         store.clone(),

@@ -220,7 +220,10 @@ before it can serve state, limits or audit commands. Use Redis 7.4+ or Valkey
 controls readiness. See [Health and readiness probes](../../docs/health-probes.md).
 
 Use one stable endpoint for the Redis primary, such as a managed service or an
-operator-managed Service. Stargate does not perform Sentinel or Redis Cluster
+operator-managed Service, or set `REDIS_MODE=cluster` and list Redis Cluster
+seed nodes in `REDIS_URL`, comma-separated. See
+[Redis topologies](../../docs/redis-topologies.md), which also covers
+`REDIS_CONNECT_TIMEOUT_MS` (default `250`). Stargate does not perform Sentinel
 discovery. Set `REDIS_WAIT_REPLICAS` (default `0`) to require acknowledgment
 from that many replicas for logout, revocations, and invalidation of a revoked
 API key's cached subject. Grant `WAIT` and `EVAL` when this is enabled.

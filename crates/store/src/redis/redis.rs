@@ -1,3 +1,4 @@
+use super::cluster::RedisClusterNodes;
 use super::pool::{RedisConnection, RedisPool, RedisPoolConfig};
 use super::replication::{RedisReplicationConfig, Replication};
 use super::scripts::{
@@ -223,30 +224,36 @@ impl RedisStore {
 
     /// Create a store from a client with prepared connection and TLS settings.
     pub fn with_client(client: redis::Client, config: RedisPoolConfig) -> StoreResult<Self> {
-        let pool = RedisPool::new(client, config)?;
+        Ok(Self::with_pool(RedisPool::server(client, config)?))
+    }
 
+    /// Create a store on a Redis Cluster. Each pool entry holds one socket
+    /// per node and follows the cluster's topology from the seed nodes.
+    pub fn with_cluster(nodes: RedisClusterNodes, config: RedisPoolConfig) -> StoreResult<Self> {
+        Ok(Self::with_pool(RedisPool::cluster(nodes, config)?))
+    }
+
+    fn with_pool(pool: RedisPool) -> Self {
         tracing::info!(
             "Redis store created with pool of {} connection(s)",
             pool.size()
         );
-
-        Ok(Self {
+        Self {
             pool,
             compression: CompressionConfig::default(),
             replication: None,
             key_prefix: String::new(),
-        })
+        }
     }
 
-    pub fn with_replication(mut self, config: RedisReplicationConfig) -> Self {
-        self.replication = Some(Replication::new(
-            self.pool
-                .replication_connection(std::time::Duration::from_millis(
-                    config.timeout_ms.get().into(),
-                )),
-            config,
-        ));
-        self
+    pub fn with_replication(mut self, config: RedisReplicationConfig) -> StoreResult<Self> {
+        let connection = self
+            .pool
+            .replication_connection(std::time::Duration::from_millis(
+                config.timeout_ms.get().into(),
+            ))?;
+        self.replication = Some(Replication::new(connection, config));
+        Ok(self)
     }
 
     pub async fn set_confirmed<T: SerializeValue>(

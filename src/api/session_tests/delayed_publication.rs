@@ -6,7 +6,7 @@ use crate::iam::sess::{
 use crate::srv::health::Lifecycle;
 use redis::AsyncCommands;
 use std::time::Duration;
-use store::{RedisPoolConfig, RedisStore};
+use store::RedisPoolConfig;
 
 pub(super) async fn run(router: &Router, admin: (&str, &str)) {
     let db = db::service();
@@ -28,11 +28,11 @@ pub(super) async fn run(router: &Router, admin: (&str, &str)) {
 
     // BLPOP holds only this connection on the server. The multiplexed client
     // times out while Redis still has the publication queued behind BLPOP.
-    let delayed = RedisStore::with_config(
-        &std::env::var("REDIS_PREFIX_TEST_URL").unwrap(),
-        RedisPoolConfig::new(1).with_response_timeout(Some(Duration::from_secs(2))),
+    // Both waits fit below the one-second idle probe threshold so the CAS
+    // really is queued on the blocked socket before the newer publication.
+    let delayed = crate::data::store::connect(
+        RedisPoolConfig::new(1).with_response_timeout(Some(Duration::from_millis(200))),
     )
-    .await
     .unwrap()
     .with_key_prefix(std::env::var("REDIS_KEY_PREFIX").unwrap())
     .with_compression(live.compression().clone());
@@ -46,7 +46,10 @@ pub(super) async fn run(router: &Router, admin: (&str, &str)) {
             .blpop::<_, Option<(String, String)>>(&gate, 30.0)
             .await
             .unwrap_err();
-        assert!(error.is_timeout(), "{error}");
+        assert!(
+            error.to_string().to_lowercase().contains("timed out"),
+            "{error}"
+        );
         pause.resume();
         // Let the publisher enqueue its CAS before probing the single SQL connection.
         tokio::task::yield_now().await;

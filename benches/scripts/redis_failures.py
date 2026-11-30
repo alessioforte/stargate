@@ -28,6 +28,7 @@ import urllib.request
 from urllib.parse import parse_qs, urlencode, urlsplit
 from pathlib import Path
 
+from redis_cluster_fixture import RedisCluster
 from redis_fixtures import write_transactional_templates
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1373,8 +1374,11 @@ def scenario_replicated_logout(ctx):
         wait_redis_writable(replica)
         proxy.close()
         proxy.start(replica_port)
-        wait_until(lambda: request(server.url("/bench/public"))[1].get("x-quota-remaining"),
-                   5, "Stargate did not use the promoted replica")
+        # RESP3 disconnect notifications invalidate idle sockets before reuse;
+        # the first request must reach the promoted primary.
+        status, headers, _, _ = request(server.url("/bench/public"))
+        require(status == 200 and headers.get("x-quota-remaining"),
+                "Stargate did not replace its closed sockets before using the promoted replica")
         require(redis_command(replica, "EXISTS", key).stdout.strip() == "0", "replica resurrected subject")
         require(request(server.url("/account/profile"), token=token)[0] == 401, "logout was lost")
         require(
@@ -1384,18 +1388,9 @@ def scenario_replicated_logout(ctx):
         fresh, _ = server.login()
         require(request(server.url("/account/profile"), token=fresh)[0] == 200, "promoted server is not usable")
 
-        # The dedicated WAIT connection reconnects on use after promotion.
-        # Exercise it on a separate session before measuring shortfall behavior.
-        probe, _ = server.login()
-
-        def wait_connection_recovered():
-            status, _, _, _ = request(server.url("/account/logout"), "DELETE", token=probe)
-            return status == 503 and request(server.url("/account/profile"), token=probe)[0] == 401
-
-        wait_until(wait_connection_recovered, 5, "WAIT connection did not reach the promoted primary")
-
-        # The promoted primary has no replicas. A shortfall must be reported
-        # after every session has been revoked on that primary.
+        # The promoted primary has no replicas. The idle WAIT connection is
+        # replaced before the first confirmed write, and the shortfall is
+        # reported after every session has been revoked on that primary.
         second, _ = server.login()
         third, _ = server.login()
         sessions = (fresh, second, third)
@@ -1410,6 +1405,188 @@ def scenario_replicated_logout(ctx):
     finally:
         proxy.close()
     return scenario_summary("replicated-logout", final="logout survived promotion")
+
+
+# Every bench request first charges an ingress bucket of the client's tag, one
+# per plane in the same slot, so a failover of its master disturbs every endpoint.
+FAILOVER_KEY = "stargate:v1:{ip:127.0.0.1}:ingress:gateway"
+
+
+def failover_sample(sample):
+    """While a master is down: served, or failed as documented."""
+    budget = INGRESS_MS if sample["name"] in ("public", "deny") else SECURITY_MS
+    return ((healthy_sample(sample) or unavailable_sample(sample))
+            and sample["latency_ms"] <= budget + HTTP_MARGIN_MS)
+
+
+def promotion_sample(sample):
+    """A request may see both sides of a promotion and partial allowance headers."""
+    if sample["name"] == "public":
+        return sample["status"] == 200 and sample["latency_ms"] <= INGRESS_MS + HTTP_MARGIN_MS
+    return failover_sample(sample)
+
+
+def sessions_on(cluster, server, master, count):
+    """Sign in until `count` sessions live in slots of `master`."""
+    sessions = []
+    for _ in range(60):
+        token, _ = server.login()
+        key = f"stargate:v1:{{s:{claims(token)['sid']}}}:subject"
+        if cluster.owner(key) == master:
+            sessions.append((token, key))
+            if len(sessions) == count:
+                return sessions
+    raise AssertionError(f"no {count} sessions on master {master}")
+
+
+def wait_promotion(cluster, replica, timeout=30):
+    """The moment the replica accepts writes for the failed master's slots."""
+    probe = "stargate:v1:{ip:127.0.0.1}:failover-probe"
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if cluster.accepts_writes(replica, probe):
+            return time.monotonic()
+        time.sleep(0.01)
+    raise AssertionError("the replica was not promoted")
+
+
+def scenario_cluster(ctx, name, fault, heal):
+    cluster = RedisCluster(
+        ctx.args.redis_image, f"{ctx.args.container_prefix}-{secrets.token_hex(3)}"
+    )
+    ctx.clusters.append(cluster)
+    upstream = HeldUpstream()
+    load = None
+    try:
+        env = {"REDIS_MODE": "cluster", "REDIS_WAIT_REPLICAS": "1"}
+        server = start_server(ctx, name, cluster.seeds(), config=upstream.config(), extra_env=env)
+        server.wait_ready()
+        token, _ = server.login()
+        server.create_admin_key(token)
+        credentials = server.gateway_credentials(token)
+        deny = start_server(
+            ctx, name + "-deny", cluster.seeds(), extra_env=env,
+            config=CONFIG.replace("  timeout: 250ms", "  timeout: 250ms\n  on_store_error: deny"),
+        )
+        deny.wait_ready()
+        require(request(deny.url("/account/features"))[0] == 200, "IAM deny fixture failed healthy")
+        require(request(deny.url("/bench/public"))[0] == 200, "gateway deny fixture failed healthy")
+
+        victim = cluster.owner(FAILOVER_KEY)
+        replica = cluster.replica_of(victim)
+        (kept, kept_key), (revoked, revoked_key) = sessions_on(cluster, server, victim, 2)
+        wait_until(lambda: cluster.replica_has(replica, kept_key), 5, "session never reached the replica")
+        status, _, _, _ = request(server.url("/account/logout"), "DELETE", token=revoked)
+        require(status == 200, f"confirmed logout status {status}")
+        require(not cluster.replica_has(replica, revoked_key), "the replica kept a confirmed logout")
+        isolated_ip = next(
+            f"203.0.113.{n}" for n in range(1, 100)
+            if cluster.owner(f"stargate:v1:{{ip:203.0.113.{n}}}:ingress:gateway") == victim
+        )
+        load = Load(server.base, token, credentials=credentials)
+        load.start()
+        time.sleep(0.6)
+        baseline_start = time.monotonic()
+        time.sleep(0.6)
+        in_flight = []
+        held = threading.Thread(
+            target=lambda: in_flight.append(request(server.url("/bench/held"), timeout=8)),
+            daemon=True,
+        )
+        held.start()
+        require(upstream.started.wait(timeout=3), "request never reached upstream")
+
+        fault(cluster, victim)
+        fault_start = time.monotonic()
+        upstream.release.set()
+        held.join(timeout=3)
+        require(in_flight and in_flight[0][0] == 200, "failover interrupted a dispatched request")
+        timed_unavailable(deny, "/account/features", "iam.limiter_unavailable", INGRESS_MS)
+        timed_unavailable(deny, "/bench/public", "gateway.ingress_unavailable", INGRESS_MS)
+        status, headers, _, _ = request(server.url("/bench/public"), client_ip=isolated_ip)
+        require(status == 200 and "x-quota-remaining" not in headers, "failed-open request charged quota")
+        promoted = wait_promotion(cluster, replica)
+        for current in (server, deny):
+            require(request(current.url("/readyz"))[0] == 200, "readiness followed Redis")
+        wait_until(settled(server, token), 5, "limits and sessions did not recover after the promotion")
+        recovered = time.monotonic()
+        require(all(current.proc.poll() is None for current in (server, deny)),
+                "Stargate restarted during the failover")
+        status, headers, _, _ = request(server.url("/bench/public"), client_ip=isolated_ip)
+        require(status == 200 and headers.get("x-quota-remaining") == "9999"
+                and headers.get("x-ratelimit-remaining") == "9999",
+                "recovery did not charge the rate and quota buckets exactly once")
+        require(request(server.url("/account/profile"), token=kept)[0] == 200,
+                "a replicated session was lost in the promotion")
+        require(request(server.url("/account/profile"), token=revoked)[0] == 401,
+                "a confirmed logout was lost in the promotion")
+        deny_recovery = {}
+        for endpoint, path in (("iam_ingress_deny", "/account/features"),
+                               ("gateway_ingress_deny", "/bench/public")):
+            wait_until(lambda: request(deny.url(path))[0] == 200, 5, f"{endpoint} did not recover")
+            deny_recovery[endpoint] = round((time.monotonic() - promoted) * 1000)
+            require(deny_recovery[endpoint] <= 5000, f"{endpoint} recovery exceeded 5s")
+        status, _, _, _ = request(server.url("/oauth/token"), "POST", form=credentials[2])
+        require(status == 200, f"OAuth refresh did not recover: {status}")
+
+        # The old master returns as a replica of the promoted one.
+        heal(cluster, victim)
+        wait_until(lambda: (victim, "replica", replica, False) in cluster.topology(), 30,
+                   "the old master did not rejoin as a replica")
+        wait_until(settled(server, token), 5, "the rejoined replica disturbed the traffic")
+        time.sleep(0.5)
+    finally:
+        if load:
+            load.stop()
+        upstream.close()
+
+    server.stop()
+    samples = load.snapshot()
+    before = between(samples, baseline_start, fault_start - 0.3)
+    during = [
+        sample for sample in between(samples, fault_start + 0.3, promoted)
+        if sample["done"] <= promoted
+    ]
+    disturbed = between(samples, fault_start, recovered)
+    after = between(samples, recovered + 0.3, time.monotonic())
+    for endpoint in load.endpoints:
+        for label, window in (("before", before), ("during", during), ("after", after)):
+            require_samples([sample for sample in window if sample["name"] == endpoint],
+                            f"{endpoint} {label}")
+    unexpected = (
+        expect(before, healthy_sample, f"{name} before")
+        + expect(during, failover_sample, f"{name} during")
+        + expect(disturbed, promotion_sample, f"{name} around the promotion")
+        + expect(after, healthy_sample, f"{name} after")
+    )
+    return {
+        "name": name,
+        "requests": len(samples),
+        "unexpected": unexpected,
+        "errors": count_errors(disturbed),
+        "disturbance_seconds": round(promoted - fault_start, 2),
+        "recovery_seconds": round(recovered - promoted, 2),
+        "final": "healthy, old master rejoined as a replica",
+        "recovery_by_endpoint_ms": recovery_by_endpoint(load, promoted) | deny_recovery,
+    }
+
+
+def scenario_cluster_failover(ctx):
+    """A master process dies: its sockets close and the cluster promotes the replica."""
+    return scenario_cluster(
+        ctx, "cluster-failover",
+        lambda cluster, port: cluster.kill(port),
+        lambda cluster, port: cluster.start(port),
+    )
+
+
+def scenario_cluster_silent_failover(ctx):
+    """A master stops answering without closing its sockets, as after a host or network loss."""
+    return scenario_cluster(
+        ctx, "cluster-silent-failover",
+        lambda cluster, port: cluster.pause(port),
+        lambda cluster, port: cluster.unpause(port),
+    )
 
 
 def scenario_summary(name, disturbance=0, recovery=0, final="healthy"):
@@ -1440,6 +1617,7 @@ class Context:
         self.args = args
         self.containers = Containers(args.container_prefix)
         self.servers = []
+        self.clusters = []
         self.postgres_port = None
 
 
@@ -1449,7 +1627,10 @@ def main():
     parser.add_argument("--postgres-image", required=True)
     parser.add_argument(
         "--scenarios",
-        default="restart,empty,partition,memory-full,absent-at-startup,incompatible,replicated-logout",
+        default=(
+            "restart,empty,partition,memory-full,absent-at-startup,incompatible,"
+            "replicated-logout,cluster-failover,cluster-silent-failover"
+        ),
         help="comma-separated scenario names, all by default",
     )
     parser.add_argument("--container-prefix", default="stargate-redis-failure")
@@ -1464,6 +1645,8 @@ def main():
         "absent-at-startup": scenario_absent,
         "incompatible": scenario_incompatible,
         "replicated-logout": scenario_replicated_logout,
+        "cluster-failover": scenario_cluster_failover,
+        "cluster-silent-failover": scenario_cluster_silent_failover,
     }
     selected = [name.strip() for name in args.scenarios.split(",") if name.strip()]
     unknown = sorted(set(selected) - scenarios.keys())
@@ -1482,6 +1665,8 @@ def main():
     finally:
         for server in reversed(ctx.servers):
             server.stop()
+        for cluster in ctx.clusters:
+            cluster.remove()
         ctx.containers.cleanup()
 
     print(

@@ -1,3 +1,4 @@
+use super::settings::Topology;
 use std::{num::NonZeroU32, sync::OnceLock, time::Duration};
 use store::{Compression, CompressionConfig, RedisPoolConfig, RedisStore};
 use tokio::sync::OnceCell;
@@ -8,27 +9,21 @@ static STORE: OnceCell<RedisStore> = OnceCell::const_new();
 pub async fn init() -> anyhow::Result<&'static RedisStore> {
     STORE
         .get_or_try_init(|| async {
-            let client = super::settings::client_from_env()?;
-
-            let pool_size = pool_size()?;
-
             let key_prefix = key_prefix()?;
             let timeout = security_timeout()?;
             let replication = replication_config()?;
-            let mut config = RedisPoolConfig::new(pool_size)
-                .with_connection_timeout(Some(Duration::from_millis(250)));
-            config.on_incompatible_server = telemetry::incompatible_server;
             #[cfg(feature = "redis-compression")]
             let com = Compression::Lz4;
             #[cfg(not(feature = "redis-compression"))]
             let com = Compression::None;
             let com_config = CompressionConfig::new(com);
-            let mut store = RedisStore::with_client(client, config)?
+            let mut store = connect(pool_config()?)?
                 .with_compression(com_config)
                 .with_key_prefix(key_prefix);
             if let Some(replication) = replication {
-                store = store.with_replication(replication);
+                store = store.with_replication(replication)?;
             }
+            telemetry::register();
             let _ = SECURITY_TIMEOUT.set(timeout);
             tracing::info!(
                 "Redis store initialized with pool of {} connection(s)",
@@ -37,6 +32,27 @@ pub async fn init() -> anyhow::Result<&'static RedisStore> {
             Ok(store)
         })
         .await
+}
+
+/// A store on the configured topology (`REDIS_MODE`, `REDIS_URL`, credentials
+/// and TLS) with `config`, before the prefix and compression are applied.
+pub(crate) fn connect(config: RedisPoolConfig) -> anyhow::Result<RedisStore> {
+    Ok(match super::settings::topology_from_env()? {
+        Topology::Standalone(client) => RedisStore::with_client(client, config)?,
+        Topology::Cluster(nodes) => RedisStore::with_cluster(nodes, config)?,
+    })
+}
+
+fn pool_config() -> Result<RedisPoolConfig, crate::conf::env::EnvError> {
+    Ok(RedisPoolConfig::new(pool_size()?).with_connection_timeout(Some(connect_timeout()?)))
+}
+
+/// Opening a connection: TCP, TLS and authentication, per attempt. It is
+/// separate from the response timeout and from request budgets, which also
+/// bound a connection opened for a request.
+fn connect_timeout() -> Result<Duration, crate::conf::env::EnvError> {
+    crate::conf::env::parse_or("REDIS_CONNECT_TIMEOUT_MS", NonZeroU32::new(250).unwrap())
+        .map(|ms| Duration::from_millis(ms.get().into()))
 }
 
 pub fn use_store() -> &'static RedisStore {
@@ -97,12 +113,6 @@ mod telemetry {
     use opentelemetry::{KeyValue, metrics::Counter};
     use std::sync::LazyLock;
 
-    static INCOMPATIBLE: LazyLock<Counter<u64>> = LazyLock::new(|| {
-        crate::obs::telemetry::meter()
-            .u64_counter("stargate.store.redis.incompatible_connections")
-            .with_description("Redis connections rejected for lacking HEXPIRE capability")
-            .build()
-    });
     static REPLICATION_TIMEOUT: LazyLock<Counter<u64>> = LazyLock::new(|| {
         crate::obs::telemetry::meter()
             .u64_counter("stargate.store.redis.replication_timeouts")
@@ -110,8 +120,12 @@ mod telemetry {
             .build()
     });
 
-    pub(super) fn incompatible_server() {
-        INCOMPATIBLE.add(1, &[]);
+    pub(super) fn register() {
+        crate::obs::telemetry::meter()
+            .u64_observable_counter("stargate.store.redis.incompatible_connections")
+            .with_description("Redis connections rejected for lacking HEXPIRE capability")
+            .with_callback(|observer| observer.observe(store::incompatible_connections(), &[]))
+            .build();
     }
 
     pub(super) fn replication_timeout(fail: bool) {
@@ -311,5 +325,90 @@ mod security_settings_tests {
                 String::from_utf8_lossy(&output.stderr),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod connect_timeout_tests {
+    use std::time::{Duration, Instant};
+
+    /// A server that accepts TCP and never answers, so opening a connection
+    /// lasts exactly the connect timeout, in both topologies.
+    #[test]
+    fn the_connect_timeout_reaches_both_connectors() {
+        const EXPECTED: &str = "STARGATE_TEST_REDIS_CONNECT_TIMEOUT";
+        if let Ok(expected) = std::env::var(EXPECTED) {
+            let mode = std::env::var("REDIS_MODE").unwrap();
+            if expected == "error" {
+                let error = super::pool_config().map(drop).map_err(anyhow::Error::from);
+                let error = error.and_then(|()| super::connect(super::pool_config()?).map(drop));
+                let error = error.unwrap_err().to_string();
+                let variable = if std::env::var_os("REDIS_CONNECT_TIMEOUT_MS").is_some() {
+                    "REDIS_CONNECT_TIMEOUT_MS"
+                } else {
+                    "REDIS_MODE"
+                };
+                assert!(error.contains(variable), "{mode}: {error}");
+                return;
+            }
+            crate::srv::tls::install_crypto_provider();
+            let expected = Duration::from_millis(expected.parse().unwrap());
+            let elapsed = tokio::runtime::Runtime::new().unwrap().block_on(async {
+                let store = super::connect(super::pool_config().unwrap()).unwrap();
+                let started = Instant::now();
+                store::Store::ping(&store).await.unwrap_err();
+                started.elapsed()
+            });
+            assert!(
+                elapsed >= expected && elapsed < expected + Duration::from_millis(500),
+                "{mode}: opening took {elapsed:?}, expected {expected:?}"
+            );
+            return;
+        }
+
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("redis://127.0.0.1:{}", silent.local_addr().unwrap().port());
+        let cases = [
+            ("standalone", None, "250"),
+            ("standalone", Some("600"), "600"),
+            ("cluster", None, "250"),
+            ("cluster", Some("600"), "600"),
+            ("standalone", Some("0"), "error"),
+            ("cluster", Some("0"), "error"),
+            ("cluster", Some("-1"), "error"),
+            ("cluster", Some(""), "error"),
+            ("cluster", Some("1s"), "error"),
+            ("sentinel", None, "error"),
+            ("replicated", None, "error"),
+        ];
+        for (mode, value, expected) in cases {
+            for scheme in ["redis", "rediss"] {
+                let url = url.replacen("redis://", &format!("{scheme}://user:secret@"), 1);
+                let output = crate::conf::child_test::run(
+                    "data::store::redis::connect_timeout_tests::the_connect_timeout_reaches_both_connectors",
+                    |command| {
+                        command
+                            .env(EXPECTED, expected)
+                            .env("REDIS_MODE", mode)
+                            .env("REDIS_URL", &url);
+                        for name in ["REDIS_USERNAME", "REDIS_PASSWORD", "REDIS_CA_FILE"] {
+                            command.env_remove(name);
+                        }
+                        match value {
+                            Some(value) => command.env("REDIS_CONNECT_TIMEOUT_MS", value),
+                            None => command.env_remove("REDIS_CONNECT_TIMEOUT_MS"),
+                        };
+                    },
+                );
+                assert!(
+                    output.status.success()
+                        && String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
+                    "{mode} {value:?}: {} {}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+        }
+        drop(silent);
     }
 }

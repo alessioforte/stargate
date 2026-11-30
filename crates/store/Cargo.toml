@@ -10,12 +10,14 @@ license.workspace = true
 async-trait = { workspace = true }
 chrono = { workspace = true, default-features = true, features = ["serde"] }
 dashmap = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
 lz4_flex = { workspace = true, optional = true }
 portable-atomic = { workspace = true, features = ["require-cas"] }
 redis = { workspace = true, optional = true, features = [
     "tokio-rustls-comp",
     "tls-rustls-webpki-roots",
     "connection-manager",
+    "cluster-async",
 ] }
 rmp-serde = { workspace = true }
 serde = { workspace = true }
@@ -39,7 +41,7 @@ ulid = { workspace = true }
 [features]
 default = []
 memory = ["dep:dashmap"]
-redis = ["dep:redis"]
+redis = ["dep:redis", "dep:futures-util"]
 compression = ["dep:lz4_flex"]
 
 [[bench]]

@@ -77,7 +77,7 @@ jobs:
       - name: Redis Cluster store and limiter suites
         run: >-
           python3 benches/scripts/test_redis_cluster.py
-          --redis-image "$REDIS_IMAGE"
+          --redis-image "$REDIS_IMAGE" --postgres-image "$POSTGRES_IMAGE"
       - name: Failure bench
         run: >-
           python3 benches/scripts/redis_failures.py
