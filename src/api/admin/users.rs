@@ -428,7 +428,11 @@ pub async fn create_user(mut req: Request) -> Result<Response, ErrorResponse> {
     let ctx = take_admin_audit_context(req.extensions_mut())?;
     let runtime = super::limit_attrs::runtime(&req)?;
     let payload: CreateUserRequest = extract_json(req).await?;
-    crate::iam::user::emails::ensure_email_fits_column(&payload.email)?;
+    crate::iam::user::emails::ensure_email_address(&payload.email)?;
+    crate::iam::user::names::ensure_names_valid(
+        payload.given_name.as_deref(),
+        payload.family_name.as_deref(),
+    )?;
     super::limit_attrs::validate(&runtime.core.limiter, &payload.attrs, false)?;
     let membership = normalize_initial_membership(payload.membership)?;
     authorization.require_all(membership.as_ref().map(|_| Permission::MembershipsCreate))?;
@@ -500,7 +504,11 @@ pub async fn create_user_invitation(req: Request) -> Result<Response, ErrorRespo
 
     let runtime = super::limit_attrs::runtime(&req)?;
     let payload: CreateUserInvitationRequest = extract_json(req).await?;
-    crate::iam::user::emails::ensure_email_fits_column(&payload.email)?;
+    crate::iam::user::emails::ensure_email_address(&payload.email)?;
+    crate::iam::user::names::ensure_names_valid(
+        payload.given_name.as_deref(),
+        payload.family_name.as_deref(),
+    )?;
     super::limit_attrs::validate(&runtime.core.limiter, &payload.attrs, false)?;
     let membership = normalize_initial_membership(payload.membership)?;
     authorization.require_all(membership.as_ref().map(|_| Permission::MembershipsCreate))?;
@@ -576,7 +584,11 @@ pub async fn update_user(mut req: Request) -> Result<Response, ErrorResponse> {
     let id: String = extract_path(&mut req).await?;
     authorization::get(&req)?.require_user_mutation(&id).await?;
     let payload: UpdateUserRequest = extract_json(req).await?;
-    crate::iam::user::emails::ensure_email_fits_column(&payload.email)?;
+    crate::iam::user::emails::ensure_email_address(&payload.email)?;
+    crate::iam::user::names::ensure_names_valid(
+        payload.given_name.as_deref(),
+        payload.family_name.as_deref(),
+    )?;
 
     let existing = crate::data::db::get_user_by_id(&id)
         .await
@@ -639,6 +651,13 @@ pub async fn patch_user(mut req: Request) -> Result<Response, ErrorResponse> {
     let id: String = extract_path(&mut req).await?;
     authorization::get(&req)?.require_user_mutation(&id).await?;
     let payload: PatchUserRequest = extract_json(req).await?;
+    if let Some(email) = &payload.email {
+        crate::iam::user::emails::ensure_email_address(email)?;
+    }
+    crate::iam::user::names::ensure_names_valid(
+        payload.given_name.as_deref(),
+        payload.family_name.as_deref(),
+    )?;
 
     let mut existing = crate::data::db::get_user_by_id(&id)
         .await
@@ -646,7 +665,6 @@ pub async fn patch_user(mut req: Request) -> Result<Response, ErrorResponse> {
         .ok_or_else(|| ErrorResponse::new(ErrorCode::UserNotFound).with_param("id", id.clone()))?;
 
     if let Some(email) = &payload.email {
-        crate::iam::user::emails::ensure_email_fits_column(email)?;
         existing.email = email.clone();
     }
     if payload.given_name.is_some() {
@@ -1198,6 +1216,196 @@ mod client_tests {
                     .await
                     .unwrap();
             assert_eq!(without_target, Some(LoginContinuation::new("orders", None)));
+        })
+        .await;
+    }
+}
+
+#[cfg(all(test, feature = "sqlite", feature = "memory"))]
+mod validation_tests {
+    use super::{create_user, create_user_invitation, patch_user, update_user};
+    use crate::api::admin::AdminAuthenticationKind;
+    use crate::api::admin::authorization::AdminAuthorization;
+    use crate::data::db::with_test_database;
+    use axum::Router;
+    use axum::body::Body;
+    use axum::extract::Request;
+    use axum::routing::{post, put};
+    use db::DbStore;
+    use db::ent::{
+        CredentialType, Profile, TrustedAdminActor, TrustedAuditContext, TrustedAuditRequest,
+    };
+    use http::{Method, StatusCode, header::CONTENT_TYPE};
+    use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    const SUPER_ADMIN_ID: &str = "01JZ000000000000000000000A";
+
+    fn audit_context() -> TrustedAuditContext {
+        TrustedAuditContext::admin_control_plane(
+            TrustedAdminActor::admin(SUPER_ADMIN_ID),
+            TrustedAuditRequest::from_http(ulid::Ulid::generate().to_string(), None, None, None),
+        )
+    }
+
+    fn request(method: Method, uri: &str, body: Value) -> Request {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(serde_json::to_vec(&body).unwrap()))
+            .expect("request");
+        let authorization = AdminAuthorization::super_admin_user(
+            SUPER_ADMIN_ID.to_string(),
+            AdminAuthenticationKind::OAuth,
+            Box::default(),
+        );
+        request.extensions_mut().insert(authorization);
+        request.extensions_mut().insert(audit_context());
+        request
+            .extensions_mut()
+            .insert(std::sync::Arc::new(crate::gate::test_support::gate(
+                gate::cfg::Config::default(),
+            )));
+        request
+    }
+
+    async fn send(method: Method, uri: &str, body: Value) -> (StatusCode, Value) {
+        let response = Router::new()
+            .route("/admin/users", post(create_user))
+            .route("/admin/users/invitations", post(create_user_invitation))
+            .route("/admin/users/{id}", put(update_user).patch(patch_user))
+            .oneshot(request(method, uri, body))
+            .await
+            .expect("response");
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    async fn target_user() -> db::ent::User {
+        crate::data::db::service()
+            .create_user(
+                Profile::new("target@example.com".into(), "target".into()),
+                CredentialType::Password,
+                "unused-password-hash",
+                None,
+                audit_context(),
+            )
+            .await
+            .expect("target user")
+    }
+
+    async fn assert_invalid(method: Method, uri: &str, body: Value, field: &str) {
+        let (status, response) = send(method.clone(), uri, body).await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "{method} {uri}: {response}"
+        );
+        assert_eq!(response["code"], "request.invalid", "{method} {uri}");
+        assert_eq!(response["params"]["field"], field, "{method} {uri}");
+    }
+
+    #[tokio::test]
+    async fn an_invitation_rejects_an_invalid_email_without_leaving_a_pending_signup() {
+        with_test_database(async {
+            assert_invalid(
+                Method::POST,
+                "/admin/users/invitations",
+                json!({"email":"not-an-email"}),
+                "email",
+            )
+            .await;
+            assert_invalid(
+                Method::POST,
+                "/admin/users/invitations",
+                json!({"email":"grace@example.com","givenName":"Grace\rHopper"}),
+                "givenName",
+            )
+            .await;
+
+            for email in ["not-an-email", "grace@example.com"] {
+                assert!(
+                    crate::iam::user::email_verification::check_email_verification_request(email)
+                        .await
+                        .unwrap()
+                        .is_none(),
+                    "{email}"
+                );
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn creating_and_changing_a_user_reject_invalid_emails_and_dirty_names() {
+        with_test_database(async {
+            assert_invalid(
+                Method::POST,
+                "/admin/users",
+                json!({"email":"not-an-email","password":"Str0ng-Passw0rd!"}),
+                "email",
+            )
+            .await;
+            assert_invalid(
+                Method::POST,
+                "/admin/users",
+                json!({"email":"ada@example.com","password":"Str0ng-Passw0rd!","givenName":"Ada\r\nLovelace"}),
+                "givenName",
+            )
+            .await;
+            assert_invalid(
+                Method::POST,
+                "/admin/users",
+                json!({"email":"grace@example.com","password":"Str0ng-Passw0rd!","familyName":"Hopper\u{2028}Grace"}),
+                "familyName",
+            )
+            .await;
+            assert!(
+                crate::data::db::get_all_users(100, 0)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+
+            let user = target_user().await;
+            let uri = format!("/admin/users/{}", user.id);
+            for (method, body, field) in [
+                (Method::PUT, json!({"email":"not-an-email"}), "email"),
+                (
+                    Method::PUT,
+                    json!({"email":"ada@example.com","givenName":"Ada\nLovelace"}),
+                    "givenName",
+                ),
+                (
+                    Method::PUT,
+                    json!({"email":"ada@example.com","familyName":"Lovelace\u{2029}"}),
+                    "familyName",
+                ),
+                (Method::PATCH, json!({"email":"not-an-email"}), "email"),
+                (
+                    Method::PATCH,
+                    json!({"givenName":"Ada\rLovelace"}),
+                    "givenName",
+                ),
+                (
+                    Method::PATCH,
+                    json!({"familyName":"Lovelace\u{2028}"}),
+                    "familyName",
+                ),
+            ] {
+                assert_invalid(method, &uri, body, field).await;
+            }
+
+            let stored = crate::data::db::get_user_by_id(&user.id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.email, user.email);
+            assert_eq!(stored.given_name, None);
+            assert_eq!(stored.family_name, None);
         })
         .await;
     }

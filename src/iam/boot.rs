@@ -50,9 +50,14 @@ pub async fn bootstrap_instance(
             if password.trim().is_empty() {
                 bail!("password must not be empty");
             }
-            let hash = crate::iam::pwd::hash::hash_password(password)
-                .await
-                .context("failed to hash bootstrap password")?;
+            ensure!(
+                smtp::is_valid_address(&db::ent::canonical_email(&email)),
+                "email must be a deliverable address"
+            );
+            ensure!(
+                name.as_deref().is_none_or(db::ent::display_name_is_valid),
+                "name must not contain control characters or line separators"
+            );
             let nickname = nickname.unwrap_or_else(|| email.clone());
             if !db::ent::nickname_is_valid(&nickname, &email) {
                 bail!(
@@ -60,6 +65,9 @@ pub async fn bootstrap_instance(
                     db::ent::MAX_NICKNAME_LEN
                 );
             }
+            let hash = crate::iam::pwd::hash::hash_password(password)
+                .await
+                .context("failed to hash bootstrap password")?;
             (
                 Some(Profile::new(email, nickname).given_name(name)),
                 Some(hash),
@@ -266,5 +274,47 @@ mod tests {
             )
             .is_err()
         );
+    }
+}
+
+#[cfg(all(test, feature = "sqlite", feature = "memory"))]
+mod bootstrap_tests {
+    use super::{bootstrap_instance, super_admin_exists};
+    use crate::data::db::with_test_database;
+
+    const CLIENT_ID: &str = "stargate_console";
+    const REDIRECT_URI: &str = "https://identity.example.com/stargate/auth/callback";
+
+    async fn attempt(email: &str, name: Option<&str>) -> anyhow::Error {
+        bootstrap_instance(
+            Some(email.to_string()),
+            Some("Str0ng-Passw0rd!".to_string()),
+            name.map(str::to_string),
+            None,
+            CLIENT_ID.to_string(),
+            REDIRECT_URI.to_string(),
+        )
+        .await
+        .expect_err("invalid bootstrap input")
+    }
+
+    #[tokio::test]
+    async fn invalid_input_stops_the_bootstrap_without_writing() {
+        with_test_database(async {
+            let error = attempt("not-an-email", None).await;
+            assert!(error.to_string().contains("deliverable address"), "{error}");
+
+            let error = attempt("admin@example.com", Some("Admin\r\nUser")).await;
+            assert!(error.to_string().contains("control characters"), "{error}");
+
+            assert!(!super_admin_exists().await.unwrap());
+            assert!(
+                crate::data::db::get_oauth_client_by_client_id(CLIENT_ID)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        })
+        .await;
     }
 }
