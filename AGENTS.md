@@ -115,7 +115,11 @@ them; `iam` imports neither `api` nor the local gateway runtime.
 - `fed/`: social sign-in state (`state.rs`).
 - `oidc/`: provider state (codes, refresh families, parked interactions), the
   authorization request, back-channel logout, client JWKS, the outgoing client for
-  OAuth client endpoints (`http_client.rs`).
+  OAuth client endpoints (`http_client.rs`). Its outbound policy blocks non-public
+  destinations unless their exact IP appears in `OAUTH_CLIENT_ALLOWED_IPS`
+  (validated at startup). DNS results are checked and pinned for the connection;
+  literal IPs use the same policy, with no redirects or environment proxies.
+  JWKS bodies are read incrementally with a 64 KiB cap.
 - `boot.rs`: first super-admin and Console client bootstrap. `email_throttle.rs`: see
   "OTP, Passwordless Login, and MFA".
 
@@ -759,7 +763,8 @@ Back-Channel Logout 1.0):
 - Ending a session notifies each linked client with a `backchannel_logout_uri`: a
   `logout_token` (`typ: logout+jwt`, ID token key, `sub`, `aud`, `sid`, `events`, 2 min)
   posted in-process, best effort (5s timeout, 2 retries on network errors/5xx, none on
-  4xx, no redirects, not persisted). RP-Initiated Logout waits up to 3s before redirecting.
+  4xx or destinations blocked by the outbound policy, no redirects, not persisted).
+  RP-Initiated Logout waits up to 3s before redirecting.
   `OAUTH_CLIENT_CA_FILE` adds trusted roots. Expiring sessions are not announced.
 - The Console logs out through `/oauth/logout` with its ID token; `admin bootstrap`
   registers the Console root (callback URI without `/auth/callback`) as its
@@ -1097,6 +1102,7 @@ the same logical columns on PostgreSQL and SQLite.
 | `OAUTH_BASE_URL`                                                                       | issuer                                 | Public base URL (`conf::public_base_url`): provider endpoints, email links, OpenAPI `servers`                                       |
 | `IAM_HOSTS`                                                                            | all hosts                              | Comma-separated IAM hostnames, case-insensitive, without schemes, ports, paths, or wildcards; must include the public base URL host |
 | `JWKS_CACHE_MAX_AGE_SECS`                                                              | 300                                    | JWKS cache max-age                                                                                                                  |
+| `OAUTH_CLIENT_ALLOWED_IPS` | empty | Comma-separated exact IP exceptions to the public-unicast policy for client JWKS and back-channel logout; invalid entries stop startup |
 | `OAUTH_CLIENT_CA_FILE`                                                                 | -                                      | PEM roots trusted (with the system ones) for OAuth client endpoints (back-channel logout, `jwks_uri`); read and validated at startup |
 | `INTERNAL_CONTEXT_*`                                                                   | see `.env.example`                     | Internal-context issuer, kid, key/JWKS paths, TTL, skew, signing workers/queue                                                      |
 | `POSTGRES_ENDPOINT`                                                                    | localhost:5432                         | Cluster DB endpoint: host, host:port, [ipv6], or [ipv6]:port; invalid endpoints stop startup                                        |

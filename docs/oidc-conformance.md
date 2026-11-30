@@ -20,7 +20,9 @@ changed paths (`.github/paths/oidc-conformance.txt`) do not need it.
    [`compose.override.yml`](../.github/oidc-conformance/compose.override.yml)
    serves the suite with that certificate (from `SUITE_TLS_DIR`), so Stargate
    can verify it when it delivers back-channel logout tokens or fetches a
-   client's `jwks_uri` (`OAUTH_CLIENT_CA_FILE`).
+   client's `jwks_uri` (`OAUTH_CLIENT_CA_FILE`). Stargate explicitly allows
+   the suite's loopback destinations with `OAUTH_CLIENT_ALLOWED_IPS=127.0.0.1,::1`;
+   the default outbound policy blocks internal addresses.
 2. Builds the `edge` profile and the hosted auth app (`apps/auth`), bootstraps a
    test user, and runs Stargate with TLS on `https://stargate.local:5443`, a
    name the suite container resolves to the runner. It seeds
@@ -126,7 +128,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=stargate.local" \
   -addext "subjectAltName=DNS:stargate.local" -keyout key.pem -out cert.pem
 export TLS_ENABLED=true TLS_CERT="$PWD/cert.pem" TLS_KEY="$PWD/key.pem" PORT=5443 \
   JWT_ISSUER=https://stargate.local:5443 MFA_MODE=off \
-  AUTH_APP_DIR=<stargate>/.stargate/apps/auth OAUTH_CLIENT_CA_FILE="$SUITE_TLS_DIR/ca.crt"
+  AUTH_APP_DIR=<stargate>/.stargate/apps/auth OAUTH_CLIENT_CA_FILE="$SUITE_TLS_DIR/ca.crt" \
+  OAUTH_CLIENT_ALLOWED_IPS=127.0.0.1,::1
 <stargate>/target/debug/stargate admin bootstrap --email oidc-tester@example.com \
   --password 'Blue-Harbor-7319!' --name "Oidc Tester" --nickname tester
 <stargate>/target/debug/stargate

@@ -114,6 +114,10 @@ async fn deliver(target: Target) {
                 tracing::warn!(client_id = %target.client_id, %status, "back-channel logout rejected by the relying party");
                 return;
             }
+            Outcome::Blocked(reason) => {
+                tracing::warn!(client_id = %target.client_id, "back-channel logout blocked: {reason}");
+                return;
+            }
             Outcome::Retry(reason) => {
                 tracing::warn!(client_id = %target.client_id, attempt = attempt + 1, "back-channel logout failed: {reason}");
             }
@@ -125,12 +129,20 @@ enum Outcome {
     Delivered,
     /// 4xx: the relying party refused the token; retrying cannot help.
     Rejected(reqwest::StatusCode),
+    Blocked(String),
     Retry(String),
 }
 
 async fn post(uri: &str, token: &str) -> Outcome {
-    match http_client::client()
-        .post(uri)
+    post_with(http_client::client(), uri, token).await
+}
+
+async fn post_with(client: &http_client::EndpointClient, uri: &str, token: &str) -> Outcome {
+    let request = match client.request(reqwest::Method::POST, uri) {
+        Ok(request) => request,
+        Err(error) => return Outcome::Blocked(error),
+    };
+    match request
         .header(http::header::CACHE_CONTROL, "no-store")
         .form(&[("logout_token", token)])
         .send()
@@ -140,6 +152,44 @@ async fn post(uri: &str, token: &str) -> Outcome {
         Ok(response) if response.status().is_success() => Outcome::Delivered,
         Ok(response) if response.status().is_client_error() => Outcome::Rejected(response.status()),
         Ok(response) => Outcome::Retry(format!("HTTP {}", response.status())),
+        Err(error) if http_client::is_blocked(&error) => {
+            Outcome::Blocked(http_client::error_chain(&error))
+        }
         Err(error) => Outcome::Retry(http_client::error_chain(&error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http_client::tests::{client, serve};
+
+    #[tokio::test]
+    async fn dns_blocked_logout_destinations_are_terminal() {
+        let server = serve("127.0.0.1:0", b"HTTP/1.1 204 No Content\r\n\r\n".to_vec()).await;
+        let uri = server.url.replace("127.0.0.1", "localhost");
+        assert!(matches!(
+            post_with(&client(""), &uri, "token").await,
+            Outcome::Blocked(reason) if reason.contains("blocked")
+        ));
+    }
+
+    #[tokio::test]
+    async fn logout_destinations_need_an_explicit_exception_for_both_ip_families() {
+        for (address, allowed_ip) in [("127.0.0.1:0", "127.0.0.1"), ("[::1]:0", "::1")] {
+            let server = serve(
+                address,
+                b"HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\n\r\n".to_vec(),
+            )
+            .await;
+            assert!(
+                matches!(post_with(&client(""), &server.url, "token").await, Outcome::Blocked(reason) if reason.contains("blocked"))
+            );
+            // Logout needs only the response status, even if its body never ends.
+            assert!(matches!(
+                post_with(&client(allowed_ip), &server.url, "token").await,
+                Outcome::Delivered
+            ));
+        }
     }
 }

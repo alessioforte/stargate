@@ -144,6 +144,7 @@ jobs:
             JWT_ISSUER=https://stargate.local:5443 MFA_MODE=off \
             AUTH_APP_DIR="$GITHUB_WORKSPACE/.stargate/apps/auth" \
             OAUTH_CLIENT_CA_FILE="$SUITE_TLS_DIR/ca.crt" \
+            OAUTH_CLIENT_ALLOWED_IPS=127.0.0.1,::1 \
             LOG_FILE_ENABLED=false LOG_CONSOLE_ENABLED=true
           "$GITHUB_WORKSPACE/target/debug/stargate" admin bootstrap \
             --email "$OIDC_TEST_USERNAME" --password "$OIDC_TEST_PASSWORD" \

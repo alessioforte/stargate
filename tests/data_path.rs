@@ -96,6 +96,7 @@ fn isolated_command(root: &Path) -> Command {
         .env_remove("CORS_ORIGINS")
         .env_remove("TRUSTED_ORIGINS")
         .env_remove("OAUTH_CLIENT_CA_FILE")
+        .env_remove("OAUTH_CLIENT_ALLOWED_IPS")
         .env_remove("STORE_MAX_MEMORY_MB")
         .env_remove("STARGATE_RUNTIME_PROFILE");
     command

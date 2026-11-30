@@ -360,6 +360,30 @@ bundle, added to the system roots), which also covers back-channel logout. The
 file is read and validated at startup: an unreadable or invalid bundle stops
 the server instead of silently falling back to the system roots.
 
+Outbound calls to `jwks_uri` and `backchannel_logout_uri` allow public unicast
+addresses by default. Loopback, private, link-local, cloud metadata, shared,
+reserved, documentation, multicast, and IPv6 translation/transition addresses
+are blocked. Both literal IPs and every address returned by DNS are checked;
+a mixed public/private DNS answer is rejected. The connector uses those checked
+addresses without a second lookup, while preserving the hostname for TLS.
+Redirects and environment HTTP proxies are disabled for these calls.
+
+For trusted internal clients, set `OAUTH_CLIENT_ALLOWED_IPS` to a comma-separated
+list of **individual IP addresses**, for example `10.42.0.8,fd00::8`. Hostnames,
+CIDR blocks and empty entries are invalid and stop startup. Unset or empty means
+no exceptions. Exceptions apply to both endpoints and every OAuth client, so
+list only addresses that administrators may safely register as destinations;
+restart after changing the list. IPv4-mapped IPv6 addresses use the IPv4 policy.
+A private CA still requires `OAUTH_CLIENT_CA_FILE`; a network exception does not
+relax certificate verification.
+
+HTTP loopback URLs, including `http://[::1]:3000/callback`, are valid for client
+redirects and registered endpoints. Stargate's outgoing JWKS and logout calls
+still require the corresponding network exception (`127.0.0.1` or `::1`).
+The JWKS body limit is enforced while streaming, including chunked responses
+and responses without `Content-Length`. Logout responses are dropped after their
+status is read; no response body is collected.
+
 ## Client Credentials
 
 Request:
@@ -807,7 +831,8 @@ subject), `aud` (the client), `iat`, `exp` (two minutes), `jti`, `sid`, and
 
 Delivery runs in the Stargate process, best effort: a 5-second timeout, two
 retries (after 1 and 3 seconds) on network errors and `5xx`, none on `4xx`,
-redirects not followed. RP-Initiated Logout waits up to 3 seconds for delivery
+redirects not followed. Destinations blocked by the outbound policy are not retried.
+RP-Initiated Logout waits up to 3 seconds for delivery
 before redirecting the browser. Nothing is persisted, so notifications in
 flight during a restart are lost. Relying parties behind a private CA can be
 trusted with `OAUTH_CLIENT_CA_FILE` (PEM bundle, added to the system roots and

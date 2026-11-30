@@ -144,7 +144,7 @@ fn validate_console_oauth_redirect_uri(redirect_uri: &str) -> Result<()> {
         "console OAuth redirect URI is invalid"
     );
     let parsed = Url::parse(redirect_uri).context("console OAuth redirect URI must be absolute")?;
-    let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
+    let loopback = crate::iam::oidc::client_url::is_loopback_host(parsed.host_str());
     ensure!(
         parsed.scheme() == "https" || (parsed.scheme() == "http" && loopback),
         "console OAuth redirect URI must use HTTPS; HTTP is allowed only for loopback hosts"
@@ -256,6 +256,9 @@ mod tests {
         assert!(
             validate_console_oauth_redirect_uri("http://localhost:5050/stargate/auth/callback")
                 .is_ok()
+        );
+        assert!(
+            validate_console_oauth_redirect_uri("http://[::1]:5050/stargate/auth/callback").is_ok()
         );
         assert!(
             validate_console_oauth_redirect_uri(

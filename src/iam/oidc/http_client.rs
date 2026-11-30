@@ -2,19 +2,23 @@
 //! `jwks_uri` documents. Short timeout, no redirects, and the system trust
 //! roots plus an optional PEM bundle for clients behind a private CA.
 
+mod destination;
+
+use destination::{
+    ALLOW_IPS_ENV, BlockedDestination, DestinationPolicy, EndpointResolver, SystemResolver,
+};
 use once_cell::sync::OnceCell;
 use std::ffi::OsStr;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// PEM bundle trusted in addition to the system roots.
 const CA_FILE_ENV: &str = "OAUTH_CLIENT_CA_FILE";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-static CLIENT: OnceCell<reqwest::Client> = OnceCell::new();
+static CLIENT: OnceCell<EndpointClient> = OnceCell::new();
 
-/// Reads and validates `OAUTH_CLIENT_CA_FILE` once at startup: an unreadable
-/// or invalid bundle stops the server instead of silently falling back to the
-/// system roots on first use.
+/// Validates the CA bundle and destination allow-list once at startup.
 pub fn init() -> Result<(), String> {
     let client = build_client()?;
     let _ = CLIENT.set(client);
@@ -23,20 +27,75 @@ pub fn init() -> Result<(), String> {
 
 /// The shared client. The server builds it at startup through [`init`]; tests
 /// and standalone commands build it on first use.
-pub fn client() -> &'static reqwest::Client {
+pub fn client() -> &'static EndpointClient {
     CLIENT.get_or_init(|| {
         build_client().expect("OAuth client endpoint settings are validated at startup")
     })
 }
 
-fn build_client() -> Result<reqwest::Client, String> {
-    let ca_file = std::env::var_os(CA_FILE_ENV).filter(|path| !path.is_empty());
-    build_client_with(ca_file.as_deref())
+/// Keeps the raw client private so IP literals cannot bypass the DNS policy.
+#[derive(Debug)]
+pub struct EndpointClient {
+    client: reqwest::Client,
+    policy: Arc<DestinationPolicy>,
 }
 
-fn build_client_with(ca_file: Option<&OsStr>) -> Result<reqwest::Client, String> {
+impl EndpointClient {
+    pub fn request(
+        &self,
+        method: reqwest::Method,
+        uri: &str,
+    ) -> Result<reqwest::RequestBuilder, String> {
+        if !super::client_url::is_client_endpoint_url(uri) {
+            return Err("invalid OAuth client endpoint URL".to_string());
+        }
+        let url =
+            url::Url::parse(uri).map_err(|_| "invalid OAuth client endpoint URL".to_string())?;
+        // Hyper connects to IP literals without invoking the resolver.
+        match url.host() {
+            Some(url::Host::Ipv4(ip)) => self
+                .policy
+                .check(ip.into())
+                .map_err(|error| error.to_string())?,
+            Some(url::Host::Ipv6(ip)) => self
+                .policy
+                .check(ip.into())
+                .map_err(|error| error.to_string())?,
+            Some(url::Host::Domain(_)) => {}
+            None => return Err("OAuth client endpoint has no host".to_string()),
+        }
+        Ok(self.client.request(method, url))
+    }
+}
+
+fn build_client() -> Result<EndpointClient, String> {
+    let ca_file = std::env::var_os(CA_FILE_ENV).filter(|path| !path.is_empty());
+    let allowed_ips = match std::env::var(ALLOW_IPS_ENV) {
+        Ok(raw) => raw,
+        Err(std::env::VarError::NotPresent) => String::new(),
+        Err(error) => return Err(format!("{ALLOW_IPS_ENV}: {error}")),
+    };
+    build_client_with(ca_file.as_deref(), &allowed_ips)
+}
+
+fn build_client_with(ca_file: Option<&OsStr>, allowed_ips: &str) -> Result<EndpointClient, String> {
+    build_client_with_resolver(ca_file, allowed_ips, Arc::new(SystemResolver))
+}
+
+fn build_client_with_resolver(
+    ca_file: Option<&OsStr>,
+    allowed_ips: &str,
+    resolver: Arc<dyn reqwest::dns::Resolve>,
+) -> Result<EndpointClient, String> {
+    let policy = Arc::new(DestinationPolicy::parse(allowed_ips)?);
     let mut builder = reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
+        // A proxy can resolve the destination itself and bypass this boundary.
+        .no_proxy()
+        .dns_resolver(Arc::new(EndpointResolver {
+            policy: policy.clone(),
+            resolver,
+        }))
         // Client endpoints answer directly; a redirect is not followed.
         .redirect(reqwest::redirect::Policy::none());
     if let Some(path) = ca_file {
@@ -51,13 +110,27 @@ fn build_client_with(ca_file: Option<&OsStr>) -> Result<reqwest::Client, String>
             builder = builder.add_root_certificate(certificate);
         }
     }
-    builder.build().map_err(|error| {
+    let client = builder.build().map_err(|error| {
         let cause = error_chain(&error);
         match ca_file {
             Some(path) => format!("{CA_FILE_ENV} {}: {cause}", path.to_string_lossy()),
             None => format!("failed to build the OAuth client endpoint HTTP client: {cause}"),
         }
-    })
+    })?;
+    Ok(EndpointClient { client, policy })
+}
+
+/// Whether the outbound policy blocked the destination, including through DNS
+/// and HTTP connector error wrappers.
+pub fn is_blocked(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut source = Some(error);
+    while let Some(error) = source {
+        if error.downcast_ref::<BlockedDestination>().is_some() {
+            return true;
+        }
+        source = error.source();
+    }
+    false
 }
 
 /// reqwest's message omits the cause (TLS, DNS, connect); include it.
@@ -73,47 +146,4 @@ pub fn error_chain(error: &dyn std::error::Error) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::PathBuf;
-
-    fn temporary_pem(contents: &[u8]) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "stargate-oauth-client-ca-{}.pem",
-            ulid::Ulid::generate()
-        ));
-        std::fs::write(&path, contents).expect("write temporary PEM");
-        path
-    }
-
-    #[test]
-    fn a_missing_ca_file_is_an_error_with_the_variable_name() {
-        let path = std::env::temp_dir().join(format!(
-            "stargate-missing-oauth-client-ca-{}.pem",
-            ulid::Ulid::generate()
-        ));
-        let error = build_client_with(Some(path.as_os_str())).unwrap_err();
-        assert!(error.contains(CA_FILE_ENV), "{error}");
-    }
-
-    #[test]
-    fn an_invalid_or_empty_bundle_is_an_error() {
-        for contents in [&b"not a certificate"[..], &b""[..]] {
-            let path = temporary_pem(contents);
-            let error = build_client_with(Some(path.as_os_str())).unwrap_err();
-            assert!(error.contains(CA_FILE_ENV), "{error}");
-            std::fs::remove_file(path).ok();
-        }
-    }
-
-    #[test]
-    fn a_pem_with_invalid_der_names_the_variable_and_the_cause() {
-        let path = temporary_pem(b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n");
-        let error = build_client_with(Some(path.as_os_str())).unwrap_err();
-        let path = path.to_string_lossy().to_string();
-        assert!(error.contains(CA_FILE_ENV), "{error}");
-        assert!(error.contains(&path), "{error}");
-        assert!(error.contains("BadEncoding"), "{error}");
-        std::fs::remove_file(path).ok();
-    }
-}
+pub(super) mod tests;
