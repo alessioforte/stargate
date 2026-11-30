@@ -75,7 +75,7 @@ def main():
             with socket.socket() as sock:
                 sock.bind(('127.0.0.1', 0))
                 port = sock.getsockname()[1]
-            env.update(CONFIG_PATH=directory, POSTGRES_ENDPOINT=f'127.0.0.1:{pg_port}', POSTGRES_USERNAME='postgres', POSTGRES_PASSWORD='', POSTGRES_DATABASE='postgres', POSTGRES_CREATE_DATABASE='false', POSTGRES_SSLMODE='disable', REDIS_URL=f'redis://127.0.0.1:{redis_port}', REDIS_USERNAME='stargate', REDIS_PASSWORD='', REDIS_KEY_PREFIX='tenant:', MFA_MODE='off', JWT_ALGORITHM='HS256', JWT_SECRET=secrets.token_urlsafe(48), JWT_ISSUER=f'http://127.0.0.1:{port}', PORT=str(port), LOG_FORMAT='json', AUDIT_REDIS_STREAM='audit.raw', AUDIT_STREAM_CONSUMER_GROUPS='redis-prefix-test', OTEL_ENABLED='false', SERVER_DRAIN_DELAY_SECS='0', REDIS_PREFIX_TEST_URL=f'redis://stargate@127.0.0.1:{redis_port}')
+            env.update(CONFIG_PATH=directory, POSTGRES_ENDPOINT=f'127.0.0.1:{pg_port}', POSTGRES_USERNAME='postgres', POSTGRES_PASSWORD='', POSTGRES_DATABASE='postgres', POSTGRES_CREATE_DATABASE='false', POSTGRES_SSLMODE='disable', REDIS_URL=f'redis://127.0.0.1:{redis_port}', REDIS_USERNAME='stargate', REDIS_PASSWORD='', REDIS_KEY_PREFIX='tenant:', MFA_MODE='off', JWT_ALGORITHM='HS256', JWT_SECRET=secrets.token_urlsafe(48), JWT_ISSUER=f'http://127.0.0.1:{port}', OAUTH_CLIENT_ALLOWED_IPS='127.0.0.1', PORT=str(port), LOG_FORMAT='json', AUDIT_REDIS_STREAM='audit.raw', AUDIT_STREAM_CONSUMER_GROUPS='redis-prefix-test', OTEL_ENABLED='false', SERVER_DRAIN_DELAY_SECS='0', REDIS_PREFIX_TEST_URL=f'redis://stargate@127.0.0.1:{redis_port}')
             (folder / 'config.yaml').write_text('''schema: stargate/v1
 ingress:
   limit: ingress

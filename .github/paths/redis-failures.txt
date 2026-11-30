@@ -27,6 +27,7 @@ src/gate/request.rs
 src/gate/usage.rs
 src/iam/auth/**
 src/iam/email_throttle.rs
+src/iam/oidc/**
 src/iam/otp/**
 src/iam/pwd/**
 src/iam/security_store_tests.rs
