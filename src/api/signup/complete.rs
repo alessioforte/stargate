@@ -33,6 +33,7 @@ pub async fn put_signup(req: Request) -> Result<Json<MessageWithContinuation>, E
     let audit_request = audit_request_from(req.extensions());
 
     let body = crate::web::body::json_body::<SignupCompleteRequestBody>(req).await?;
+    crate::iam::user::names::ensure_names_valid(Some(&body.given_name), Some(&body.family_name))?;
 
     let jwt_cfg = jwt_config();
     let claim = jwt_cfg
@@ -243,6 +244,17 @@ mod tests {
     }
 
     async fn complete_signup(sid: &str) -> MessageWithContinuation {
+        put_signup(signup_request(sid, "Ada", "Lovelace").await)
+            .await
+            .expect("signup completes")
+            .0
+    }
+
+    async fn signup_request(
+        sid: &str,
+        given_name: &str,
+        family_name: &str,
+    ) -> axum::extract::Request {
         let claim = jwt::Claims::default()
             .subject("signup".to_string())
             .sub_id(sid.to_string())
@@ -258,19 +270,18 @@ mod tests {
             .expect("signup token");
         let body = serde_json::json!({
             "token": token,
-            "givenName": "Ada",
-            "familyName": "Lovelace",
+            "givenName": given_name,
+            "familyName": family_name,
             "nickname": "",
             "password": PASSWORD,
             "phoneNumber": null,
         });
-        let request = Request::builder()
+        Request::builder()
             .method(Method::PUT)
             .uri("/signup")
             .header(CONTENT_TYPE, "application/json")
             .body(Body::from(serde_json::to_vec(&body).unwrap()))
-            .expect("request");
-        put_signup(request).await.expect("signup completes").0
+            .expect("request")
     }
 
     #[tokio::test]
@@ -329,6 +340,38 @@ mod tests {
 
             assert_eq!(response.continue_url, None);
             assert_eq!(response.client_name, None);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_control_character_in_a_name_is_rejected_before_the_account_exists() {
+        with_test_database(async {
+            let sid = pending_signup("ada@example.com", None).await;
+
+            for (given_name, family_name, field) in [
+                ("Ada\rLovelace", "Lovelace", "givenName"),
+                ("Ada\nLovelace", "Lovelace", "givenName"),
+                ("Ada", "Love\u{2028}lace", "familyName"),
+            ] {
+                let error = put_signup(signup_request(&sid, given_name, family_name).await)
+                    .await
+                    .expect_err(field);
+                assert_eq!(error.status, http::StatusCode::BAD_REQUEST);
+                assert_eq!(error.code, crate::err::ErrorCode::RequestInvalid);
+                assert_eq!(error.params["field"], field);
+            }
+
+            assert!(
+                crate::data::db::get_user_by_email("ada@example.com")
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                signup::get_signup_request(&sid).await.unwrap().is_some(),
+                "the pending signup survives a rejected completion"
+            );
         })
         .await;
     }

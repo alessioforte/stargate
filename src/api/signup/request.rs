@@ -41,9 +41,7 @@ pub async fn post_signup(
     Json(body): Json<SignupRequestBody>,
 ) -> Result<Json<MessageResponse>, ErrorResponse> {
     let email = canonical_email(&body.email);
-    if !smtp::is_valid_address(&email) {
-        return Err(ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", "email"));
-    }
+    crate::iam::user::emails::ensure_email_address(&email)?;
     // Depends on the domain only, never on an existing account.
     super::ensure_self_service(&email)?;
     check_and_record_email_request(EmailFlow::Signup, &email).await?;

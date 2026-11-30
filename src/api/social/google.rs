@@ -123,8 +123,17 @@ async fn create_google_user(
 ) -> Result<db::ent::User, ErrorResponse> {
     // Google's full name is the given name when it sends no name parts.
     let (given_name, family_name) = match (&google_user.given_name, &google_user.family_name) {
-        (None, None) => (google_user.name.clone(), None),
-        (given_name, family_name) => (given_name.clone(), family_name.clone()),
+        (None, None) => (
+            google_user
+                .name
+                .as_deref()
+                .and_then(db::ent::clean_display_name),
+            None,
+        ),
+        (given_name, family_name) => (
+            given_name.as_deref().and_then(db::ent::clean_display_name),
+            family_name.as_deref().and_then(db::ent::clean_display_name),
+        ),
     };
     let profile = Profile::new(email.to_string(), email.to_string())
         .given_name(given_name)
@@ -156,5 +165,51 @@ async fn create_google_user(
             tracing::error!("Failed to create Google OAuth user: {}", error);
             Err(ErrorResponse::new(ErrorCode::SystemInternal))
         }
+    }
+}
+
+#[cfg(all(test, feature = "sqlite", feature = "memory"))]
+mod tests {
+    use super::create_google_user;
+    use crate::data::db::with_test_database;
+    use db::ent::{TrustedAuditActor, TrustedAuditContext, TrustedAuditRequest};
+    use idp::google::GoogleUser;
+
+    #[tokio::test]
+    async fn provider_names_lose_control_characters_and_empty_parts_vanish() {
+        with_test_database(async {
+            let google_user = GoogleUser {
+                id: "google-42".to_string(),
+                name: Some("Grace\rHopper".to_string()),
+                given_name: Some("Grace\u{2028}".to_string()),
+                family_name: Some("\n".to_string()),
+                picture: None,
+                verified_email: Some("grace@example.com".to_string()),
+            };
+            let audit = TrustedAuditContext::application(
+                TrustedAuditActor::external_identity("google:google-42".to_string()),
+                TrustedAuditRequest::from_http(
+                    ulid::Ulid::generate().to_string(),
+                    None,
+                    None,
+                    None,
+                ),
+            );
+
+            let user =
+                create_google_user(&google_user, "grace@example.com", audit, tools::Locale::En)
+                    .await
+                    .expect("Google sign-in");
+
+            assert_eq!(user.given_name.as_deref(), Some("Grace"));
+            assert_eq!(user.family_name, None);
+            let stored = crate::data::db::get_user_by_id(&user.id)
+                .await
+                .unwrap()
+                .expect("stored user");
+            assert_eq!(stored.given_name.as_deref(), Some("Grace"));
+            assert_eq!(stored.family_name, None);
+        })
+        .await;
     }
 }

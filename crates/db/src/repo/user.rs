@@ -1,6 +1,6 @@
 use crate::ent::{
-    MAX_EMAIL_LEN, MAX_NICKNAME_LEN, User, canonical_email, canonical_nickname, email_fits_column,
-    nickname_is_valid,
+    MAX_EMAIL_LEN, MAX_NICKNAME_LEN, User, canonical_email, canonical_nickname,
+    display_name_is_valid, email_fits_column, nickname_is_valid,
 };
 use anyhow::{Result, ensure};
 use chrono::Utc;
@@ -26,6 +26,7 @@ impl UserRepository {
     pub async fn create(&self, tx: &mut crate::backend::Tx<'_>, user: User) -> Result<User> {
         ensure_email_fits_column(&user)?;
         ensure_nickname_is_valid(&user)?;
+        ensure_display_names_are_valid(&user)?;
         let row = sqlx::query_as::<_, User>(
             sqlx::AssertSqlSafe(format!(
                 "
@@ -109,6 +110,7 @@ impl UserRepository {
     pub async fn update(&self, tx: &mut crate::backend::Tx<'_>, user: User) -> Result<User> {
         ensure_email_fits_column(&user)?;
         ensure_nickname_is_valid(&user)?;
+        ensure_display_names_are_valid(&user)?;
         let updated_at = Utc::now();
         let row = sqlx::query_as::<_, User>(
             sqlx::AssertSqlSafe(format!(
@@ -352,6 +354,18 @@ fn ensure_nickname_is_valid(user: &User) -> Result<()> {
     ensure!(
         nickname_is_valid(&user.nickname, &user.email),
         "nickname must not be empty or exceed {MAX_NICKNAME_LEN} octets, and may contain '@' only as the account's own email"
+    );
+    Ok(())
+}
+
+fn ensure_display_names_are_valid(user: &User) -> Result<()> {
+    ensure!(
+        user.given_name.as_deref().is_none_or(display_name_is_valid)
+            && user
+                .family_name
+                .as_deref()
+                .is_none_or(display_name_is_valid),
+        "given and family names must not contain control characters or line separators"
     );
     Ok(())
 }

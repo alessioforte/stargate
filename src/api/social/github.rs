@@ -132,7 +132,12 @@ async fn create_github_user(
         let nickname =
             crate::iam::user::nicknames::available_nickname(&github_user.login, email).await?;
         let profile = Profile::new(email.to_string(), nickname.clone())
-            .given_name(github_user.name.clone())
+            .given_name(
+                github_user
+                    .name
+                    .as_deref()
+                    .and_then(db::ent::clean_display_name),
+            )
             .picture(github_user.avatar_url.clone())
             .attrs(crate::iam::user::profile::with_locale(
                 serde_json::Value::Object(serde_json::Map::new()),
@@ -167,5 +172,52 @@ async fn create_github_user(
         }
         tracing::error!("Failed to create GitHub OAuth user: {}", error);
         return Err(ErrorResponse::new(ErrorCode::SystemInternal));
+    }
+}
+
+#[cfg(all(test, feature = "sqlite", feature = "memory"))]
+mod tests {
+    use super::create_github_user;
+    use crate::data::db::with_test_database;
+    use db::ent::{TrustedAuditActor, TrustedAuditContext, TrustedAuditRequest};
+    use idp::github::GitHubUser;
+
+    #[tokio::test]
+    async fn provider_names_lose_control_characters_instead_of_refusing_the_sign_in() {
+        with_test_database(async {
+            let github_user = GitHubUser {
+                id: 42,
+                login: "octocat".to_string(),
+                name: Some("Ada\r\nLovelace".to_string()),
+                avatar_url: None,
+                verified_email: Some("octocat@example.com".to_string()),
+            };
+            let audit = TrustedAuditContext::application(
+                TrustedAuditActor::external_identity("github:42".to_string()),
+                TrustedAuditRequest::from_http(
+                    ulid::Ulid::generate().to_string(),
+                    None,
+                    None,
+                    None,
+                ),
+            );
+
+            let user = create_github_user(
+                &github_user,
+                "octocat@example.com",
+                audit,
+                tools::Locale::En,
+            )
+            .await
+            .expect("GitHub sign-in");
+
+            assert_eq!(user.given_name.as_deref(), Some("AdaLovelace"));
+            let stored = crate::data::db::get_user_by_id(&user.id)
+                .await
+                .unwrap()
+                .expect("stored user");
+            assert_eq!(stored.given_name.as_deref(), Some("AdaLovelace"));
+        })
+        .await;
     }
 }

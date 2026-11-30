@@ -39,10 +39,32 @@ pub fn nickname_is_valid(nickname: &str, email: &str) -> bool {
         && (!nickname.contains('@') || nickname == canonical_email(email))
 }
 
+/// Whether a display name (`given_name` or `family_name`) may be stored:
+/// control characters would break mail headers, log lines, and rendered
+/// names, and U+2028/U+2029 render as line breaks.
+pub fn display_name_is_valid(name: &str) -> bool {
+    !name.chars().any(is_forbidden_name_char)
+}
+
+/// The name without the characters [`display_name_is_valid`] rejects, or
+/// `None` when nothing is left.
+pub fn clean_display_name(name: &str) -> Option<String> {
+    let cleaned: String = name
+        .chars()
+        .filter(|ch| !is_forbidden_name_char(*ch))
+        .collect();
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
+fn is_forbidden_name_char(ch: char) -> bool {
+    ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}')
+}
+
 #[cfg(test)]
 mod identity_tests {
     use super::{
-        MAX_EMAIL_LEN, MAX_NICKNAME_LEN, canonical_nickname, email_fits_column, nickname_is_valid,
+        MAX_EMAIL_LEN, MAX_NICKNAME_LEN, canonical_nickname, clean_display_name,
+        display_name_is_valid, email_fits_column, nickname_is_valid,
     };
 
     #[test]
@@ -80,6 +102,35 @@ mod identity_tests {
             "mallory@example.com"
         ));
         assert!(!nickname_is_valid("   ", "alice@example.com"));
+    }
+
+    #[test]
+    fn display_names_reject_control_characters_and_line_separators() {
+        for name in [
+            "Ada\rLovelace",
+            "Ada\nLovelace",
+            "Ada\u{2028}Lovelace",
+            "Ada\u{2029}Lovelace",
+        ] {
+            assert!(!display_name_is_valid(name), "{name:?}");
+        }
+        for name in ["Ada Lovelace", "Gracía", "O'Brien-Smith", ""] {
+            assert!(display_name_is_valid(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn cleaning_a_display_name_removes_the_forbidden_characters() {
+        assert_eq!(
+            clean_display_name("Ada\r\nLovelace").as_deref(),
+            Some("AdaLovelace")
+        );
+        assert_eq!(
+            clean_display_name("Ada\u{2028}Lovelace").as_deref(),
+            Some("AdaLovelace")
+        );
+        assert_eq!(clean_display_name("\r\n\u{2029}"), None);
+        assert_eq!(clean_display_name("Ada").as_deref(), Some("Ada"));
     }
 }
 

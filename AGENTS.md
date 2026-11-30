@@ -1086,6 +1086,20 @@ every insert/update):
   nickname), so no account can take another person's address as its handle. A
   nickname that mirrored the email follows it when the email changes
   (`update_user`).
+- `display_name_is_valid`: `given_name` and `family_name` reject every control
+  character (`char::is_control`) plus U+2028/U+2029; the users repository
+  enforces the rule on every insert and update. Social sign-in strips those
+  characters from provider names instead of refusing the sign-in
+  (`clean_display_name`; a name left empty becomes absent).
+- `iam::user::emails::ensure_email_address` validates an address with
+  `smtp::is_valid_address` against its canonical form and answers
+  `400 request.invalid`: `POST /admin/users`, `PUT`/`PATCH /admin/users/{id}`,
+  `POST /admin/users/invitations` and `POST /signup` call it before any read or
+  write that depends on the address; `admin bootstrap` stops with a clear error.
+  Signup completion uses the address already validated when the pending signup
+  was created, and social sign-in uses the provider-verified email without this
+  check. Names are pre-checked with `iam::user::names::ensure_names_valid` (same
+  `400`), so the repository invariant never surfaces as a server error.
 - Login (`get_user_by_login`) dispatches by shape: an identifier with `@` matches
   emails only, anything else nicknames only. Phone numbers are unverified profile
   data and never log in.

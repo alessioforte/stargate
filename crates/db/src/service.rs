@@ -3035,6 +3035,47 @@ mod sqlite_tests {
     }
 
     #[tokio::test]
+    async fn user_writes_reject_control_characters_in_names() {
+        let svc = test_service().await;
+        let profile = Profile::new(
+            "dirty-name@example.com".to_string(),
+            "dirty-name".to_string(),
+        )
+        .given_name(Some("Ada\nLovelace".to_string()));
+        let error = svc
+            .create_user(
+                profile,
+                CredentialType::Password,
+                "hash",
+                None,
+                trusted_ctx(),
+            )
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("control characters"), "{error}");
+        assert!(
+            svc.get_user_by_email("dirty-name@example.com")
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        let user = create_test_user(&svc, "clean-name").await;
+        let mut changed = user.clone();
+        changed.family_name = Some("Love\u{2028}lace".to_string());
+        let error = svc.update_user(changed, trusted_ctx()).await.unwrap_err();
+        assert!(error.to_string().contains("control characters"), "{error}");
+        assert_eq!(
+            svc.get_user_by_id(&user.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .family_name,
+            None
+        );
+    }
+
+    #[tokio::test]
     async fn create_user_with_initial_membership_commits_one_correlated_operation() {
         let svc = test_service().await;
         let org = create_test_org(&svc, "initial-membership-org").await;
