@@ -9,5 +9,7 @@ pub mod pwd;
 pub mod sess;
 pub mod user;
 
+#[cfg(all(test, feature = "memory", feature = "sqlite"))]
+mod account_flow_tests;
 #[cfg(all(test, feature = "redis"))]
 mod security_store_tests;

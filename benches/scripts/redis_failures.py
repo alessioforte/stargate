@@ -1029,14 +1029,25 @@ def account_flows_recovered(server, token):
     require(status == 200 and (body or {}).get("challengeId"),
             f"passwordless start after recovery: {status} {body}")
     challenge = body["challengeId"]
-    status, _, body, _ = request(
-        server.url("/account/login/otp/email"), "PUT",
-        {"challengeId": challenge, "code": "0000000"},
-    )
-    require(
-        status == 401 and (body or {}).get("code") == "otp.code_invalid",
-        f"passwordless verification after recovery: {status} {body}",
-    )
+    # The challenge is stored after the start's response, so its verification
+    # keeps answering "expired" until the write lands.
+    deadline = time.monotonic() + 5
+    while True:
+        status, _, body, _ = request(
+            server.url("/account/login/otp/email"), "PUT",
+            {"challengeId": challenge, "code": "0000000"},
+        )
+        require(
+            status == 401,
+            f"passwordless verification after recovery: {status} {body}",
+        )
+        if (body or {}).get("code") == "otp.code_invalid":
+            break
+        require(
+            time.monotonic() < deadline,
+            f"passwordless challenge never stored after recovery: {body}",
+        )
+        time.sleep(0.05)
 
     status, _, body, _ = request(server.url("/account/mfa/methods"), token=token)
     require(status == 200 and (body or {}).get("mode"),

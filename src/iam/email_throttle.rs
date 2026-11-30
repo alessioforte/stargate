@@ -21,7 +21,8 @@ pub enum EmailFlow {
 }
 
 impl EmailFlow {
-    fn name(self) -> &'static str {
+    /// The flow's name, shared by its throttle bucket and its background log.
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::PasswordReset => "password_reset",
             Self::Signup => "signup",

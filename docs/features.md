@@ -88,6 +88,9 @@ code".
 
 - It needs `EMAIL_OTP_PEPPER`, which secures the codes; without it startup
   stops.
+- The start answers the same for every address: an existing account's
+  challenge is stored and emailed after the response, so neither the answer nor
+  a store failure on that key reveals the account.
 - With `MFA_MODE=required` startup stops: a code alone would never be enough.
 - Users who need MFA (`MFA_MODE=optional` with MFA enabled, or super-admins
   when `MFA_REQUIRED_FOR_SUPER_ADMIN=true`) still cannot use it.

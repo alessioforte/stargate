@@ -1,5 +1,6 @@
 use crate::err::ErrorResponse;
 use crate::iam::email_throttle::{EmailFlow, check_and_record_email_request};
+use crate::iam::oidc::continuation::LoginContinuation;
 use crate::iam::user::profile::{format_name, locale as user_locale};
 use crate::iam::{auth::jwt::jwt_config, pwd};
 use crate::web::links::change_password_url;
@@ -25,7 +26,7 @@ pub struct ForgotPasswordRequestBody {
     path = "/account/credentials",
     tags = ["Account"],
     summary = "Initiate Password Reset",
-    description = "Request a password-reset link for an email address. The response is the same whether or not an account uses the address. While a reset request is pending, a new request resends its link. When the reset starts from an app (`interactionId`), the completed reset returns there.",
+    description = "Request a password-reset link for an email address. The response is the same whether or not an account uses the address: the pending request and its email are prepared after it, so a store failure on those keys changes nothing. While a reset request is pending, a new request resends its link. When the reset starts from an app (`interactionId`), the completed reset returns there.",
     request_body = ForgotPasswordRequestBody,
     responses(
         (status = 200, description = "OK", body = MessageResponse),
@@ -51,26 +52,41 @@ pub async fn post_credentials(
         .map_err(ErrorResponse::internal)?;
 
     if let Some(user) = user {
-        // Reuse the pending request so a lost or failed email can be resent;
-        // the per-recipient throttle bounds the repeats. Issuing the link
-        // renews the request, so the two deadlines coincide.
-        let sid = pwd::reset::issue_change_password_request(&user.email, continuation).await?;
-        let locale = user_locale(&user).unwrap_or_else(smtp::default_locale);
-        spawn_reset_email(user, sid, locale);
+        spawn_reset_request(user, continuation);
     }
 
-    // Same response and no delivery wait either way, so neither the body nor
-    // the response time reveals whether the address has an account.
+    // Same response and no store or delivery wait either way, so neither the
+    // body nor the response time reveals whether the address has an account.
     Ok(Json(MessageResponse::new(
         MessageCode::PasswordResetRequested,
     )))
 }
 
-fn spawn_reset_email(user: User, sid: String, locale: tools::Locale) {
-    std::mem::drop(tokio::task::spawn_blocking(move || {
-        if let Err(error) = send_reset_email(&user, sid, locale) {
-            tracing::error!(%error, user_id = %user.id, "failed to send password-reset email");
-        }
+/// Issue the pending request and send its link after the response: the store
+/// keys belong to the account alone, so their failure must not reach the
+/// caller. A failure is logged and the address can ask again.
+fn spawn_reset_request(user: User, continuation: Option<LoginContinuation>) {
+    std::mem::drop(tokio::spawn(async move {
+        // Reuse the pending request so a lost or failed email can be resent;
+        // the per-recipient throttle bounds the repeats. Issuing the link
+        // renews the request, so the two deadlines coincide.
+        let sid = match pwd::reset::issue_change_password_request(&user.email, continuation).await {
+            Ok(sid) => sid,
+            Err(error) => {
+                tracing::error!(
+                    %error,
+                    flow = EmailFlow::PasswordReset.name(),
+                    "failed to issue the password-reset request"
+                );
+                return;
+            }
+        };
+        let locale = user_locale(&user).unwrap_or_else(smtp::default_locale);
+        std::mem::drop(tokio::task::spawn_blocking(move || {
+            if let Err(error) = send_reset_email(&user, sid, locale) {
+                tracing::error!(%error, user_id = %user.id, "failed to send password-reset email");
+            }
+        }));
     }));
 }
 
@@ -127,6 +143,24 @@ mod tests {
         .await
         .expect("password reset requested");
         serde_json::to_value(response.0).expect("response json")
+    }
+
+    /// The pending request is issued after the response; wait for the
+    /// background task instead of reading the store immediately.
+    async fn wait_for_pending_request(
+        email: &str,
+        done: impl Fn(&crate::iam::pwd::reset::ChangePasswordRequest) -> bool,
+    ) -> crate::iam::pwd::reset::ChangePasswordRequest {
+        for _ in 0..200 {
+            let pending = crate::iam::pwd::reset::get_change_password_request(email)
+                .await
+                .expect("read pending request");
+            if let Some(request) = pending.filter(&done) {
+                return request;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the pending reset request was never issued");
     }
 
     fn admin_context() -> TrustedAuditContext {
@@ -197,36 +231,28 @@ mod tests {
 
             let store = crate::data::store::use_store();
             let key = store::keys::account::password_reset(email);
+            let first = wait_for_pending_request(email, |_| true).await;
             let first_deadline = store.expiry(&key).expect("pending request");
-            let first_sid = crate::iam::pwd::reset::get_change_password_request(email)
-                .await
-                .unwrap()
-                .unwrap()
-                .sid;
 
             tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
             // The link is requested again, this time from an app.
             let interaction = interaction("orders").await;
             request(email, Some(&interaction)).await;
 
+            // The same pending request, so the link already in the mailbox
+            // stays valid, now pointing at the newest app.
+            let renewal = crate::iam::oidc::continuation::LoginContinuation::new("orders", None);
+            let request = wait_for_pending_request(email, |pending| {
+                pending.continuation.as_ref() == Some(&renewal)
+            })
+            .await;
             let renewed_deadline = store.expiry(&key).expect("pending request");
             assert!(
                 renewed_deadline > first_deadline + chrono::Duration::seconds(1),
                 "{first_deadline} and {renewed_deadline}"
             );
-            // The same pending request, so the link already in the mailbox
-            // stays valid, now pointing at the newest app.
-            let request = crate::iam::pwd::reset::get_change_password_request(email)
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(request.sid, first_sid);
-            assert_eq!(
-                request.continuation,
-                Some(crate::iam::oidc::continuation::LoginContinuation::new(
-                    "orders", None
-                ))
-            );
+            assert_eq!(request.sid, first.sid);
+            assert_eq!(request.continuation, Some(renewal));
         })
         .await;
     }

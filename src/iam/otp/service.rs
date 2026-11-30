@@ -64,19 +64,37 @@ pub(crate) async fn start_passwordless_email_otp(
         record: issued.record.clone(),
     };
     let response = challenge_response(&challenge);
-    let key = passwordless_email_key(&response.challenge_id);
-    let store = crate::data::store::use_store();
-    store
-        .set(
-            &key,
-            &challenge,
-            Some(ttl_until(challenge.record.expires_at_unix, now)),
-        )
-        .await?;
-
-    spawn_email_otp_delivery(&user, &issued);
+    spawn_passwordless_challenge(user, challenge, issued, now);
 
     Ok(response)
+}
+
+/// Store the challenge and send its code after the response: the challenge is
+/// created only for an existing account, so its store key must not be able to
+/// time out or fail in the request. A failure is logged and the address can ask
+/// again.
+fn spawn_passwordless_challenge(
+    user: db::ent::User,
+    challenge: StoredOtpChallenge,
+    issued: ::otp::IssuedMessageOtp,
+    now: u64,
+) {
+    std::mem::drop(tokio::spawn(async move {
+        let key = passwordless_email_key(&challenge.record.id_hex());
+        let ttl = ttl_until(challenge.record.expires_at_unix, now);
+        if let Err(error) = crate::data::store::use_store()
+            .set(&key, &challenge, Some(ttl))
+            .await
+        {
+            tracing::error!(
+                %error,
+                flow = crate::iam::email_throttle::EmailFlow::PasswordlessOtp.name(),
+                "failed to store the passwordless challenge"
+            );
+            return;
+        }
+        spawn_email_otp_delivery(&user, &issued);
+    }));
 }
 
 pub(crate) async fn complete_passwordless_email_otp(
@@ -432,11 +450,17 @@ mod tests {
 
             let store = crate::data::store::use_store();
             let key = passwordless_email_key(&known.challenge_id);
-            let stored = store
-                .get::<StoredOtpChallenge>(&key)
-                .await
-                .unwrap()
-                .expect("the known address has a delivered challenge");
+            // The challenge is stored after the response; wait for its
+            // background task instead of reading the store immediately.
+            let mut pending = None;
+            for _ in 0..200 {
+                pending = store.get::<StoredOtpChallenge>(&key).await.unwrap();
+                if pending.is_some() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            let stored = pending.expect("the known address has a delivered challenge");
             assert!(
                 !store
                     .exists(&passwordless_email_key(&unknown.challenge_id))

@@ -28,6 +28,10 @@ def run(args, **kwargs):
     return subprocess.run(args, check=True, capture_output=True, text=True, **kwargs).stdout.strip()
 
 
+def redact(text, password, secret):
+    return text.replace(password, '[redacted]').replace(secret, '[redacted]')
+
+
 def run_cluster_test(test, env):
     result = subprocess.run(['cargo', 'test', '--no-default-features', '--features', 'cluster', '--locked', '--offline', '--bin', 'stargate', test, '--', '--ignored'], cwd=ROOT, env=env, capture_output=True, text=True)
     assert result.returncode == 0, f'{test} failed: ' + result.stdout + result.stderr
@@ -105,7 +109,10 @@ http:
 ''')
             binary = str(ROOT / 'target/debug/stargate')
             password = secrets.token_urlsafe(30) + 'Aa1!'
-            run([binary, 'admin', 'bootstrap', '--email', 'redis-prefix-test@example.com', '--password-stdin', '--name', 'Redis prefix test', '--nickname', 'redis-prefix-test'], input=password+'\n', env=env, cwd=directory)
+            # `run` would keep the captured reason of a failed setup, so the
+            # bootstrap reports it here instead.
+            bootstrap = subprocess.run([binary, 'admin', 'bootstrap', '--email', 'redis-prefix-test@example.com', '--password-stdin', '--name', 'Redis prefix test', '--nickname', 'redis-prefix-test'], input=password+'\n', capture_output=True, text=True, env=env, cwd=directory)
+            assert bootstrap.returncode == 0, 'admin bootstrap failed: ' + redact(bootstrap.stdout + bootstrap.stderr, password, env['JWT_SECRET'])
             with (folder / 'server.log').open('w+') as log:
                 server = subprocess.Popen([binary], env=env, cwd=directory, stdout=log, stderr=subprocess.STDOUT)
                 def request(path, method='GET', body=None, token=None):
@@ -127,7 +134,7 @@ http:
                         pass
                     if server.poll() is not None:
                         log.flush()
-                        diagnostic = (folder / 'server.log').read_text().replace(password, '[redacted]').replace(env['JWT_SECRET'], '[redacted]')
+                        diagnostic = redact((folder / 'server.log').read_text(), password, env['JWT_SECRET'])
                         raise AssertionError('server exited before readiness: ' + diagnostic)
                     time.sleep(.2)
                 else:
