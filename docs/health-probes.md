@@ -66,7 +66,9 @@ Stargate starts without waiting for Redis, and replicas remain ready while SQL
 is healthy. Each Redis connection checks for hash field expiry using
 `COMMAND INFO HEXPIRE`. Use [Redis 7.4 or newer](https://redis.io/docs/latest/commands/hexpire/)
 or [Valkey 9.0 or newer](https://valkey.io/commands/hexpire/) and allow the
-capability command in the Redis ACL.
+capability command in the Redis ACL. In a Redis Cluster, the `/admin/health`
+check sends `PING` to every master. [Redis topologies](redis-topologies.md)
+covers the cluster mode, connection timeouts and failover.
 
 Traffic limits default to fail-open. Public gateway routes, static auth/Console
 pages, discovery/JWKS and SQL-backed admin keys remain usable. Failed-open
@@ -108,7 +110,8 @@ return request-level `503` responses; they do not change probe readiness.
 disposable cluster-profile deployment and asserts the behavior above. It
 injects a Redis restart, an empty restart, a network partition, memory
 exhaustion with `noeviction`, an unavailable or incompatible instance at startup,
-and promotion of a replica after confirmed logout. It reports unexpected
+promotion of a replica after confirmed logout, and the failover of a Redis
+Cluster master that crashes or stops answering under load. It reports unexpected
 responses, disturbance duration and recovery by endpoint. See
 [the Redis failure bench](redis-failure-bench.md) for the scenarios, the
 commands and the recorded results.

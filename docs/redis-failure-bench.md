@@ -5,7 +5,10 @@ with local PostgreSQL and Redis containers. It checks HTTP behavior, shared
 traffic budgets and recovery. The partition holds the Redis connection open
 while withholding all replies. The public gateway route has ingress, rate
 and quota checks. The protected route accepts a native session, a gateway API
-key or a user-delegated OAuth access token.
+key or a user-delegated OAuth access token. The cluster scenarios run a 3+3
+Redis Cluster (`benches/scripts/redis_cluster_fixture.py`) with
+`REDIS_MODE=cluster` and fail the master that owns the bench client's ingress
+bucket, so every request meets the failover.
 
 ## Scenarios
 
@@ -17,12 +20,18 @@ key or a user-delegated OAuth access token.
 | `memory-full` | Redis rejects writes under `noeviction`. Session reads and PING work, login fails closed, and the limit store is reported degraded. Writes recover when memory is freed. |
 | `absent-at-startup` | Stargate starts and serves readiness while Redis is down. Admin diagnostics show Redis unhealthy and session access fails closed. The existing process recovers when Redis starts. |
 | `incompatible` | An older Redis without `HEXPIRE` is rejected with a capability diagnostic while Stargate serves readiness. |
-| `replicated-logout` | With replica confirmation enabled, missing acknowledgments produce either an error or a warning according to settings. A successful logout stays revoked after promotion, including for the old refresh token. A subsequent logout everywhere revokes all three sessions on the promoted primary and reports the missing replica acknowledgment with `503`. |
+| `replicated-logout` | With replica confirmation enabled, missing acknowledgments produce either an error or a warning according to settings. A successful logout stays revoked after promotion, including for the old refresh token. The sockets closed by the switch are replaced without failing a request, the idle confirmation socket included. A subsequent logout everywhere revokes all three sessions on the promoted primary and reports the missing replica acknowledgment with `503`. |
+| `cluster-failover` | Under load, the master process is killed. Until its replica accepts writes, every request is served or fails as documented: traffic checks within the shared 250ms budget, security state with `503` and `Retry-After` within one second, never `401` or `500`. Stargate then recovers without a restart, a session replicated before the failure stays valid, a logout confirmed by the replica stays revoked, and the old master rejoins as a replica without disturbing traffic. |
+| `cluster-silent-failover` | The same, with the master paused instead: its sockets stay open and no reply arrives, as after a host or network loss. |
 
 The report records recovery per endpoint when the workload can probe it
-continuously. The first successful traffic check must finish within one second
-of Redis accepting writes, and every sampled endpoint must recover within five
-seconds. The local relay resumes traffic at a known time for the partition test.
+continuously. The first successful traffic check of the process under load must
+finish within one second of Redis accepting writes, and every sampled endpoint
+must recover within five seconds, including the IAM and gateway ingress checks
+of a second process (`iam_ingress_deny`, `gateway_ingress_deny`) that receives
+only those probes. In the cluster scenarios Redis accepts writes when the
+promoted replica answers a direct `SET` for the failed slots. The local relay
+resumes traffic at a known time for the partition test.
 Outage latency checks allow 40ms for HTTP processing and scheduler jitter. The
 Rust test checks the exact traffic budget against Tokio's clock.
 
@@ -45,9 +54,10 @@ whose behavior does not match.
 The project's other Redis suites are `benches/scripts/test_redis_prefix.py`,
 which verifies the key schema prefix, the production ACL and the
 session/limiter/relay smoke test on one instance, and
-`benches/scripts/test_redis_cluster.py`, which runs the store and limiter tests
-on a disposable 3+3 cluster. Run both with the same image; the key schema is in
-`docs/redis-keys.md`.
+`benches/scripts/test_redis_cluster.py`, which runs the store, limiter and
+stream tests and the server's session flows on a disposable 3+3 cluster through
+the production client. Run both with the same images; the key schema is in
+`docs/redis-keys.md`, the topologies in `docs/redis-topologies.md`.
 
 ## CI
 
@@ -67,7 +77,7 @@ gh workflow run redis-failures.yml --ref main
 ```
 
 The job builds the cluster profile, runs the prefix/ACL smoke test and the 3+3
-cluster store/limiter suites, then this bench with `redis:7.4-alpine` and
+cluster suites, then this bench with `redis:7.4-alpine` and
 `postgres:17-alpine`. It ends with a short
 `benches/scripts/benchmark_request_paths.py` run that fails when a gateway path
 exceeds its Redis round-trip cap (`docs/gateway-performance.md`).
@@ -83,33 +93,68 @@ inside the fault to complete within their budget.
 
 ## Recorded results
 
-Recorded on 2026-11-23 on an Apple M1 Pro with macOS 27.2.1 and Docker 29.9.3.
-The run used the Redis and PostgreSQL images in [Run locally](#run-locally)
-and wrote the report with `--output`.
+Recorded on 2026-11-27 on an Apple M1 Pro with macOS 27.2.1 and Docker 29.9.3.
+The run used `redis:7.4-alpine` and `postgres:17` pinned by index digest
+(`sha256:8da19c7399dc` and `sha256:3b0cda93be7c`, native images for the host),
+`redis:7.2-alpine` for `incompatible`, and wrote the report with `--output`.
+The two cluster scenarios ran twice more in the same session.
 
 | Scenario | Requests | Unexpected | Errors | Disturbance (s) | Recovery (s) | Final state |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `restart` | 210 | 0 | 44 | 1.77 | 0.17 | healthy |
-| `empty` | 210 | 0 | 42 | 1.74 | 0.22 | signed-out then healthy |
-| `partition` | 437 | 0 | 120 | 9.60 | 0.14 | healthy |
-| `memory-full` | 215 | 0 | 10 | 1.02 | 0.24 | healthy |
-| `absent-at-startup` | 0 | 0 | 0 | 0.34 | 0.10 | healthy |
+| `restart` | 210 | 0 | 42 | 1.77 | 0.10 | healthy |
+| `empty` | 209 | 0 | 42 | 1.74 | 0.17 | signed-out then healthy |
+| `partition` | 366 | 0 | 86 | 4.62 | 0.09 | healthy |
+| `memory-full` | 204 | 0 | 10 | 1.02 | 0.20 | healthy |
+| `absent-at-startup` | 0 | 0 | 0 | 0.11 | 0.05 | healthy |
 | `incompatible` | 0 | 0 | 0 | 0.00 | 0.00 | ready, Redis rejected |
 | `replicated-logout` | 0 | 0 | 0 | 0.00 | 0.00 | logout survived promotion |
+| `cluster-failover` | 350 | 0 | 21 | 2.28 | 0.31 | healthy, old master rejoined as a replica |
+| `cluster-silent-failover` | 557 | 0 | 24 | 2.29 | 0.26 | healthy, old master rejoined as a replica |
 
 Partition recovery times in `recovery_by_endpoint_ms` are measured from the
 moment the relay resumed traffic.
 
 | Endpoint | Recovery (ms) |
 | --- | ---: |
-| `public` | 125 |
-| `deny` | 125 |
-| `profile` | 127 |
-| `jwt` | 116 |
-| `api_key` | 116 |
-| `oauth` | 133 |
-| `userinfo` | 134 |
-| `iam_ingress_deny` | 164 |
-| `gateway_ingress_deny` | 166 |
-| `oauth_refresh` | 173 |
-| `account_flows` | 163 |
+| `public` | 121 |
+| `deny` | 142 |
+| `profile` | 105 |
+| `jwt` | 103 |
+| `api_key` | 142 |
+| `oauth` | 145 |
+| `userinfo` | 105 |
+| `iam_ingress_deny` | 118 |
+| `gateway_ingress_deny` | 124 |
+| `oauth_refresh` | 131 |
+| `account_flows` | 116 |
+
+### Cluster failover
+
+Over the three runs, the failed master's slots had no writable master for
+2.28–2.52 s when the process was killed and 1.97–2.84 s when it was paused,
+the time the fixture's cluster needs to detect the failure and promote the
+replica. Every error was a documented `503`, none on the fail-open `public`
+endpoint. Recovery times are measured from the moment the promoted replica
+accepts writes; the table gives the range over the three runs.
+
+| Endpoint | Master killed (ms) | Master paused (ms) |
+| --- | ---: | ---: |
+| `public` | 50–189 | 58–420 |
+| `deny` | 53–176 | 58–409 |
+| `profile` | 155–326 | 187–412 |
+| `jwt` | 146–155 | 165–404 |
+| `api_key` | 74–155 | 222–412 |
+| `oauth` | 43–157 | 191–432 |
+| `userinfo` | 46–157 | 158–422 |
+| `iam_ingress_deny` | 130–316 | 2063–2538 |
+| `gateway_ingress_deny` | 136–322 | 2081–2547 |
+
+The last two rows come from the second process, which receives only a request
+now and then. A killed master closes its sockets and both processes recover
+within a few hundred milliseconds. A paused master keeps them open: Stargate
+probes a socket after one second without replies and replaces it when the
+probe stays unanswered for another second, and the cluster client then reads
+the new topology. The process under load completes these steps during the
+outage. The idle process starts them with its first request after the
+promotion and recovers in about two seconds, within the five-second bound
+([Redis topologies](redis-topologies.md#failover)).

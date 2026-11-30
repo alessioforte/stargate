@@ -1,3 +1,5 @@
+mod cluster;
+mod link;
 mod pool;
 #[allow(clippy::module_inception)]
 mod redis;
@@ -8,5 +10,7 @@ mod streams;
 pub use replication::RedisReplicationConfig;
 pub use streams::{StreamGroupState, StreamId};
 
+pub use cluster::RedisClusterNodes;
+pub use link::incompatible_connections;
 pub use pool::{RedisConnection, RedisPoolConfig, with_request_budget};
 pub use redis::{Compression, CompressionConfig, RedisScript, RedisStore, StreamEntry};

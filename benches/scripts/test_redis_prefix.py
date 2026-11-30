@@ -38,12 +38,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--redis-image', required=True)
     parser.add_argument('--postgres-image', required=True)
+    parser.add_argument('--container-prefix', default=f'stargate-redis-prefix-{secrets.token_hex(4)}')
     args = parser.parse_args()
     containers = []
     server = None
     try:
         def container(image, port, extra):
-            cid = run(['docker', 'run', '-d', '--rm', '-p', f'127.0.0.1::{port}', *extra, image])
+            cid = run(['docker', 'run', '-d', '--rm', '--name', f'{args.container_prefix}-{port}',
+                       '-p', f'127.0.0.1::{port}', *extra, image])
             containers.append(cid)
             mapping = run(['docker', 'port', cid, str(port)]).rsplit(':', 1)[1]
             return cid, mapping

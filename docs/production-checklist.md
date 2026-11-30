@@ -142,7 +142,8 @@ default). Keep a rate limit on Traefik as a safety net during a Redis outage, or
 
 - [ ] PostgreSQL backups to object storage, with a restore tested end to end.
 - [ ] A decision on Redis persistence and failover. Losing Redis signs every user out and
-      invalidates refresh tokens.
+      invalidates refresh tokens. See [Redis topologies](redis-topologies.md) for
+      standalone and Redis Cluster failover.
 - [ ] Alerts on 5xx rate, `stargate.limits.store_errors`, failed configuration
       activations, audit relay errors and backlog, open circuit breakers, SQL pool
       saturation and certificate expiry.

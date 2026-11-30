@@ -4,6 +4,7 @@
 Cargo.lock
 Cargo.toml
 benches/scripts/benchmark_request_paths.py
+benches/scripts/redis_cluster_fixture.py
 benches/scripts/redis_failures.py
 benches/scripts/redis_fixtures.py
 benches/scripts/test_benchmark_request_paths.py
@@ -14,6 +15,7 @@ crates/store/**
 docs/health-probes.md
 docs/redis-failure-bench.md
 docs/redis-keys.md
+docs/redis-topologies.md
 src/api/account/**
 src/api/signup/**
 src/api/admin/health.rs

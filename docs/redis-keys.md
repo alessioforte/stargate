@@ -124,6 +124,9 @@ in one command, with no `SCAN` or per-network index.
 - Audit streams are the exception: `AUDIT_REDIS_STREAM` (default `audit.raw`)
   is an external contract, explicitly named and deliberately outside the
   namespaced keyspace.
+- With `REDIS_MODE=cluster` the client sends each command, script or pipeline
+  to the master of its slot and rejects a pipeline that spans two slots before
+  sending it. See [Redis topologies](redis-topologies.md).
 
 ## Memory policy
 
@@ -156,13 +159,16 @@ With `REDIS_KEY_PREFIX=tenant:` the pattern becomes `~tenant:stargate:v1:*`.
 Redis glob patterns match the whole physical key; `{` and `}` are ordinary
 characters there. Each connection needs `COMMAND INFO` to verify `HEXPIRE`
 support. When replica confirmation is enabled, the ACL must also allow
-`WAIT` and `EVAL`.
+`WAIT` and `EVAL`. In a cluster, set the same user on every node; the cluster
+client also runs `CLUSTER SLOTS`, `PING` and `SCRIPT LOAD`, which this ACL
+allows.
 
 ## Verification
 
 `benches/scripts/test_redis_prefix.py` runs the store and limiter suites, the
 gateway smoke test and the audit relay on a single instance under this ACL.
-`benches/scripts/test_redis_cluster.py` runs the same store and limiter tests on
-a disposable 3+3 cluster, including session-shaped transactions confirmed by a
-replica, plus raw cross-slot `MGET`/`EVAL` negative controls.
-The Redis CI workflow runs both.
+`benches/scripts/test_redis_cluster.py` runs the store, limiter and stream
+tests and the server's session flows (`REDIS_MODE=cluster`) on a disposable 3+3
+cluster through the production client, under the same ACL. It includes
+session-shaped transactions confirmed by a replica, plus cross-slot pipeline and
+`EVAL` negative controls. The Redis CI workflow runs both.

@@ -1,44 +1,43 @@
+use super::cluster::{ClusterEndpoint, RedisClusterNodes};
+use super::link::{Connector, Failure, Slot};
 use crate::{StoreError, StoreResult};
-use redis::aio::{ConnectionLike, MultiplexedConnection};
-use redis::{AsyncConnectionConfig, Cmd, Pipeline, RedisError, RedisFuture, Value};
+use redis::aio::ConnectionLike;
+use redis::cluster::ClusterClient;
+use redis::{AsyncConnectionConfig, Cmd, Pipeline, RedisFuture, RedisResult, Value};
 use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 /// Configuration for the Redis connection pool.
 ///
-/// The pool maintains multiple multiplexed connections, each backed by its
-/// own TCP socket to the Redis server. This enables truly parallel I/O across
-/// connections rather than multiplexing everything through a single socket.
+/// The pool keeps several entries, each with its own socket to the server
+/// (or, in a cluster, to every node). This enables parallel I/O across
+/// sockets rather than multiplexing everything through one.
 #[derive(Debug, Clone)]
 pub struct RedisPoolConfig {
-    /// Number of connections to maintain in the pool.
+    /// Number of pool entries.
     ///
-    /// Each connection is a separate multiplexed connection with its own TCP socket.
-    /// A higher value allows more parallel I/O but consumes more file descriptors
-    /// and Redis server connections.
+    /// A higher value allows more parallel I/O but consumes more file
+    /// descriptors and Redis server connections.
     ///
     /// Defaults to `4`.
     pub pool_size: usize,
 
     /// Maximum time to wait for a command response before failing the
-    /// operation. `None` disables the timeout (a hung Redis server will hang
-    /// callers indefinitely — not recommended).
+    /// operation. In a cluster it also bounds the retries of a command.
+    /// `None` disables the timeout (a hung Redis server will hang callers
+    /// indefinitely — not recommended).
     ///
     /// Defaults to 5 seconds.
     pub response_timeout: Option<Duration>,
 
-    /// Maximum time to wait when (re)establishing a TCP connection to the
-    /// Redis server. `None` disables the timeout.
+    /// Maximum time to open a connection: TCP, TLS and authentication.
+    /// `None` disables the timeout.
     ///
     /// Defaults to 5 seconds.
     pub connection_timeout: Option<Duration>,
-
-    /// Called when a server rejects the required hash field expiry capability.
-    pub on_incompatible_server: fn(),
 }
 
 impl Default for RedisPoolConfig {
@@ -47,7 +46,6 @@ impl Default for RedisPoolConfig {
             pool_size: 4,
             response_timeout: Some(Duration::from_secs(5)),
             connection_timeout: Some(Duration::from_secs(5)),
-            on_incompatible_server: || {},
         }
     }
 }
@@ -92,136 +90,57 @@ pub async fn with_request_budget<T>(
     REQUEST_BUDGET.scope(Cell::new(budget), future).await
 }
 
+/// Run `request` within the current request budget.
+async fn within_budget<T>(request: impl Future<Output = RedisResult<T>>) -> RedisResult<T> {
+    let Some(remaining) = REQUEST_BUDGET.try_with(Cell::get).ok().flatten() else {
+        return request.await;
+    };
+    if !remaining.is_zero() {
+        let started = Instant::now();
+        let result = tokio::time::timeout(remaining, request).await;
+        REQUEST_BUDGET.with(|budget| {
+            budget.set(Some(remaining.saturating_sub(started.elapsed())));
+        });
+        if let Ok(result) = result {
+            return result;
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::TimedOut,
+        "Redis request budget exhausted",
+    )
+    .into())
+}
+
+enum Endpoint {
+    Server { connector: Connector, slot: Slot },
+    Cluster(ClusterEndpoint),
+}
+
+/// A pool entry that reports application commands to the request's
+/// round-trip counter. Validation is part of opening a connection.
 #[derive(Clone)]
-struct Connector {
-    client: redis::Client,
-    config: AsyncConnectionConfig,
-    on_incompatible_server: fn(),
-    last_incompatible_log: Arc<std::sync::Mutex<Option<Instant>>>,
-}
-
-impl Connector {
-    async fn connect(&self) -> redis::RedisResult<MultiplexedConnection> {
-        let mut connection = self
-            .client
-            .get_multiplexed_async_connection_with_config(&self.config)
-            .await?;
-        // Test capability after authentication on every socket. COMMAND INFO
-        // uses no application keys and works on both Redis and Valkey.
-        let supported = redis::cmd("COMMAND")
-            .arg("INFO")
-            .arg("HEXPIRE")
-            .query_async::<(Option<Value>,)>(&mut connection)
-            .await;
-        match supported {
-            Ok((Some(_),)) => Ok(connection),
-            Err(error) if error.is_io_error() => Err(error),
-            result => {
-                (self.on_incompatible_server)();
-                let mut last = self
-                    .last_incompatible_log
-                    .lock()
-                    .expect("Redis diagnostic lock");
-                if last.is_none_or(|last| last.elapsed() >= Duration::from_secs(60)) {
-                    *last = Some(Instant::now());
-                    tracing::error!(
-                        ?result,
-                        "Redis capability check failed: HEXPIRE requires Redis 7.4 or Valkey 9.0 and COMMAND INFO permission"
-                    );
-                }
-                Err(RedisError::from((
-                    redis::ErrorKind::InvalidClientConfig,
-                    "HEXPIRE requires Redis 7.4 or Valkey 9.0 and COMMAND INFO permission",
-                )))
-            }
-        }
-    }
-}
-
-#[derive(Default)]
-struct Slot(Mutex<Option<Arc<MultiplexedConnection>>>);
-
-impl Slot {
-    async fn connect(
-        &self,
-        connector: &Connector,
-    ) -> redis::RedisResult<Arc<MultiplexedConnection>> {
-        let mut current = self.0.lock().await;
-        if let Some(connection) = current.as_ref() {
-            return Ok(connection.clone());
-        }
-
-        let connection = Arc::new(connector.connect().await?);
-        *current = Some(connection.clone());
-        Ok(connection)
-    }
-
-    async fn disconnect_if_closed<T>(
-        &self,
-        connection: &Arc<MultiplexedConnection>,
-        result: &redis::RedisResult<T>,
-    ) {
-        if !result
-            .as_ref()
-            .is_err_and(|error| error.is_connection_dropped())
-        {
-            return;
-        }
-        let mut current = self.0.lock().await;
-        if current
-            .as_ref()
-            .is_some_and(|active| Arc::ptr_eq(active, connection))
-        {
-            current.take();
-        }
-    }
-}
-
-/// A pool slot that reports application commands to the request's
-/// round-trip counter. Validation is part of opening the connection.
-#[derive(Clone)]
-pub struct RedisConnection {
-    connector: Arc<Connector>,
-    slot: Arc<Slot>,
-}
-
-impl RedisConnection {
-    async fn run<T>(
-        &self,
-        command: impl AsyncFnOnce(&mut MultiplexedConnection) -> redis::RedisResult<T>,
-    ) -> redis::RedisResult<T> {
-        let execute = async {
-            let connection = self.slot.connect(&self.connector).await?;
-            crate::observe::command_issued();
-            let result = command(&mut (*connection).clone()).await;
-            self.slot.disconnect_if_closed(&connection, &result).await;
-            result
-        };
-
-        let Some(remaining) = REQUEST_BUDGET.try_with(Cell::get).ok().flatten() else {
-            return execute.await;
-        };
-        if !remaining.is_zero() {
-            let started = Instant::now();
-            let result = tokio::time::timeout(remaining, execute).await;
-            REQUEST_BUDGET.with(|budget| {
-                budget.set(Some(remaining.saturating_sub(started.elapsed())));
-            });
-            if let Ok(result) = result {
-                return result;
-            }
-        }
-        Err(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "Redis request budget exhausted",
-        )
-        .into())
-    }
-}
+pub struct RedisConnection(Arc<Endpoint>);
 
 impl ConnectionLike for RedisConnection {
     fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> RedisFuture<'a, Value> {
-        Box::pin(self.run(async |connection| connection.req_packed_command(cmd).await))
+        let endpoint = &*self.0;
+        Box::pin(within_budget(async move {
+            match endpoint {
+                Endpoint::Server { connector, slot } => slot
+                    .send(connector, async |connection| {
+                        crate::observe::command_issued();
+                        connection.req_packed_command(cmd).await
+                    })
+                    .await
+                    .map_err(Failure::into_error),
+                Endpoint::Cluster(cluster) => {
+                    let mut connection = cluster.connection().await?;
+                    crate::observe::command_issued();
+                    connection.req_packed_command(cmd).await
+                }
+            }
+        }))
     }
 
     fn req_packed_commands<'a>(
@@ -230,53 +149,111 @@ impl ConnectionLike for RedisConnection {
         offset: usize,
         count: usize,
     ) -> RedisFuture<'a, Vec<Value>> {
-        Box::pin(self.run(async move |connection| {
-            connection
-                .req_packed_commands(pipeline, offset, count)
-                .await
+        let endpoint = &*self.0;
+        Box::pin(within_budget(async move {
+            match endpoint {
+                Endpoint::Server { connector, slot } => slot
+                    .send(connector, async |connection| {
+                        crate::observe::command_issued();
+                        connection
+                            .req_packed_commands(pipeline, offset, count)
+                            .await
+                    })
+                    .await
+                    .map_err(Failure::into_error),
+                Endpoint::Cluster(cluster) => {
+                    let mut connection = cluster.connection().await?;
+                    crate::observe::command_issued();
+                    connection
+                        .req_packed_commands(pipeline, offset, count)
+                        .await
+                }
+            }
         }))
     }
 
     fn get_db(&self) -> i64 {
-        self.connector
-            .client
-            .get_connection_info()
-            .redis_settings()
-            .db()
+        match &*self.0 {
+            Endpoint::Server { connector, .. } => connector.db(),
+            Endpoint::Cluster(_) => 0,
+        }
     }
 }
 
-/// Round-robin pool. Connections are opened on demand and writes are never
-/// retried automatically when a socket is lost.
+/// Where the pool connects.
+#[derive(Clone)]
+enum Target {
+    Server(Connector),
+    Cluster {
+        nodes: RedisClusterNodes,
+        client: ClusterClient,
+        connection_timeout: Option<Duration>,
+    },
+}
+
+impl Target {
+    fn endpoint(&self) -> RedisConnection {
+        RedisConnection(Arc::new(match self {
+            Self::Server(connector) => Endpoint::Server {
+                connector: connector.clone(),
+                slot: Slot::default(),
+            },
+            Self::Cluster { client, .. } => Endpoint::Cluster(ClusterEndpoint::new(client.clone())),
+        }))
+    }
+}
+
+/// Round-robin pool. Connections are opened on demand and a command whose
+/// reply was lost is never sent again.
 #[derive(Clone)]
 pub(super) struct RedisPool {
+    target: Target,
     connections: Arc<[RedisConnection]>,
     next: Arc<AtomicUsize>,
 }
 
 impl RedisPool {
-    pub(super) fn new(client: redis::Client, config: RedisPoolConfig) -> StoreResult<Self> {
-        if config.pool_size == 0 {
+    pub(super) fn server(client: redis::Client, config: RedisPoolConfig) -> StoreResult<Self> {
+        let settings = AsyncConnectionConfig::new()
+            .set_connection_timeout(config.connection_timeout)
+            .set_response_timeout(config.response_timeout);
+        let info = client.get_connection_info().clone();
+        let redis = info
+            .redis_settings()
+            .clone()
+            .set_protocol(redis::ProtocolVersion::RESP3);
+        let client = redis::Client::open(info.set_redis_settings(redis))?;
+        Self::new(
+            Target::Server(Connector::new(client, settings).with_disconnect_notifications()),
+            config.pool_size,
+        )
+    }
+
+    pub(super) fn cluster(nodes: RedisClusterNodes, config: RedisPoolConfig) -> StoreResult<Self> {
+        let client = nodes
+            .client(config.connection_timeout, config.response_timeout)
+            .map_err(|error| {
+                StoreError::InvalidInput(format!("Invalid Redis Cluster nodes: {error}"))
+            })?;
+        Self::new(
+            Target::Cluster {
+                nodes,
+                client,
+                connection_timeout: config.connection_timeout,
+            },
+            config.pool_size,
+        )
+    }
+
+    fn new(target: Target, size: usize) -> StoreResult<Self> {
+        if size == 0 {
             return Err(StoreError::InvalidInput(
                 "Pool size must be at least 1".into(),
             ));
         }
-        let settings = AsyncConnectionConfig::new()
-            .set_connection_timeout(config.connection_timeout)
-            .set_response_timeout(config.response_timeout);
-        let connector = Arc::new(Connector {
-            client,
-            config: settings,
-            on_incompatible_server: config.on_incompatible_server,
-            last_incompatible_log: Arc::default(),
-        });
-        let connections = (0..config.pool_size)
-            .map(|_| RedisConnection {
-                connector: connector.clone(),
-                slot: Arc::default(),
-            })
-            .collect();
+        let connections = (0..size).map(|_| target.endpoint()).collect();
         Ok(Self {
+            target,
             connections,
             next: Arc::default(),
         })
@@ -286,16 +263,29 @@ impl RedisPool {
         self.connections[self.next.fetch_add(1, Ordering::Relaxed) % self.size()].clone()
     }
 
-    pub(super) fn replication_connection(&self, timeout: Duration) -> RedisConnection {
-        let mut connector = (*self.connections[0].connector).clone();
+    /// A separate entry, so a blocking `WAIT` holds none of the pool's sockets.
+    pub(super) fn replication_connection(&self, timeout: Duration) -> StoreResult<RedisConnection> {
         // Leave time to receive the WAIT reply after the server's timeout.
-        connector.config = connector
-            .config
-            .set_response_timeout(Some(timeout + Duration::from_secs(5)));
-        RedisConnection {
-            connector: Arc::new(connector),
-            slot: Arc::default(),
-        }
+        let response_timeout = timeout + Duration::from_secs(5);
+        let target = match &self.target {
+            Target::Server(connector) => {
+                Target::Server(connector.with_response_timeout(response_timeout))
+            }
+            Target::Cluster {
+                nodes,
+                connection_timeout,
+                ..
+            } => Target::Cluster {
+                client: nodes
+                    .client(*connection_timeout, Some(response_timeout))
+                    .map_err(|error| {
+                        StoreError::InvalidInput(format!("Invalid Redis Cluster nodes: {error}"))
+                    })?,
+                nodes: nodes.clone(),
+                connection_timeout: *connection_timeout,
+            },
+        };
+        Ok(target.endpoint())
     }
 
     pub(super) fn size(&self) -> usize {

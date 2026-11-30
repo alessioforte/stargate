@@ -10,6 +10,8 @@ pub use memory::{init, init_settings, save, use_store};
 #[cfg(feature = "redis")]
 pub use redis::{init, ping, save, use_store};
 
+#[cfg(all(test, feature = "redis"))]
+pub(crate) use redis::connect;
 #[cfg(feature = "redis")]
 pub(crate) use redis::with_security_budget;
 

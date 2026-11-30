@@ -1,0 +1,108 @@
+# Redis topologies
+
+The cluster profile keeps sessions, token revocations, OAuth state, account-flow
+state, traffic limits and the audit stream in Redis 7.4+ or Valkey 9.0+.
+`REDIS_MODE` selects how Stargate reaches it:
+
+| `REDIS_MODE` | `REDIS_URL` | Use |
+| --- | --- | --- |
+| `standalone` (default) | One endpoint | A single primary, or one stable endpoint in front of the current primary (a managed service, an operator-managed Service). |
+| `cluster` | Seed nodes, comma-separated | Redis Cluster or a Valkey cluster. |
+
+Any other value stops startup with an error naming `REDIS_MODE`; `sentinel` is
+not supported yet. The store, the traffic limiters and the audit relay share one
+pool in both modes. `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_CA_FILE`,
+`REDIS_KEY_PREFIX` and the time budgets below apply to both.
+
+## Redis Cluster
+
+```text
+REDIS_MODE=cluster
+REDIS_URL=rediss://redis-0.redis:6379,rediss://redis-1.redis:6379,rediss://redis-2.redis:6379
+```
+
+- **Seeds.** Any reachable seed discovers the topology. List several, so that a
+  replica starting while one node is down still connects; a managed cluster's
+  configuration endpoint works as a single seed. Every seed uses the same
+  scheme: with `REDIS_CA_FILE`, each must be `rediss://`. Seeds that carry
+  credentials in the URL must all carry the same ones.
+- **Routing.** Each command goes to the master that owns its key's slot, reads
+  included. The key schema keeps every set of keys used together in one slot
+  ([Redis Cluster rules](redis-keys.md#redis-cluster-rules)). Only database 0
+  exists in a cluster.
+- **Topology changes.** The client follows `MOVED`, `ASK`, `TRYAGAIN`,
+  `CLUSTERDOWN` and `READONLY`, waiting 10–250 ms between attempts. A command
+  is sent again only when it never left Stargate or the server refused it.
+  When a socket closes or times out after a command was sent, the command may
+  have run, so it is not resent: a limiter charge or a compare-and-set never
+  runs twice. The request then fails like any store error (traffic checks
+  follow `on_store_error`, security state returns `503`).
+- **Connections.** Each of the `REDIS_POOL_SIZE` pool entries keeps one socket
+  per node, replicas included; replica confirmation adds one more entry. Every
+  socket passes the `COMMAND INFO HEXPIRE` capability check.
+- **TLS.** Nodes must announce addresses that Stargate reaches and that their
+  certificates name. With IP addresses in the certificates the defaults work;
+  otherwise set `cluster-announce-hostname` and
+  `cluster-preferred-endpoint-type hostname` on the nodes.
+- **ACL.** The [ACL in the key reference](redis-keys.md#acl) also covers the
+  commands the cluster client issues on every node: `CLUSTER SLOTS`, `PING`
+  and `SCRIPT LOAD`.
+- **Replica confirmation.** With `REDIS_WAIT_REPLICAS`, `WAIT` runs on the
+  master that received the write, so the count applies per shard.
+- **Audit stream.** `AUDIT_REDIS_STREAM` is one key and lives on one shard.
+
+### Failover
+
+When a master fails, requests whose keys live in its slots fail as documented in
+[Health and readiness probes](health-probes.md) until the cluster promotes a
+replica, after `cluster-node-timeout` and an election. Other shards keep
+serving, except while the cluster reports `CLUSTERDOWN` for missing slot
+coverage. Once the new master accepts writes, Stargate routes to it without a
+restart, and the old master rejoins as a replica when it returns. The
+[failure bench](redis-failure-bench.md) measures both a crashed master and one
+that stops answering without closing its sockets.
+
+How quickly a Stargate process follows the promotion depends on how the master
+failed. A crashed master closes its sockets, and every process routes to the
+new master within a few hundred milliseconds of the promotion. A master that
+stops answering, after a host or network loss, keeps its sockets open; a
+process abandons such a socket after up to two seconds without replies (see
+[Connection timeouts and budgets](#connection-timeouts-and-budgets)). A process
+with steady traffic does this during the outage and recovers as quickly as
+after a crash. A process with almost no traffic starts with its first request
+after the promotion, and its requests fail as during the outage for about two
+more seconds ([recorded results](redis-failure-bench.md#cluster-failover)).
+
+Replication is asynchronous. A session or revocation that reached the replica
+survives the promotion; a write acknowledged by the master alone can be lost.
+`REDIS_WAIT_REPLICAS` confirms logout, revocations and the removal of a revoked
+API key's cached subject before the request returns.
+
+## Connection timeouts and budgets
+
+| Setting | Default | Bounds |
+| --- | --- | --- |
+| `REDIS_CONNECT_TIMEOUT_MS` | 250 | Opening one connection: TCP, TLS and authentication. In a cluster, each node connection. |
+| Response timeout | 5 s | Waiting for one reply. In a cluster it also bounds the attempts of one command. |
+| `ingress.timeout` | 250 ms | All traffic checks of one request ([config](config-v1.md)). |
+| `REDIS_SECURITY_TIMEOUT_MS` | 1000 | All security-state commands of one request, ingress included. |
+
+`REDIS_CONNECT_TIMEOUT_MS` must be a positive integer; zero or any other value
+stops startup with an error naming the variable. The request budgets include
+any connection opened for the request, so a connection opened inside a traffic
+check gets at most what remains of `ingress.timeout`. Work without a request
+budget (the audit relay, bulk revocations, replica confirmation) waits up to
+the connect timeout. Opening a TLS connection takes three or four round trips:
+raise the value for a distant endpoint, and keep it at or below the request
+budgets so that a check waiting on an unreachable server still answers within
+its budget.
+
+Pool sockets open on demand, using RESP3 disconnect notifications to replace
+closed idle sockets before their next command. A socket that has received no
+reply for one second is probed with `PING` before its next command and replaced when the probe fails
+or stays unanswered for another second. A socket closed while idle by a
+failover, a restart or a load balancer is replaced without failing a command.
+A server that stops answering without closing its sockets, after a host or
+network loss, is abandoned even when request budgets cancel every wait for its
+replies. A socket lost while a command is in flight fails that command, which
+is not resent.

@@ -1,9 +1,34 @@
-//! Redis connection and TLS settings for the selected state-store backend.
+//! Redis topology, connection and TLS settings for the selected state-store backend.
 
 use anyhow::{Context, Result, bail};
 use redis::{ConnectionAddr, ConnectionInfo, IntoConnectionInfo, TlsCertificates};
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 use std::path::Path;
+
+/// How Stargate reaches Redis (`REDIS_MODE`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Standalone,
+    Cluster,
+}
+
+impl std::str::FromStr for Mode {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "standalone" => Ok(Self::Standalone),
+            "cluster" => Ok(Self::Cluster),
+            "sentinel" => Err("Redis Sentinel is not supported yet; use standalone or cluster"),
+            _ => Err("expected standalone or cluster"),
+        }
+    }
+}
+
+pub(super) enum Topology {
+    Standalone(redis::Client),
+    Cluster(store::RedisClusterNodes),
+}
 
 fn connection_info(
     url: &str,
@@ -50,6 +75,13 @@ fn read_ca(path: &Path) -> Result<Vec<u8>> {
     Ok(pem)
 }
 
+fn require_tls_for_ca(info: &ConnectionInfo, ca: Option<&Path>) -> Result<()> {
+    if ca.is_some() && !matches!(info.addr(), ConnectionAddr::TcpTls { .. }) {
+        bail!("REDIS_CA_FILE requires a rediss:// REDIS_URL");
+    }
+    Ok(())
+}
+
 fn client(
     url: &str,
     username: Option<&str>,
@@ -57,9 +89,7 @@ fn client(
     ca: Option<&Path>,
 ) -> Result<redis::Client> {
     let info = connection_info(url, username, password)?;
-    if ca.is_some() && !matches!(info.addr(), ConnectionAddr::TcpTls { .. }) {
-        bail!("REDIS_CA_FILE requires a rediss:// REDIS_URL");
-    }
+    require_tls_for_ca(&info, ca)?;
     match ca {
         Some(path) => {
             let pem = read_ca(path)?;
@@ -76,7 +106,39 @@ fn client(
     }
 }
 
-pub(super) fn client_from_env() -> Result<redis::Client> {
+/// Seed nodes, comma-separated: any reachable one discovers the topology.
+fn cluster_nodes(
+    urls: &str,
+    username: Option<&str>,
+    password: Option<&str>,
+    ca: Option<&Path>,
+) -> Result<store::RedisClusterNodes> {
+    let nodes = urls
+        .split(',')
+        .map(|url| {
+            let info = connection_info(url.trim(), username, password)?;
+            require_tls_for_ca(&info, ca)?;
+            Ok(info)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    for node in &nodes {
+        if node.redis_settings().db() != 0 {
+            bail!("REDIS_URL in cluster mode requires database 0");
+        }
+        let first = nodes[0].redis_settings();
+        if node.redis_settings().username() != first.username()
+            || node.redis_settings().password() != first.password()
+        {
+            bail!("REDIS_URL cluster seeds must use the same credentials");
+        }
+    }
+    Ok(store::RedisClusterNodes {
+        nodes,
+        root_cert: ca.map(read_ca).transpose()?,
+    })
+}
+
+pub(super) fn topology_from_env() -> Result<Topology> {
     fn lookup(name: &str) -> Result<Option<String>> {
         match std::env::var(name) {
             Ok(value) => Ok(Some(value)),
@@ -84,16 +146,20 @@ pub(super) fn client_from_env() -> Result<redis::Client> {
             Err(error) => Err(error).with_context(|| format!("cannot read {name}")),
         }
     }
+    let mode = crate::conf::env::parse_or("REDIS_MODE", Mode::Standalone)?;
     let url = lookup("REDIS_URL")?.unwrap_or_else(|| "redis://localhost:6379".into());
     let username = lookup("REDIS_USERNAME")?;
     let password = lookup("REDIS_PASSWORD")?;
     let ca = lookup("REDIS_CA_FILE")?;
-    client(
-        &url,
+    let (username, password, ca) = (
         username.as_deref(),
         password.as_deref(),
         ca.as_deref().map(Path::new),
-    )
+    );
+    Ok(match mode {
+        Mode::Standalone => Topology::Standalone(client(&url, username, password, ca)?),
+        Mode::Cluster => Topology::Cluster(cluster_nodes(&url, username, password, ca)?),
+    })
 }
 
 #[cfg(test)]
@@ -137,6 +203,43 @@ mod tests {
             assert!(connection_info(url, None, None).is_ok());
         }
         assert!(connection_info("rediss://localhost/#insecure", None, None).is_err());
+    }
+
+    #[test]
+    fn cluster_seeds_keep_credentials_and_reject_invalid_configuration() {
+        let seeds = cluster_nodes(
+            "rediss://node-a:6379, rediss://node-b:6379",
+            Some("user"),
+            Some("@ :/?#%"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(seeds.nodes.len(), 2);
+        for node in &seeds.nodes {
+            assert_eq!(node.redis_settings().username(), Some("user"));
+            assert_eq!(node.redis_settings().password(), Some("@ :/?#%"));
+        }
+        store::RedisStore::with_cluster(seeds, store::RedisPoolConfig::default()).unwrap();
+        for urls in [
+            "",
+            "redis://node-a,",
+            "redis://node-a/1",
+            "redis://node-a,redis://user:pass@node-b",
+            "redis://user:pass@node-a,redis://node-b",
+        ] {
+            assert!(cluster_nodes(urls, None, None, None).is_err(), "{urls}");
+        }
+        let mixed = cluster_nodes("redis://node-a,rediss://node-b", None, None, None).unwrap();
+        assert!(store::RedisStore::with_cluster(mixed, store::RedisPoolConfig::default()).is_err());
+        let error = cluster_nodes(
+            "rediss://node-a,redis://node-b",
+            None,
+            None,
+            Some(Path::new("/missing/ca.pem")),
+        )
+        .err()
+        .unwrap();
+        assert!(error.to_string().contains("REDIS_CA_FILE"));
     }
 
     #[test]

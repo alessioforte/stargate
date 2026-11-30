@@ -25,9 +25,11 @@ pub use redis::StreamEntry;
 #[cfg(feature = "redis")]
 pub use redis::{Compression, CompressionConfig};
 #[cfg(feature = "redis")]
-pub use redis::{RedisConnection, with_request_budget};
+pub use redis::{
+    RedisClusterNodes, RedisPoolConfig, RedisReplicationConfig, incompatible_connections,
+};
 #[cfg(feature = "redis")]
-pub use redis::{RedisPoolConfig, RedisReplicationConfig};
+pub use redis::{RedisConnection, with_request_budget};
 
 #[cfg(feature = "redis")]
 pub use redis::{StreamGroupState, StreamId};

@@ -57,7 +57,7 @@ stargate/
 ├── docs/              # Guides: config-v1, features, oauth-oidc-provider, oidc-conformance, multi-org,
 │                      #   password-policies, health-probes, listeners, internal-context-*, cli, docker, api errors,
 │                      #   gateway-performance (opt-in benchmarks and recorded results),
-│                      #   redis-keys, redis-failure-bench, production-checklist, audit-events, monitoring, sizing
+│                      #   redis-keys, redis-failure-bench, redis-topologies, production-checklist, audit-events, monitoring, sizing
 ├── k8s/               # Kubernetes manifests
 └── benches/           # Criterion benchmarks; scripts/ has gateway, backend and Redis failure runners
 ```
@@ -161,6 +161,19 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   and `maxmemory-policy noeviction`: an eviction policy can delete sessions and
   revocations (`docs/redis-keys.md`, "Memory policy"). The store, limiter, and audit relay
   share the same pool; URL credentials cannot be combined with separate fields.
+  `REDIS_MODE=standalone` (default) uses one endpoint; `cluster` reads comma-separated
+  seed URLs from `REDIS_URL`, discovers all nodes and routes to the master of each
+  slot. Other modes (including Sentinel) fail startup. Each pool entry keeps one
+  socket per node; confirmation adds a separate entry. All seeds use the same
+  credentials, TLS mode and database 0. Redirects and refused commands may retry;
+  a command whose reply was lost is never resent. Node sockets use the same
+  capability checks, TLS and credentials as standalone sockets. The positive
+  `REDIS_CONNECT_TIMEOUT_MS` (default 250) bounds opening each socket, including
+  TCP, TLS and authentication; request budgets also include that wait. The response
+  timeout remains 5s and also bounds cluster retries. Silent sockets are probed
+  before reuse after a second without replies, and replaced if the probe fails or
+  stays unanswered for another second. RESP3 disconnect notifications invalidate
+  closed idle sockets before reuse. Guide: `docs/redis-topologies.md`.
   `crates/store/src/keys.rs` owns every state-key name:
   `stargate:v1:{<entity>}:<name>[:<qualifier>...]`. The version is part of the
   root, every key carries one entity hash tag (co-accessed keys share it), and
@@ -1157,7 +1170,9 @@ the same logical columns on PostgreSQL and SQLite.
 | `POSTGRES_CREATE_DATABASE`                                                             | true                                   | true/false; false skips maintenance DB access and CREATE DATABASE                                                                   |
 | `DB_POOL_MAX`                                                                          | 20                                     | Positive maximum connections in each SQL pool; invalid values stop startup                                                                                                |
 | `DB_MIGRATE_ON_START`                                                                  | true                                   | true/false; false checks the schema without migrating; run `stargate db migrate` separately                                         |
-| `REDIS_URL`                                                                            | redis://localhost:6379                 | Redis endpoint; `rediss://` verifies the server and hostname                                                                        |
+| `REDIS_MODE` | standalone | `standalone` or `cluster`; other values fail startup |
+| `REDIS_URL` | redis://localhost:6379 | One endpoint, or comma-separated seed URLs in cluster mode; `rediss://` verifies TLS |
+| `REDIS_CONNECT_TIMEOUT_MS` | 250 | Positive milliseconds for each connection opening, TCP/TLS/authentication included; request budgets also apply |
 | `REDIS_KEY_PREFIX` | empty | Literal prefix before the `stargate:v1:` schema root, including limiter Lua keys; braces are rejected; excludes audit stream names. Coordinate changes across replicas (`docs/redis-keys.md`). |
 | `REDIS_POOL_SIZE` | 4 | Positive connections per Redis pool; invalid values stop startup |
 | `REDIS_USERNAME` / `REDIS_PASSWORD`                                                    | -                                      | Optional ACL credentials, passed without URL encoding; cannot be combined with URL credentials                                      |

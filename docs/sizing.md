@@ -112,7 +112,8 @@ operator's database manifests; the Stargate chart does not configure CNPG.
 ## Redis connections and memory
 
 `REDIS_POOL_SIZE` defaults to 4: three replicas maintain 12 selected-store
-connections. The store, traffic limiter and audit relay share these pools;
+connections. With `REDIS_MODE=cluster` each pool entry holds one connection per
+node, so a 3+3 cluster serves 72. The store, traffic limiter and audit relay share these pools;
 diagnostics and external consumers add their own connections. Test Redis TLS
 latency under load, not just TCP reachability. The reference artifact contains
 continuous min/max/mean/sample-count observations from the Redis TLS endpoint.
