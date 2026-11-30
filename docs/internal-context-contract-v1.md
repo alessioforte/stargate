@@ -350,8 +350,8 @@ The configuration has two structural states and no rollout `mode`:
 For a configured internal dispatch, Stargate:
 
 - Removes all `authorization`, `proxy-authorization`, and `x-api-key` values.
-- Removes the exact Stargate `jwt` cookie while preserving well-formed unrelated
-  cookies.
+- Removes the exact Stargate `jwt` and `__Host-jwt` cookies while preserving
+  well-formed unrelated cookies.
 - Removes query pairs whose percent-decoded key is exactly `token`,
   `access_token`, or `jwt`; other query pairs retain their order and encoded
   spelling.

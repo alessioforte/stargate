@@ -62,12 +62,13 @@ fn token_from_authorization(headers: &HeaderMap) -> Option<String> {
     }
 }
 
-fn token_from_cookie(headers: &HeaderMap) -> Option<String> {
+fn token_from_cookie(headers: &HeaderMap, secure: bool) -> Option<String> {
     let raw = headers.get(COOKIE)?.to_str().ok()?;
+    let name = super::cookies::session_cookie_name(secure);
     for item in raw.split(';') {
         let item = item.trim();
         if let Some(rest) = item
-            .strip_prefix(super::cookies::SESSION_COOKIE)
+            .strip_prefix(name)
             .and_then(|rest| rest.strip_prefix('='))
         {
             let value = rest.trim_matches('"');
@@ -193,7 +194,7 @@ impl<B> RequestExt for Request<B> {
         if self.headers().contains_key(AUTHORIZATION) {
             return self.get_bearer_token();
         }
-        token_from_cookie(self.headers())
+        token_from_cookie(self.headers(), self.is_https())
     }
 
     fn get_api_key(&self) -> Option<String> {

@@ -30,8 +30,9 @@ export async function render(url: string, basename: string) {
 }
 
 /**
- * Inline script that applies the saved color scheme before first paint. If a
- * Content-Security-Policy is ever added, it needs this script's hash.
+ * Markup of the color scheme script; scripts/prerender.mjs extracts its
+ * contents into an external file under `assets/`, so the HTML needs no inline
+ * script and the Content-Security-Policy stays `script-src 'self'`.
  */
 export function colorSchemeScript() {
   return renderToStaticMarkup(

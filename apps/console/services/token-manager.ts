@@ -1,5 +1,10 @@
 import { getTokenExpiry } from "./jwt";
-import { getStoredTokens, refreshAccessToken, storeTokens } from "@/lib/oauth";
+import {
+  getAccessToken,
+  getStoredTokens,
+  refreshAccessToken,
+  storeTokens,
+} from "@/lib/oauth";
 
 const REFRESH_BUFFER_SECONDS = 60;
 
@@ -13,7 +18,9 @@ export class TokenManager {
 
   async ensureValidToken(): Promise<boolean> {
     const accessToken = this.getAccessToken();
-    if (!accessToken) return false;
+    // A reload leaves the access token only in memory: recover the session
+    // with the refresh token kept for this tab.
+    if (!accessToken) return this.refresh();
 
     const expiresAt = getTokenExpiry(accessToken);
     const now = Math.floor(Date.now() / 1000);
@@ -38,7 +45,7 @@ export class TokenManager {
   }
 
   getAccessToken(): string | null {
-    return getStoredTokens()?.access_token ?? null;
+    return getAccessToken();
   }
 
   private async performRefresh(): Promise<boolean> {

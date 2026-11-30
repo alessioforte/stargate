@@ -11,6 +11,9 @@ fn session_set_cookie_removal_keeps_other_cookies() {
         "JWT=planted; Path=/",
         "notjwt=2; Path=/",
         "sidebar=jwt; Path=/",
+        "__Host-jwt=planted; Path=/; Secure",
+        "__host-JWT=x; Path=/",
+        "__Host-other=1; Path=/",
     ] {
         headers.append(http::header::SET_COOKIE, value.parse().unwrap());
     }
@@ -24,7 +27,12 @@ fn session_set_cookie_removal_keeps_other_cookies() {
         .collect::<Vec<_>>();
     assert_eq!(
         retained,
-        ["app=1; Path=/", "notjwt=2; Path=/", "sidebar=jwt; Path=/"]
+        [
+            "app=1; Path=/",
+            "notjwt=2; Path=/",
+            "sidebar=jwt; Path=/",
+            "__Host-other=1; Path=/"
+        ]
     );
 }
 
@@ -229,7 +237,9 @@ fn internal_sanitizer_removes_credentials_and_replaces_owned_headers() {
     headers.append(&REQUEST_ID_HEADER, HeaderValue::from_static("attacker-two"));
     headers.append(
         COOKIE,
-        HeaderValue::from_static("theme=dark; jwt=session-secret; cart=a%2Fb"),
+        HeaderValue::from_static(
+            "theme=dark; jwt=session-secret; __Host-jwt=host-secret; cart=a%2Fb",
+        ),
     );
 
     sanitize_internal_request_headers(&mut headers, "01JZ000000000000000000000R").unwrap();
@@ -294,6 +304,10 @@ fn cookie_removal_is_exact_and_drops_an_empty_result() {
     let mut headers = HeaderMap::new();
     headers.append(COOKIE, HeaderValue::from_static("JWT=keep; jwt=remove"));
     headers.append(COOKIE, HeaderValue::from_static("jwt=remove-too"));
+    headers.append(
+        COOKIE,
+        HeaderValue::from_static("__Host-jwt=remove-as-well"),
+    );
 
     sanitize_cookies(&mut headers);
 
@@ -323,7 +337,11 @@ fn external_credentials_preserve_non_session_cookie_bytes() {
             br#"consent=a,b; prefs={"x":1}; jwt=t; sid=1"#,
             Some(br#"consent=a,b; prefs={"x":1}; sid=1"#),
         ),
-        (b"flag; jwt=t; sid=1", Some(b"flag; sid=1")),
+        (
+            br#"consent=a,b; __Host-jwt=t; sid=1"#,
+            Some(br#"consent=a,b; sid=1"#),
+        ),
+        (b"flag; jwt=t; __Host-jwt=h; sid=1", Some(b"flag; sid=1")),
         (b"odd=\xff; jwt=t", Some(b"odd=\xff")),
         (
             b" \tflag\t ; jwt=t; sid=has space ",
@@ -331,6 +349,7 @@ fn external_credentials_preserve_non_session_cookie_bytes() {
         ),
         (b"JWT=keep; jwt =keep; jwt=t", Some(b"JWT=keep; jwt =keep")),
         (b"jwt=t", None),
+        (b"__Host-jwt=t", None),
         (b"\tjwt=t ; jwt=other\t", None),
     ];
     for (input, expected) in cases {
@@ -348,6 +367,7 @@ fn external_credentials_strip_session_only_cookie_fields_independently() {
     let mut headers = HeaderMap::new();
     headers.append(COOKIE, HeaderValue::from_static("consent=a,b; jwt=t"));
     headers.append(COOKIE, HeaderValue::from_static("jwt=other"));
+    headers.append(COOKIE, HeaderValue::from_static("__Host-jwt=secure"));
     headers.append(COOKIE, HeaderValue::from_static("flag; prefs={\"x\":1}"));
 
     strip_credentials(&mut headers);

@@ -60,6 +60,14 @@ The resulting `stargate_console` OAuth client is a public browser client:
 No client secret is used because this is a browser app. PKCE protects the
 authorization code flow.
 
+## Tokens
+
+The access token lives only in the Console's memory. The refresh token and the
+ID token are kept in the tab's `sessionStorage`; reloading the page renews the
+access token from the refresh token. The server serves the app with a strict
+Content-Security-Policy, so a script injected into the page cannot read the
+stored tokens.
+
 When opening the console from another device, serve it over HTTPS. Browsers
 expose `crypto.subtle` only in secure contexts, and the PKCE flow needs
 SHA-256. `http://localhost` works for local development, but

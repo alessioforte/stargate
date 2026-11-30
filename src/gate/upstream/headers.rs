@@ -1,6 +1,6 @@
 use crate::conf::hosts::IamHost;
 use crate::ctx::{INTERNAL_CONTEXT_HEADER, REQUEST_ID_HEADER};
-use crate::web::cookies::SESSION_COOKIE;
+use crate::web::cookies::{is_session_cookie, is_session_set_cookie};
 use ::http::{HeaderMap, HeaderName, HeaderValue};
 use gate::graph::HeaderValueNode;
 use http::header::{AUTHORIZATION, COOKIE, PROXY_AUTHORIZATION, SET_COOKIE};
@@ -134,9 +134,12 @@ pub(in crate::gate) fn strip_credentials(headers: &mut HeaderMap) {
                 // Space and tab are the only ASCII whitespace allowed in a header value.
                 .map(<[u8]>::trim_ascii)
                 .filter(|item| {
-                    !item
-                        .strip_prefix(SESSION_COOKIE.as_bytes())
-                        .is_some_and(|rest| rest.starts_with(b"="))
+                    let name = item
+                        .iter()
+                        .position(|byte| *byte == b'=')
+                        .map(|end| &item[..end])
+                        .and_then(|name| std::str::from_utf8(name).ok());
+                    !name.is_some_and(is_session_cookie)
                 })
                 .collect::<Vec<_>>()
                 .join(b"; ".as_slice());
@@ -203,7 +206,7 @@ fn sanitize_cookie_field(value: &HeaderValue) -> CookieField {
         if !valid_cookie_name(name) || !valid_cookie_value(value) {
             return CookieField::Ambiguous;
         }
-        if name != SESSION_COOKIE {
+        if !is_session_cookie(name) {
             retained.push(pair);
         }
     }
@@ -285,8 +288,7 @@ fn sets_session_cookie(value: &HeaderValue) -> bool {
         .split(|byte| *byte == b';')
         .next()
         .unwrap_or_default();
-    name.trim_ascii()
-        .eq_ignore_ascii_case(SESSION_COOKIE.as_bytes())
+    std::str::from_utf8(name.trim_ascii()).is_ok_and(is_session_set_cookie)
 }
 
 #[cfg(test)]

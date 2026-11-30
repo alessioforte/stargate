@@ -252,8 +252,9 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   security and retry headers, the session cookie
   (`cookies.rs`), base and auth-app URLs (`links.rs`), limit headers and `429` answers
   (`limits.rs`), message envelopes.
-  `cookies::SESSION_COOKIE` is the shared session-cookie name for reading,
-  creation and upstream sanitization.
+  `cookies::session_cookie_name(secure)` is the shared session-cookie name
+  (`__Host-jwt` over HTTPS, `jwt` over plain HTTP). Reading, creation, clearing,
+  and upstream sanitization take it from there; forwarding strips both names.
 - `api/middleware/`: IAM limits (`rate_limit.rs`, see "API Overview") and the feature
   gate (`features.rs`).
 - `conf/features.rs`: capabilities an operator can switch off, read and validated once at
@@ -358,7 +359,8 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    These facts survive replay, failover, and mirrors; normalization precedes
    internal-context sanitization and signing. Each router's WebSocket limits
    bound messages and frames on both sockets. On IAM hosts (every host without
-   `IAM_HOSTS`), upstream `Set-Cookie` for the `jwt` session cookie is dropped.
+   `IAM_HOSTS`), upstream `Set-Cookie` for the `jwt` or `__Host-jwt` session
+   cookie is dropped (names matched case-insensitively).
 
 Modules: `snap/` (snapshot lifecycle: `config.rs` database documents, seed, preparation and saves,
 `runtime.rs` preparation/publication, `reload.rs` text activation, `body.rs` pinning during streaming),
@@ -440,8 +442,9 @@ and `http.{upstreams,services,middlewares,policies,routers}`.
   it bounds connection establishment and the total probe request. HTTP probes
   use HTTP/2 prior knowledge and TLS ALPN `h2` when HTTP/1 is disabled.
   `forward_credentials` defaults to false, removing Authorization, API keys,
-  the `jwt` cookie and token query parameters before dispatch. Other cookies
-  use tolerant byte-based removal unless internal context requires strict parsing.
+  the `jwt` and `__Host-jwt` session cookies and token query parameters before
+  dispatch. Other cookies use tolerant byte-based removal unless internal
+  context requires strict parsing.
   Malformed query parameter names are retained without internal context; with
   internal context they are rejected as `400 request.invalid`. Credential
   forwarding travels with the selected upstream, separately from ingress facts.
@@ -762,6 +765,9 @@ Provider login (one login UI, the hosted auth app):
 - The `apps/auth` build prerenders the login, logout, and signed-out routes
   (`scripts/prerender.mjs`, `app/entry-server.tsx`) into `<route>.html`, served by
   `src/api/apps/auth.rs` (same list) for `/auth/<route>`; `app/main.tsx` hydrates them.
+  The prerender also writes Mantine's color-scheme script as a hashed file under
+  `assets/` and references it from every HTML entry, so the pages have no inline
+  script and the CSP stays `script-src 'self'`.
   Keep the first render of hydrated routes free of URL/storage reads
   (`lib/hydration.ts` `useHydrated`).
 - Without JS the form posts natively to `POST /oauth/login` (`src/api/oidc/login.rs`):
@@ -909,7 +915,8 @@ Client notes:
 - Privileged token operations: `oauth:introspect` / `oauth:revoke` scopes or
   `attrs.can_introspect` / `attrs.can_revoke`.
 - The session cookie is `SameSite=Lax` so `/oauth/authorize` sees sessions on
-  cross-site redirects.
+  cross-site redirects. Over HTTPS it is `__Host-jwt` (the browser enforces
+  `Secure`, `Path=/`, and no `Domain`); plain HTTP uses `jwt`.
 - The Console uses the reserved public client `stargate_console`, created by
   `admin bootstrap`.
 
@@ -1528,7 +1535,18 @@ API base URL comes from `VITE_API_URL` (empty = same origin); the Console's
 identity-plane calls (OAuth endpoints, `/i18n`, `/account/profile`) use
 `VITE_ISSUER_URL` (default: the same URL), so they stay on the issuer while
 `/admin` is called on the Console's own origin. `CONSOLE_PUBLIC_URL` matches
-the Console's origin.
+the Console's origin. The Console keeps the access token only in memory; the
+refresh token and the ID token live in the tab's `sessionStorage`, and a reload
+renews the access token with the refresh token. The server answers both apps
+with a Content-Security-Policy limited to their build and API origins, plus
+`Referrer-Policy: strict-origin` (paths and queries never leave the origin),
+`Permissions-Policy` and `Cross-Origin-Opener-Policy: same-origin`. The auth
+app's policy leaves `form-action` unrestricted because its native forms are
+followed by redirects to relying-party origins; the Console keeps `form-action`
+limited to its own origins. HTML is `no-cache` and the hashed files under
+`assets/` are cached as immutable; precompressed variants add
+`Vary: Accept-Encoding`. The auth build writes Mantine's color-scheme script as
+an external `assets/` file, so its pages need no inline script.
 
 Commands (inside `apps/console` or `apps/auth`): `npm run dev`, `npm run build`,
 `npm run lint` (oxlint), `npm run format` (prettier). The auth build also runs

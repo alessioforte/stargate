@@ -5,6 +5,7 @@ import {
   clearOAuthRequest,
   clearTokens,
   exchangeAuthorizationCode,
+  getAccessToken,
   getOAuthRequest,
   getStoredTokens,
   logoutAndRedirect,
@@ -114,7 +115,9 @@ const initialState: State = {
   selectedOutboxEvent: new StoreItem<OutboxEvent>(null),
 };
 
-function tokenIsValid(accessToken: string | undefined): accessToken is string {
+function tokenIsValid(
+  accessToken: string | null | undefined,
+): accessToken is string {
   if (!accessToken) return false;
 
   const expiresAt = getTokenExpiry(accessToken);
@@ -306,10 +309,13 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     });
 
     try {
+      const accessToken = getAccessToken();
       const tokens = getStoredTokens();
-      const accessToken = tokens?.access_token;
 
-      if (!tokenIsValid(accessToken)) {
+      // Without a usable access token the refresh token resumes the session;
+      // Http asks the token manager for a new one before its first call. Only
+      // when neither exists is the browser sent to sign in again.
+      if (!tokenIsValid(accessToken) && !tokens?.refresh_token) {
         clearTokens();
         set({
           adminSessionStatus: "redirecting",

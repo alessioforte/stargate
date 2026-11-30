@@ -470,7 +470,10 @@ the request has its own `login_hint`).
 
 The session cookie is `SameSite=Lax`, so a user already signed in to Stargate
 is recognized when a relying party on another site redirects to
-`/oauth/authorize`.
+`/oauth/authorize`. Over HTTPS it is named `__Host-jwt`, so the browser enforces
+`Secure`, `Path=/`, and no `Domain`; plain HTTP uses `jwt`. The gateway removes
+both names before forwarding a request to an upstream unless the upstream opts
+into credential forwarding.
 
 `response_mode` picks how the response reaches `redirect_uri`:
 

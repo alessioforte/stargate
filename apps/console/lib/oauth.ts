@@ -82,21 +82,72 @@ export function getOAuthConfig(): OAuthConfig {
   };
 }
 
-export function getStoredTokens(): OAuthTokenResponse | null {
+/**
+ * The access token lives only in this module's memory: a script injected into
+ * the page cannot read it back from storage, and a reload fetches a new one
+ * with the refresh token. The refresh token and the ID token (needed for
+ * RP-Initiated Logout) stay in `sessionStorage`, scoped to this tab.
+ */
+let accessToken: string | null = null;
+
+interface PersistedTokens {
+  refresh_token?: string;
+  id_token?: string;
+}
+
+function clearPersistedTokens() {
+  window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
+  // Builds that kept the whole token response in localStorage left it here.
+  window.localStorage.removeItem(AUTH_STORAGE_KEY);
+}
+
+function readPersistedTokens(): PersistedTokens | null {
   try {
-    const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as OAuthTokenResponse) : null;
+    const raw = window.sessionStorage.getItem(AUTH_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as PersistedTokens) : null;
   } catch {
+    clearPersistedTokens();
     return null;
   }
 }
 
+/** The in-memory access token, `null` before sign-in and after a reload. */
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+/**
+ * The tokens this module can use now: the in-memory access token plus the
+ * refresh and ID tokens persisted for this tab.
+ */
+export function getStoredTokens(): OAuthTokenResponse | null {
+  const persisted = readPersistedTokens();
+  if (!persisted && !accessToken) {
+    return null;
+  }
+
+  return {
+    ...persisted,
+    access_token: accessToken ?? "",
+    expires_in: 0,
+    token_type: "Bearer",
+  };
+}
+
 export function storeTokens(tokens: OAuthTokenResponse) {
-  window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(tokens));
+  accessToken = tokens.access_token;
+  clearPersistedTokens();
+  const persisted: PersistedTokens = {};
+  if (tokens.refresh_token) persisted.refresh_token = tokens.refresh_token;
+  if (tokens.id_token) persisted.id_token = tokens.id_token;
+  if (persisted.refresh_token || persisted.id_token) {
+    window.sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(persisted));
+  }
 }
 
 export function clearTokens() {
-  window.localStorage.removeItem(AUTH_STORAGE_KEY);
+  accessToken = null;
+  clearPersistedTokens();
 }
 
 export function storeOAuthRequest(request: OAuthRequestState) {
