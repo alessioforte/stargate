@@ -1,5 +1,5 @@
 use super::cluster::RedisClusterNodes;
-use super::pool::{RedisConnection, RedisPool, RedisPoolConfig};
+use super::pool::{RedisConnection, RedisPool, RedisPoolConfig, revocation_retries_enabled};
 use super::replication::{RedisReplicationConfig, Replication};
 use super::scripts::{
     CAS_I64_SCRIPT, CAS_SCRIPT, DECR_SCRIPT, HSET_WITH_TTL_SCRIPT, INCR_SCRIPT, TRANSACTION_LUA,
@@ -256,15 +256,15 @@ impl RedisStore {
         Ok(self)
     }
 
+    /// Set a revocation value, optionally confirming it on replicas. A
+    /// dropped standalone socket retries once: use only for revocation values
+    /// that remain safe to overwrite, never for mutable application state.
     pub async fn set_confirmed<T: SerializeValue>(
         &self,
         key: &str,
         value: &T,
         ttl: u64,
     ) -> StoreResult<()> {
-        let Some(replication) = &self.replication else {
-            return self.set(key, value, Some(ttl)).await;
-        };
         self.validate_key(key)?;
         if ttl == 0 {
             return Err(StoreError::InvalidInput("TTL cannot be zero".into()));
@@ -276,13 +276,10 @@ impl RedisStore {
             .arg(self.serialize(value)?)
             .arg("EX")
             .arg(ttl);
-        replication.confirm::<()>(writes).await
+        self.write_confirmed::<()>(writes, true).await
     }
 
     pub async fn delete_confirmed(&self, key: &str) -> StoreResult<bool> {
-        let Some(replication) = &self.replication else {
-            return self.delete(key).await;
-        };
         self.validate_key(key)?;
         let mut writes = redis::pipe();
         // If a previous deletion reached only the primary, a retry still
@@ -290,8 +287,7 @@ impl RedisStore {
         writes.cmd("EVAL").arg(
             "local deleted = redis.call('DEL', KEYS[1]);              if deleted == 0 then redis.call('SET', KEYS[1], ''); redis.call('DEL', KEYS[1]); end;              return deleted"
         ).arg(1).arg(self.prefixed_key(key).as_ref());
-        replication
-            .confirm::<i32>(writes)
+        self.write_confirmed::<i32>(writes, true)
             .await
             .map(|deleted| deleted > 0)
     }
@@ -299,9 +295,6 @@ impl RedisStore {
     /// Commit a transaction and wait for the configured replicas, like
     /// [`Self::set_confirmed`].
     pub async fn commit_confirmed(&self, transaction: &Transaction) -> StoreResult<bool> {
-        let Some(replication) = &self.replication else {
-            return self.commit(transaction).await;
-        };
         let (keys, args) = self.transaction_call(transaction)?;
         let mut writes = redis::pipe();
         writes
@@ -310,10 +303,32 @@ impl RedisStore {
             .arg(keys.len())
             .arg(&keys)
             .arg(&args);
-        replication
-            .confirm::<i32>(writes)
+        let retry = transaction.requirements.is_empty()
+            && transaction
+                .writes
+                .iter()
+                .all(|write| matches!(write, Write::Delete(_)));
+        self.write_confirmed::<i32>(writes, retry)
             .await
             .map(|applied| applied == 1)
+    }
+
+    /// A retry must send the whole write + WAIT pipeline on one socket. A
+    /// bare WAIT on a replacement socket cannot confirm the earlier write.
+    async fn write_confirmed<T: redis::FromRedisValue>(
+        &self,
+        writes: redis::Pipeline,
+        retry: bool,
+    ) -> StoreResult<T> {
+        if let Some(replication) = &self.replication {
+            return replication.confirm(writes, retry).await;
+        }
+        let mut connection = self.pool.get();
+        if retry {
+            connection = connection.retry_idempotent();
+        }
+        let (result,): (T,) = writes.query_async(&mut connection).await?;
+        Ok(result)
     }
 
     /// The physical keys and the arguments of [`TRANSACTION_LUA`].
@@ -520,7 +535,7 @@ impl Store for RedisStore {
         let physical_key = self.prefixed_key(key);
         let key = physical_key.as_ref();
 
-        let mut con = self.pool.get();
+        let mut con = self.pool.revocation_read();
 
         let value: Option<Vec<u8>> = con.get(key).await.map_err(StoreError::from)?;
 
@@ -623,7 +638,7 @@ impl Store for RedisStore {
         let physical_key = self.prefixed_key(key);
         let key = physical_key.as_ref();
 
-        let mut con = self.pool.get();
+        let mut con = self.pool.revocation_read();
 
         let result: bool = con.exists(key).await.map_err(StoreError::from)?;
 
@@ -700,7 +715,10 @@ impl Store for RedisStore {
 
         let mut con = self.pool.get();
 
-        let result: i32 = con.hdel(key, field).await.map_err(StoreError::from)?;
+        if revocation_retries_enabled() {
+            con = con.retry_idempotent();
+        }
+        let result: i32 = con.hdel(key, field).await?;
 
         Ok(result > 0)
     }
@@ -710,7 +728,7 @@ impl Store for RedisStore {
         let physical_key = self.prefixed_key(key);
         let key = physical_key.as_ref();
 
-        let mut con = self.pool.get();
+        let mut con = self.pool.revocation_read();
 
         let hash_data: HashMap<String, Vec<u8>> =
             con.hgetall(key).await.map_err(StoreError::from)?;
@@ -748,7 +766,7 @@ impl Store for RedisStore {
         let physical_key = self.prefixed_key(key);
         let key = physical_key.as_ref();
 
-        let mut con = self.pool.get();
+        let mut con = self.pool.revocation_read();
 
         let result: Vec<String> = con.hkeys(key).await.map_err(StoreError::from)?;
 

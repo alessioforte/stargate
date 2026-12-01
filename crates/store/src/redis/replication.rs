@@ -24,7 +24,11 @@ impl Replication {
         Self { connection, config }
     }
 
-    pub(super) async fn confirm<T: FromRedisValue>(&self, mut writes: Pipeline) -> StoreResult<T> {
+    pub(super) async fn confirm<T: FromRedisValue>(
+        &self,
+        mut writes: Pipeline,
+        retry: bool,
+    ) -> StoreResult<T> {
         let config = &self.config;
         // A plain pipeline binds the writes and WAIT to one socket, even if
         // it reconnects before dispatch. WAIT cannot block inside MULTI.
@@ -34,6 +38,9 @@ impl Replication {
             .arg(config.replicas.get())
             .arg(config.timeout_ms.get());
         let mut connection = self.connection.clone();
+        if retry {
+            connection = connection.retry_idempotent();
+        }
         let (result, acknowledged): (T, u32) =
             with_request_budget(None, writes.query_async(&mut connection)).await?;
         if acknowledged < config.replicas.get() {

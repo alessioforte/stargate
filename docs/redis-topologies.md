@@ -76,7 +76,10 @@ more seconds ([recorded results](redis-failure-bench.md#cluster-failover)).
 Replication is asynchronous. A session or revocation that reached the replica
 survives the promotion; a write acknowledged by the master alone can be lost.
 `REDIS_WAIT_REPLICAS` confirms logout, revocations and the removal of a revoked
-API key's cached subject before the request returns.
+API key's cached subject before the request returns. Standalone revocations have
+an explicit, bounded reconnect exception for idempotent operations; see
+[Revocation retries and replica confirmation](redis-keys.md#revocation-retries-and-replica-confirmation).
+The Cluster client's routing and retry policy is unchanged.
 
 ## Connection timeouts and budgets
 
@@ -104,5 +107,6 @@ or stays unanswered for another second. A socket closed while idle by a
 failover, a restart or a load balancer is replaced without failing a command.
 A server that stops answering without closing its sockets, after a host or
 network loss, is abandoned even when request budgets cancel every wait for its
-replies. A socket lost while a command is in flight fails that command, which
-is not resent.
+replies. A socket lost while a command is in flight fails that command; only
+explicitly idempotent standalone revocations and the reads in their revocation
+scope get the single reconnect attempt described in the key guide.

@@ -1,5 +1,6 @@
 #![cfg(feature = "redis")]
 
+mod recovery;
 mod transactions;
 
 use std::time::Duration;

@@ -29,7 +29,7 @@ pub use redis::{
     RedisClusterNodes, RedisPoolConfig, RedisReplicationConfig, incompatible_connections,
 };
 #[cfg(feature = "redis")]
-pub use redis::{RedisConnection, with_request_budget};
+pub use redis::{RedisConnection, with_request_budget, with_revocation_retries};
 
 #[cfg(feature = "redis")]
 pub use redis::{StreamGroupState, StreamId};
