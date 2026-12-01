@@ -975,7 +975,8 @@ Source layout:
 
 Account endpoints:
 
-- `POST /account/login/otp/email` - start passwordless email OTP (generic response for unknown users).
+- `POST /account/login/otp/email` - start passwordless email OTP (generic response for unknown
+  users; the existing account's challenge is stored and sent after the response).
 - `PUT /account/login/otp/email` - verify and issue a session when MFA policy allows passwordless.
   Both need `PASSWORDLESS_LOGIN_ENABLED=true` (default off: `404 feature.disabled`); turning
   it on needs `EMAIL_OTP_PEPPER` and stops startup with `MFA_MODE=required`.
@@ -1006,8 +1007,10 @@ under `{u:<user_id>}:mfa:<challenge_id>`, the step-up marker under
 `{s:<sid>}:mfa:<purpose>`, and request throttling under `{ip:<net>}:otp-request`
 and `{otp:<subject hash>}:requests:<net>` (`<net>`: the client network).
 
-Delivery: `smtp::Smtp` on `spawn_blocking`; passwordless delivery is backgrounded
-against enumeration timing. `SMTP_TLS` selects `starttls` (default, required
+Delivery: `smtp::Smtp` on `spawn_blocking`; the passwordless challenge
+(`{otp:<id>}:passwordless`) and its delivery are backgrounded against
+enumeration timing, and a failed challenge write is logged without the address.
+`SMTP_TLS` selects `starttls` (default, required
 STARTTLS), `implicit` (SMTPS), or `none` (local relays only; rejected at
 startup with credentials). Only email OTP is wired; TOTP/HOTP and SMS exist as
 primitives only.
@@ -1051,10 +1054,12 @@ rejected. Each credential token lasts one hour and carries its own `jti`.
 
 Forgot password (`POST /account/credentials`): always `200 password.reset_requested`,
 whether or not an account uses the address (only exact email matches get a link,
-never nickname/phone). The JWT and SMTP delivery run on `spawn_blocking`, so
-response time does not reveal the account either; delivery errors are only logged.
-A pending request (`{em:<email hash>}:password-reset`, 1h) is reused and its link
-resent, bounded by the per-recipient throttle, so a failed delivery can be retried.
+never nickname/phone). Issuing the pending request
+(`{em:<email hash>}:password-reset`, 1h) and the JWT/SMTP delivery run after the
+response (`tokio::spawn`, then `spawn_blocking`), so neither response time nor a
+store failure on that key reveals the account; failures are only logged and the
+address can ask again. The request is reused and its link resent, bounded by the
+per-recipient throttle, so a failed delivery can be retried.
 
 Account creation (`SIGNUP_MODE`, `src/conf/features.rs`; administrators can always use
 `POST /admin/users`):
@@ -1072,11 +1077,12 @@ Account creation (`SIGNUP_MODE`, `src/conf/features.rs`; administrators can alwa
   mode applies to signups under way.
 
 Signup (`POST /signup`, `open` only): always `200 signup.requested` for a valid address
-(`400 request.invalid` otherwise). In the background a new address gets the
-verification link, a pending signup has its link resent (same `sid`), and an
-existing account gets a `SignupAccountExists` sign-in reminder, so neither the
-response nor its timing reveals the account. Admin invitations
-(`send_invitation`) keep `409` conflicts and wait for delivery.
+(`400 request.invalid` otherwise). After the response a new address has its
+verification link stored and sent, a pending signup has its link renewed and
+resent (same `sid`), and an existing account gets a `SignupAccountExists`
+sign-in reminder, so neither the response, its timing, nor a store failure on
+the signup keys reveals the account; write failures are only logged. Admin
+invitations (`send_invitation`) keep `409` conflicts and wait for delivery.
 
 Continuations: invitations accept `clientId` (the client must exist, be enabled, and
 register `initiate_login_uri`, else `400 signup.invitation_client_invalid`) and an

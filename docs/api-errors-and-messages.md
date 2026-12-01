@@ -148,7 +148,10 @@ exceeds its deadline, those checks fail closed with `503`
 session nor completes a check that did not pass. OAuth endpoints keep their
 RFC 6749 error envelope. The total store wait for one request is
 `REDIS_SECURITY_TIMEOUT_MS` (default `1000`), including the ingress check.
-Restoring the store restores the flows without a restart.
+Restoring the store restores the flows without a restart. The pending state of
+the public email flows (a password-reset request, a pending signup, a
+passwordless challenge) is written after their response, so a failure there
+never turns an answer into a `503`; the throttles that come first still do.
 
 | Code | HTTP status | Condition |
 | --- | --- | --- |
@@ -171,16 +174,29 @@ Each flow has its own budget, so flooding one does not block the others.
 Denied requests are not counted, so a continuing flood does not extend the window.
 
 `POST /account/credentials` answers `200 password.reset_requested` whether or
-not an account uses the address, and sends the email in the background, so
-neither the response nor its timing reveals the account. While a reset request
-is pending, a new request resends its link.
+not an account uses the address. Everything that depends on the account (the
+pending request and its email) happens after the response, so neither the
+answer nor a store failure on those keys can reveal an account: an address with
+an account and one without get the same response even while those keys fail.
+While a reset request is pending, a new request resends its link.
 
 `POST /signup` (only with `SIGNUP_MODE=open`) likewise answers
 `200 signup.requested` for any valid address:
 a new address receives a verification link, a pending signup has its link
 resent, and an address that already has an account receives a sign-in reminder
-instead. `signup.user_already_exists` and `signup.request_already_exists` remain
+instead. The pending signup and the reminder are prepared after the response,
+so a store failure on the signup keys answers the same for every address.
+`signup.user_already_exists` and `signup.request_already_exists` remain
 for admin invitations and for completing a signup with a verified token.
+
+The same holds for the passwordless start (`POST /account/login/otp/email`):
+the account's challenge is stored and sent after the response, so a store
+failure on its key answers the same as for an address without an account.
+
+In the three flows a store outage that reaches the throttles above still
+answers `503 auth.state_unavailable` for every address, and a failed background
+write is logged without the address: the caller keeps the generic `200` and
+can ask again.
 
 ## Disabled features and account creation
 

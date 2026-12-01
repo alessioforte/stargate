@@ -18,6 +18,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 pub type Data = Arc<[u8]>;
 pub type HashFields = DashMap<String, (Data, Option<DateTime<Utc>>)>;
 
+/// The test latch fails an operation on a latched key before it touches the
+/// store; shipped builds resolve it to nothing.
+#[cfg(feature = "test-support")]
+fn check_fault(key: &str) -> StoreResult<()> {
+    super::faults::check(key)
+}
+
+#[cfg(not(feature = "test-support"))]
+#[inline]
+fn check_fault(_key: &str) -> StoreResult<()> {
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub enum StoreValue {
     Simple(Data, Option<DateTime<Utc>>),
@@ -509,6 +522,7 @@ impl Store for MemoryStore {
     }
 
     async fn get<T: DeserializeValue>(&self, key: &str) -> StoreResult<Option<T>> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -518,6 +532,7 @@ impl Store for MemoryStore {
     }
 
     async fn take<T: DeserializeValue>(&self, key: &str) -> StoreResult<Option<T>> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -549,6 +564,7 @@ impl Store for MemoryStore {
         value: &T,
         ttl: Option<u64>,
     ) -> StoreResult<()> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -570,6 +586,7 @@ impl Store for MemoryStore {
         value: &T,
         ttl: Option<u64>,
     ) -> StoreResult<bool> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -602,6 +619,7 @@ impl Store for MemoryStore {
     }
 
     async fn delete(&self, key: &str) -> StoreResult<bool> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -611,6 +629,7 @@ impl Store for MemoryStore {
     }
 
     async fn exists(&self, key: &str) -> StoreResult<bool> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -627,6 +646,7 @@ impl Store for MemoryStore {
         value: &T,
         ttl: Option<u64>,
     ) -> StoreResult<bool> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -689,6 +709,7 @@ impl Store for MemoryStore {
     }
 
     async fn hget<T: DeserializeValue>(&self, key: &str, field: &str) -> StoreResult<Option<T>> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -760,6 +781,7 @@ impl Store for MemoryStore {
     }
 
     async fn hdel(&self, key: &str, field: &str) -> StoreResult<bool> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -802,6 +824,7 @@ impl Store for MemoryStore {
     }
 
     async fn hgetall<T: DeserializeValue>(&self, key: &str) -> StoreResult<HashMap<String, T>> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -874,6 +897,7 @@ impl Store for MemoryStore {
     }
 
     async fn hexists(&self, key: &str, field: &str) -> StoreResult<bool> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -939,6 +963,7 @@ impl Store for MemoryStore {
     }
 
     async fn hkeys(&self, key: &str) -> StoreResult<Vec<String>> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1002,6 +1027,7 @@ impl Store for MemoryStore {
     }
 
     async fn hvals<T: DeserializeValue>(&self, key: &str) -> StoreResult<Vec<T>> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1066,6 +1092,7 @@ impl Store for MemoryStore {
     }
 
     async fn hlen(&self, key: &str) -> StoreResult<usize> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1138,6 +1165,7 @@ impl Store for MemoryStore {
         new_value: &T,
         ttl: Option<u64>,
     ) -> StoreResult<bool> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1182,6 +1210,14 @@ impl Store for MemoryStore {
 
     async fn commit(&self, transaction: &Transaction) -> StoreResult<bool> {
         transaction.validate()?;
+        for key in transaction
+            .requirements
+            .iter()
+            .map(Requirement::key)
+            .chain(transaction.writes.iter().map(Write::key))
+        {
+            check_fault(key)?;
+        }
         let _applying = self
             .transactions
             .lock()
@@ -1253,6 +1289,7 @@ impl Store for MemoryStore {
 #[async_trait]
 impl AtomicStore for MemoryStore {
     async fn get_i64(&self, key: &str) -> StoreResult<Option<i64>> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1296,6 +1333,7 @@ impl AtomicStore for MemoryStore {
     }
 
     async fn set_i64(&self, key: &str, value: i64, ttl: Option<u64>) -> StoreResult<()> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1311,6 +1349,7 @@ impl AtomicStore for MemoryStore {
     }
 
     async fn incr_i64(&self, key: &str, by: i64, ttl: Option<u64>) -> StoreResult<Option<i64>> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1348,6 +1387,7 @@ impl AtomicStore for MemoryStore {
     }
 
     async fn decr_i64(&self, key: &str, by: i64, ttl: Option<u64>) -> StoreResult<Option<i64>> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1391,6 +1431,7 @@ impl AtomicStore for MemoryStore {
         new: i64,
         ttl: Option<u64>,
     ) -> StoreResult<bool> {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1448,6 +1489,7 @@ impl MemoryStore {
         T: SerializeValue + DeserializeValue + Clone,
         F: Fn(T) -> (bool, T) + Send + Sync,
     {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1506,6 +1548,7 @@ impl MemoryStore {
     where
         F: Fn(i64) -> (bool, i64) + Send + Sync,
     {
+        check_fault(key)?;
         if key.trim().is_empty() {
             return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
         }
@@ -1575,6 +1618,7 @@ impl MemoryStore {
         let mut results = Vec::with_capacity(keys.len());
 
         for &key in keys {
+            check_fault(key)?;
             if key.trim().is_empty() {
                 return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
             }
@@ -1595,6 +1639,7 @@ impl MemoryStore {
         operations: &[(&str, &T, Option<u64>)],
     ) -> StoreResult<()> {
         for &(key, value, ttl) in operations {
+            check_fault(key)?;
             if key.trim().is_empty() {
                 return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
             }
@@ -1616,6 +1661,7 @@ impl MemoryStore {
         let mut results = Vec::with_capacity(keys.len());
 
         for &key in keys {
+            check_fault(key)?;
             if key.trim().is_empty() {
                 return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
             }
@@ -1632,6 +1678,7 @@ impl MemoryStore {
         let mut results = Vec::with_capacity(keys.len());
 
         for &key in keys {
+            check_fault(key)?;
             if key.trim().is_empty() {
                 return Err(StoreError::InvalidInput("Key cannot be empty".to_string()));
             }

@@ -43,6 +43,8 @@ default = []
 memory = ["dep:dashmap"]
 redis = ["dep:redis", "dep:futures-util"]
 compression = ["dep:lz4_flex"]
+# Key failure injection for tests (see `memory::faults`), never shipped.
+test-support = []
 
 [[bench]]
 name = "memory_store_bench"

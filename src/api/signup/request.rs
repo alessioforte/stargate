@@ -4,6 +4,7 @@ use crate::{
     iam::{
         auth::jwt::jwt_config,
         email_throttle::{EmailFlow, check_and_record_email_request},
+        oidc::continuation::LoginContinuation,
         user::{
             email_verification, profile,
             signup::{PendingSignupProfile, SignupOrigin},
@@ -24,7 +25,7 @@ use tools::Locale;
     post,
     path = "/signup",
     tags = ["Signup"],
-    description = "Start a signup for an email address (`SIGNUP_MODE=open` only). The response is the same whether or not the address already has an account: a new address receives a verification link, an existing account receives a sign-in reminder, and a pending signup has its link resent.",
+    description = "Start a signup for an email address (`SIGNUP_MODE=open` only). The response is the same whether or not the address already has an account: after it, a new address receives a verification link, an existing account receives a sign-in reminder, and a pending signup has its link resent, so a store failure on those keys changes nothing.",
     request_body = SignupRequestBody,
     responses(
         (status = 200, description = "OK", body = MessageResponse),
@@ -54,43 +55,69 @@ pub async fn post_signup(
     let requested = crate::web::request::accept_language(&headers);
     let default = smtp::default_locale();
 
-    let (email_kind, locale) = if let Some(user) = crate::data::db::get_user_by_email(&email)
+    match crate::data::db::get_user_by_email(&email)
         .await
         .map_err(ErrorResponse::internal)?
     {
-        (
-            SignupEmail::AccountExists,
-            profile::locale(&user).unwrap_or(default),
-        )
-    } else {
-        // Resend the pending signup's link rather than refusing: the
-        // per-recipient throttle bounds repeats, and a lost email stays
-        // recoverable. Its language was chosen when the signup started.
-        match email_verification::check_email_verification_request(&email).await? {
-            Some(sid) => {
-                email_verification::renew_email_verification_request(&sid, continuation).await?;
-                let locale = email_verification::get_email_verification_request(&sid)
-                    .await?
-                    .map(|pending| pending.locale)
-                    .unwrap_or_else(|| profile::resolve_email_locale(None, requested, default));
-                (SignupEmail::Verify { sid }, locale)
-            }
-            None => {
-                let locale = profile::resolve_email_locale(None, requested, default);
-                let profile = PendingSignupProfile {
-                    continuation,
-                    ..PendingSignupProfile::self_service(email.clone(), locale)
-                };
-                let sid = email_verification::create_email_verification_request(&profile).await?;
-                (SignupEmail::Verify { sid }, locale)
-            }
+        Some(user) => {
+            let locale = profile::locale(&user).unwrap_or(default);
+            spawn_signup_email(email, SignupEmail::AccountExists, locale);
         }
+        None => spawn_pending_signup(email, continuation, requested, default),
+    }
+
+    // Same response either way, and the pending request is stored together
+    // with delivery, so neither the body nor the response time reveals an
+    // existing account.
+    Ok(Json(MessageResponse::new(MessageCode::SignupRequested)))
+}
+
+/// Store the pending signup, or renew it, and send its link after the
+/// response: the store keys belong to the account alone, so their failure must
+/// not reach the caller. A failure is logged and the address can ask again.
+fn spawn_pending_signup(
+    email: String,
+    continuation: Option<LoginContinuation>,
+    requested: Option<Locale>,
+    default: Locale,
+) {
+    std::mem::drop(tokio::spawn(async move {
+        match store_pending_signup(&email, continuation, requested, default).await {
+            Ok((sid, locale)) => spawn_signup_email(email, SignupEmail::Verify { sid }, locale),
+            Err(error) => tracing::error!(
+                %error,
+                flow = EmailFlow::Signup.name(),
+                "failed to store the signup request"
+            ),
+        }
+    }));
+}
+
+async fn store_pending_signup(
+    email: &str,
+    continuation: Option<LoginContinuation>,
+    requested: Option<Locale>,
+    default: Locale,
+) -> Result<(String, Locale), store::StoreError> {
+    // Resend the pending signup's link rather than refusing: the
+    // per-recipient throttle bounds repeats, and a lost email stays
+    // recoverable. Its language was chosen when the signup started.
+    let Some(sid) = email_verification::check_email_verification_request(email).await? else {
+        let locale = profile::resolve_email_locale(None, requested, default);
+        let pending = PendingSignupProfile {
+            continuation,
+            ..PendingSignupProfile::self_service(email.to_string(), locale)
+        };
+        let sid = email_verification::create_email_verification_request(&pending).await?;
+        return Ok((sid, locale));
     };
 
-    // Same response either way, and delivery happens in the background, so
-    // neither the body nor the response time reveals an existing account.
-    spawn_signup_email(email, email_kind, locale);
-    Ok(Json(MessageResponse::new(MessageCode::SignupRequested)))
+    email_verification::renew_email_verification_request(&sid, continuation).await?;
+    let locale = email_verification::get_email_verification_request(&sid)
+        .await?
+        .map(|pending| pending.locale)
+        .unwrap_or_else(|| profile::resolve_email_locale(None, requested, default));
+    Ok((sid, locale))
 }
 
 /// Admin invitations: conflicts are reported and delivery completes before
