@@ -17,19 +17,22 @@ example hostname, CIDR, Secret name and image tag.
 ## Before installing
 
 - [ ] **Image**: a released tag (or digest) built by `release.yml`, not a local build.
-- [ ] **Hostnames and TLS**: DNS for the identity and API hosts; a certificate covering
-      both, in `traefik.tls.secretName` or through `traefik.tls.certResolver`.
+- [ ] **Hostnames and TLS**: DNS for the identity, API, and Console hosts; a
+      certificate covering all of them, in `traefik.tls.secretName` or through
+      `traefik.tls.certResolver`.
 - [ ] **Issuer**: `JWT_ISSUER` and `OAUTH_BASE_URL` use the public `https://`
       identity URL. It decides `Secure` cookies and HSTS behind Traefik.
-- [ ] **Console origin**: with the Console served by the admin listener,
-      `CONSOLE_PUBLIC_URL` is its public `https://` origin. The identity plane admits
-      that origin on `/oauth/token`, `/oauth/revoke`, `GET /i18n/{locale}`, and
+- [ ] **Console origin**: with the Console served by the admin listener, set
+      `traefik.adminHost`; the chart sets `CONSOLE_PUBLIC_URL` to its public
+      `https://` origin. The identity plane admits that origin on
+      `/oauth/token`, `/oauth/revoke`, `GET /i18n/{locale}`, and
       `GET`/`PUT /account/profile` only, and `admin bootstrap` registers the Console
       callback and `post_logout_redirect_uri` from it. Build the image with
       `VITE_API_URL` and `VITE_OAUTH_REDIRECT_URI` on the Console origin, and
       `VITE_ISSUER_URL` and `VITE_AUTH_URL` on the identity origin. With one origin,
       `CONSOLE_PUBLIC_URL` may stay on the identity URL.
-- [ ] **Trusted proxies**: `trustedProxies` lists only Traefik's pod network.
+- [ ] **Trusted proxies**: each `listeners[].trustedProxies` lists only the
+      ingress pod network of that listener; internal listeners list none.
 - [ ] Recalculate SQL connections for replicas, rollout surge and overlapping Job
       pools; the notification listener is already inside each server pool. See
       [Cluster sizing](sizing.md) for examples, load results and NAT/backstop scope.
@@ -58,12 +61,13 @@ example hostname, CIDR, Secret name and image tag.
 - [ ] **Internal context** (if backends verify `stargate-context`): signing key Secret from
       `stargate internal-context generate-key`; backends fetch the JWKS through the public
       identity host, never the Stargate Service.
-- [ ] **Plane separation**: configure named `LISTENERS` with `identity,gateway` on
-      the public listener and `admin` on restricted listener(s). On IAM hosts,
-      public `/admin` and the configured Console path must return Stargate `404`;
-      `/docs` on that listener must not list admin operations. The chart overlays
-      still require their own listener/Service configuration; the application
-      does not infer separation from an ingress allow-list.
+- [ ] **Plane separation**: the chart declares named listeners with
+      `identity,gateway` on the public listener and `admin` on restricted
+      listener(s). On IAM hosts, public `/admin` and the configured Console path
+      must return Stargate `404`; `/docs` on that listener must not list admin
+      operations. Check the per-listener NetworkPolicy: a listener without
+      `clients` gets no rule for its port, so it accepts nothing, and a listener
+      with `trustedProxies` must name the ingress pods in `clients`.
 - [ ] **Origin isolation**: set `IAM_HOSTS` to dedicated identity/admin hostnames and
       constrain gateway routers to API hosts. Resolve the startup warning about
       unrestricted IAM hosts and hostless gateway routers. An upstream sharing the

@@ -1,3 +1,28 @@
+{{- if .Values.listeners }}
+{{- range $listener := .Values.listeners }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "stargate.listenerServiceName" (dict "root" $ "name" $listener.name) }}
+  labels:
+    {{- include "stargate.labels" $ | nindent 4 }}
+  {{- with $.Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  sessionAffinity: {{ $.Values.service.sessionAffinity }}
+  ports:
+    - name: http
+      port: {{ $listener.port }}
+      targetPort: {{ $listener.port }}
+      protocol: TCP
+  selector:
+    {{- include "stargate.selectorLabels" $ | nindent 4 }}
+{{- end }}
+{{- else }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -18,3 +43,4 @@ spec:
       protocol: TCP
   selector:
     {{- include "stargate.selectorLabels" . | nindent 4 }}
+{{- end }}

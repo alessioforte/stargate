@@ -59,9 +59,11 @@ volume must not overlap those read-only mounts.
 
 For a production deployment behind Traefik, layer [values-production.yaml](values-production.yaml)
 over [values-traefik.yaml](values-traefik.yaml) and work through the
-[production checklist](../../docs/production-checklist.md). The overlay verifies
-PostgreSQL and Redis certificates, requires MFA for super-admins, enables the admin
-allow-list and the migration Job, and spreads three replicas across nodes. A
+[production checklist](../../docs/production-checklist.md). The example declares
+the public, admin, internal, and management listeners with their Services and
+per-listener NetworkPolicy; the overlay verifies PostgreSQL and Redis
+certificates, requires MFA for super-admins, enables the admin allow-list and
+the migration Job, and spreads three replicas across nodes. A
 `topologySpreadConstraints` entry without `labelSelector` receives this release's
 server pod selector.
 
@@ -249,9 +251,173 @@ ignore case and the request port.
 
 IAM APIs, docs, and hosted apps are served on the identity host. Requests on the
 API host go directly to gateway routing, including paths such as `/docs` and
-`/admin/me`. `/livez` and `/readyz` stay available on every host for kubelet probes.
+`/admin/me`. On the implicit listener `/livez` and `/readyz` stay available on
+every host; with declared listeners they answer only on the management listener.
 Leaving `IAM_HOSTS` unset or empty keeps IAM routes available on every host.
 Ingress host rules must forward each intended hostname to the Service.
+
+## Listener separation
+
+The implicit listener keeps every plane on `containerPort`/`service.port` with
+`trustedProxies`, one Service, and the probes on the same port. Declaring
+`listeners` gives each plane group its own port, ClusterIP Service, and
+NetworkPolicy rule:
+
+```yaml
+issuer: https://identity.example.com
+listeners:
+  - name: public
+    port: 5050
+    planes: [identity, gateway]
+    trustedProxies: [10.42.0.0/16] # Traefik pod CIDRs.
+    clients:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+  - name: admin
+    port: 5051
+    planes: [admin]
+    trustedProxies: [10.42.0.0/16]
+    clients: # The same Traefik peer.
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+  - name: internal
+    port: 5052
+    planes: [admin]
+    ipv6Prefix: 128
+    clients:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: apps
+  - name: management
+    port: 9000
+    planes: [management]
+    clients:
+      - ipBlock:
+          cidr: 192.0.2.0/24 # Node addresses that carry kubelet probes.
+```
+
+Each entry renders `LISTENERS` and its `LISTENER_<NAME>_ADDRESS`, `_PLANES`,
+`_TLS`, `_TRUSTED_PROXIES`, `_IPV6_PREFIX`, and `_MAX_CONNECTIONS` variables,
+plus one container port and one ClusterIP Service named
+`<fullname>-<name>`. The trust, prefix, and connection variables appear when the
+corresponding field is set. With listeners the chart does not
+set `PORT`, and it rejects `PORT`, `TLS_ENABLED`, `MAX_CONNECTIONS`,
+`TRUSTED_PROXIES`, `IPV6_PREFIX`, and any `LISTENER_*` variable in
+`runtimeConfig.data` or `extraEnv`: the listeners are their only source.
+`issuer` becomes `JWT_ISSUER` and is required, because the server's default
+issuer uses `PORT`; `OAUTH_BASE_URL` defaults to it. `service.type` applies to
+the implicit listener only; every declared listener Service is `ClusterIP` and
+the ingress exposes the public one.
+
+Named listeners start with TLS off, because Traefik terminates public TLS.
+`tls: true` requires `TLS_CERT` and `TLS_KEY` mounted in the pod; the management
+listener never terminates TLS. The server closes a connection that stays idle
+for 10 seconds, so the chart ships a Traefik `ServersTransport` with
+`forwardingTimeouts.idleConnTimeout: 5s` and references it from every route:
+Traefik retires keep-alive connections before Stargate closes them, and a reused
+`POST` never reaches a closed socket.
+
+The chart points the startup, liveness, and readiness probes at the one
+management-only listener, so a configuration without it fails to render. The
+`helm test` Pod calls `/readyz` on the management Service; the generated
+NetworkPolicy admits that Pod explicitly.
+
+### NetworkPolicy per listener
+
+Every `listeners[].clients` entry is a NetworkPolicy peer (`namespaceSelector`,
+`podSelector`, or `ipBlock`). The chart generates one ingress rule per listener
+port and admits exactly those peers; a listener without `clients` gets no rule
+for its port, and the policy still selects the pod, so that port accepts
+nothing. The management listener must name the sources of the
+kubelet probes, or its rule would deny them. The egress rules stay in
+`networkPolicy.egress`. With `networkPolicy.enabled=false` no rules are
+generated at all, so every port is open; set `clients` on every listener and
+leave the policy enabled.
+
+A listener with `trustedProxies` must also declare `clients`, and the chart
+refuses to render if:
+
+- `networkPolicy.enabled` is false;
+- `networkPolicy.policyTypes` does not include `Ingress`;
+- the trusted listener has no `clients`;
+- the management listener has no `clients` for the kubelet probes.
+
+Without the policy, any workload that reaches the port can send its own
+forwarding headers and choose the client IP that limits, audit, and source-IP
+matchers see. The NetworkPolicy is part of the trust boundary, not a convenience:
+use a network-policy-enforcing CNI and keep those rules restricted to the actual
+ingress pods.
+
+### Call the admin API from an internal service
+
+One key per internal caller, bound to the internal listener, without widening
+the trust of the public and admin ports:
+
+1. Add the caller to the internal listener's `clients` and nothing else. A
+   three-service example:
+
+   ```yaml
+   listeners:
+     - name: internal
+       port: 5052
+       planes: [admin]
+       ipv6Prefix: 128
+       clients:
+         - namespaceSelector:
+             matchLabels:
+               kubernetes.io/metadata.name: apps
+           podSelector:
+             matchLabels:
+               app.kubernetes.io/name: crm-sync
+         - namespaceSelector:
+             matchLabels:
+               kubernetes.io/metadata.name: apps
+           podSelector:
+             matchLabels:
+               app.kubernetes.io/name: billing
+         - namespaceSelector:
+             matchLabels:
+               kubernetes.io/metadata.name: apps
+           podSelector:
+             matchLabels:
+               app.kubernetes.io/name: onboarding
+   ```
+
+2. Add the DNS name the callers use to `traefik.internalIamHosts`, for example
+   `stargate-internal.identity.svc` (and the `.svc.cluster.local` form if the
+   callers use the FQDN). The chart puts these names in `IAM_HOSTS`; a listener
+   that serves no gateway plane answers `404` to hosts outside `IAM_HOSTS`, so
+   without the entry the call never reaches `/admin`.
+3. Create one admin key per caller with `allowedListeners: ["internal"]` (the
+   Console's admin-key form or `PUT /admin/admin-keys/{id}`). A key bound to
+   another listener gets the same `401 auth.token_invalid` as an unknown key;
+   the server log names the key ID and the receiving listener.
+4. Call `http://<fullname>-internal.<namespace>.svc:5052/admin/...` with
+   `x-api-key` and only the permissions that caller uses.
+
+The internal listener trusts no proxies: `X-Forwarded-For` and `X-Real-IP` are
+removed, the client IP is the caller Pod, and the audit actor is the admin key.
+Ingress admission charges the admin plane's bucket for the caller pod's address
+(`{ip:<address>}:ingress:admin`; the `/128` prefix keeps IPv6 callers apart),
+while `{admin:key:<id>}:requests` still separates keys. A fourth caller needs a
+new key and a new `clients` entry, not another listener or a restart of
+Stargate.
+
+Never add an internal caller to `trustedProxies`, and do not put the internal
+namespace in the public or admin listeners' `clients`. The public routes stay on
+the public listener; the admin API stays on the admin/internal listener. If the
+NetworkPolicy is missing or does not restrict the internal port, any pod in the
+cluster can reach it and forge the forwarding headers: the chart requires the
+policy whenever a listener trusts proxies, and a listener without `clients`
+gets no rule for its port, so it accepts nothing.
 
 ## Traefik in front
 
@@ -262,61 +428,140 @@ fail-closed admission (including IAM and admin principal limits); individual
 rate/quota policies can choose `deny` independently. These are gateway document
 settings, editable through the Console, rather than Helm runtime environment keys.
 
-Traefik terminates public TLS and forwards both identity and API hosts to the
-same Stargate Service. Each replica dispatches identity-host requests through
-IAM and other hosts through gateway routing:
+Traefik terminates public TLS and forwards identity and API hosts to the public
+listener. A second, internal entrypoint carries the Console and `/admin` to the
+admin listener. Each replica dispatches identity-host requests through IAM and
+other hosts through gateway routing:
 
 ```mermaid
 flowchart LR
-    Clients -->|HTTPS| Traefik
-    Traefik -->|identity and API hosts| Service[Stargate Service]
-    Service --> Replicas[Three Stargate replicas]
-    Replicas -->|identity host| IAM[IAM, login, Console]
-    Replicas -->|API hosts| Gateway[Gateway routes]
+    Clients -->|HTTPS| Public[Traefik public entrypoint]
+    Operators -->|HTTPS| Internal[Traefik admin entrypoint]
+    Public -->|identity and API hosts| PublicService[public Service]
+    Internal -->|Console host| AdminService[admin Service]
+    PublicService -->|identity host| IAM[IAM, login]
+    PublicService -->|API hosts| Gateway[Gateway routes]
+    AdminService --> Admin[Admin API and Console]
 ```
 
 Install Traefik v3 and its `traefik.io/v1alpha1` CRDs first. This chart creates
-an `IngressRoute` when `traefik.enabled=true`; it rejects enabling the standard
-`ingress.enabled` at the same time. Minimal routing overrides are:
+the `IngressRoute` resources when `traefik.enabled=true`; it rejects enabling the
+standard `ingress.enabled` at the same time. Minimal routing overrides are:
 
 ```yaml
+issuer: https://identity.example.com
+listeners:
+  - name: public
+    port: 5050
+    planes: [identity, gateway]
+    trustedProxies: [10.42.0.0/16] # Replace with the real Traefik peer network.
+    clients:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+  - name: admin
+    port: 5051
+    planes: [admin]
+    trustedProxies: [10.42.0.0/16]
+    clients:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+  - name: management
+    port: 9000
+    planes: [management]
+    clients:
+      - ipBlock:
+          cidr: 192.0.2.0/24
 traefik:
   enabled: true
   identityHost: identity.example.com
+  adminHost: console.example.com
+  adminEntryPoint: admin
   apiHosts: [api.example.com]
   tls:
     secretName: stargate-tls
-trustedProxies:
-  - 10.42.0.0/16 # Replace with the real Traefik peer network.
-runtimeConfig:
-  data:
-    JWT_ISSUER: https://identity.example.com
-    OAUTH_BASE_URL: https://identity.example.com
+networkPolicy:
+  enabled: true # Each port is restricted by its listeners[].clients.
+  policyTypes: [Ingress, Egress]
+  # Egress: DNS, PostgreSQL, Redis, SMTP, OTLP, backends; see values-traefik.yaml.
 ```
 
 The TLS Secret belongs in Stargate's namespace and must cover every configured
-host. Alternatively clear `secretName` and set `traefik.tls.certResolver` to a
-resolver configured in Traefik. With neither selected, `tls: {}` uses Traefik's
-default certificate configuration. Ordinary routes use HTTP to Stargate; setting
+host, the Console host included. Alternatively clear `secretName` and set
+`traefik.tls.certResolver` to a resolver configured in Traefik. With neither
+selected, `tls: {}` uses Traefik's default certificate configuration. Ordinary
+routes use HTTP to Stargate, which also means each listener keeps its per-listener
+`tls: false`. `adminHost` defaults to `identityHost` on the public
+entrypoints; with `adminEntryPoint` it is required and must differ from
+`identityHost`, because the identity host keeps `/auth` and `/oauth` on the
+public entrypoint. The chart adds that hostname to
+`IAM_HOSTS`, sets `CONSOLE_PUBLIC_URL` to `https://<adminHost>`, and keeps the
+identity origin's CORS admission for the Console (token, revocation, catalog, and
+profile requests only). Build the Console image with
+`VITE_ISSUER_URL=https://<identityHost>` (and `VITE_AUTH_URL`) so its OAuth
+calls reach the public identity origin instead of its own.
+
+`traefik.adminEntryPoint` names the internal entrypoint that carries the admin
+host. The admin `IngressRoute` terminates TLS with the same `traefik.tls` Secret
+or resolver as the public route, so the Secret (or the resolver's hosts) covers
+the Console host too; the internal entrypoint only limits who can reach the
+route. The admin route keeps the rate-limit middleware and, when enabled, the
+admin allow-list. With `adminEntryPoint` empty the admin host is served on the
+public entrypoints; a separate `adminHost` then requires
+`traefik.adminAllowList.enabled`, so the legacy path never exposes the admin API
+without the allow-list. With a separate `adminHost` the identity route keeps
+every path, and the chart rejects a listener that serves both `identity` and
+`admin`: the identity listener serves no `admin` and Stargate answers `404` on
+`/admin` and the Console path there, so both are reachable only on the admin
+host. With one host, the public identity route excludes `/admin`, the Console
+path, and ambiguous variants, so the allow-list path cannot fall through.
+
+The chart creates a `ServersTransport` with
+`forwardingTimeouts.idleConnTimeout: 5s` and references it from every
+IngressRoute service. Stargate closes a connection that stays idle for 10
+seconds; without the lower value Traefik could reuse a connection Stargate has
+already closed, and a `POST` is not retried (`502`). Keep the value between 1
+and 9 seconds; see the
+[Traefik ServersTransport reference](https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/crd/http/serverstransport/).
+
+Traefik's `basicAuth` middleware forwards the client's `Authorization` header by
+default (`removeHeader: false`). Stargate never falls back to the session cookie
+while an `Authorization` header is present, so the routes that read the session
+(OAuth authorize, logout, consent, and the profile) would see the Basic
+credentials instead of the cookie and treat the request as unauthenticated. In
+front of IAM routes set `removeHeader: true` on `basicAuth`, or keep those
+routes outside that middleware.
+
 For direct IAM calls from explicitly authorized in-cluster workloads, add the
-Service DNS names they use to `traefik.internalIamHosts`:
+Service DNS names they use to `traefik.internalIamHosts`; this includes the
+internal admin Service:
 
 ```yaml
 traefik:
   internalIamHosts:
     - stargate.identity.svc.cluster.local
+    - stargate-internal.identity.svc
 ```
 
-The identity hostname is always retained in `IAM_HOSTS`; the additional list is
-empty by default and requires `traefik.enabled=true`. Entries must be plain
-hostnames, without wildcards, schemes, paths, query strings, or ports. Empty
-names and duplicates (case-insensitive, ignoring a trailing dot), including overlaps with identity/API
-hosts, are rejected. Internal names are emitted in lowercase with the trailing
-DNS dot removed, matching request-host comparison. These names do not add
-public IngressRoute rules or NetworkPolicy exceptions. Allow only the intended
-namespace and Pod selectors in your network policy, and use narrowly scoped
-admin credentials for internal callers. ConfigMap/extraEnv overrides of the
-managed `IAM_HOSTS` remain rejected.
+The identity hostname and the Console host are always retained in `IAM_HOSTS`;
+the additional list is empty by default and requires `traefik.enabled=true`.
+Entries must be plain hostnames, without wildcards, schemes, paths, query
+strings, or ports. Empty names and duplicates (case-insensitive, ignoring a
+trailing dot), including overlaps with identity/API/Console hosts, are rejected.
+Internal names are emitted in lowercase with the trailing DNS dot removed,
+matching request-host comparison. These names do not add public IngressRoute
+rules or NetworkPolicy exceptions. Allow only the intended namespace and Pod
+selectors in your network policy, and use narrowly scoped admin credentials for
+internal callers. ConfigMap/extraEnv overrides of the managed `IAM_HOSTS` remain
+rejected. A listener that serves no gateway plane answers `404` to a host outside
+`IAM_HOSTS`, which is why the internal Service name must be listed.
 
 `traefik.grpc.enabled=true` adds a higher-priority `HeaderRegexp` route for each
 API host in `traefik.apiHosts` using h2c. The identity host keeps its ordinary
@@ -340,18 +585,19 @@ helm upgrade --install stargate ./k8s/stargate \
   --values ./k8s/stargate/values-traefik.yaml --atomic --timeout 10m
 ```
 
-The example enables a NetworkPolicy whose ingress peer combines the
-`kube-system` namespace selector and the Traefik pod selector in the same peer.
-Egress is limited to DNS, PostgreSQL, Redis, SMTP, OTLP, and backend namespaces.
-Use a network-policy-enforcing CNI and adapt these rules for managed services,
-NodeLocal DNS, external OAuth/JWKS, and additional upstreams. Keep backend ingress
-policies restricted to Stargate as well. The gateway ConfigMap is only a seed;
-later edits use the database-backed admin API or CLI, as described under
-[gateway configuration](#gateway-configuration).
+The example enables a NetworkPolicy with one ingress rule per listener port:
+the public and admin ports admit the `kube-system` Traefik pods, the internal
+port admits the `backends` namespace, and the management port admits the probe
+sources and the `helm test` Pod. Egress is limited to DNS, PostgreSQL, Redis,
+SMTP, OTLP, and backend namespaces. Use a network-policy-enforcing CNI and adapt
+these rules for managed services, NodeLocal DNS, external OAuth/JWKS, and
+additional upstreams. Keep backend ingress policies restricted to Stargate as
+well. The gateway ConfigMap is only a seed; later edits use the database-backed
+admin API or CLI, as described under [gateway configuration](#gateway-configuration).
 
-To restrict the identity host's admin API and Console, enable the Traefik IP
-allow-list and replace these example ranges with the addresses administrators
-use from their browsers (for example, their VPN or corporate network):
+To restrict the Console and admin API further, keep the Traefik IP allow-list
+enabled and replace these example ranges with the addresses administrators use
+from their browsers (for example, their VPN or corporate network):
 
 ```yaml
 traefik:
@@ -364,10 +610,14 @@ traefik:
 The allow-list is disabled by default. When enabled, it requires a nonempty list
 of valid IP addresses or CIDRs. The Console calls `/admin/*` from the browser;
 allowing only server addresses will not allow administrators to use it. The
-canonical login paths `/auth` and `/oauth` remain public. The protected route has
-priority over the ordinary and gRPC routes. The public identity routes exclude
-the protected paths, so a missing or invalid middleware cannot expose them by
-falling through to a public route.
+canonical login paths `/auth` and `/oauth` remain public. On the internal admin
+entrypoint the allow-list is applied to the whole Console host. When the admin
+host is the identity host, the protected path route on the public entrypoints has
+priority over the ordinary and gRPC routes, and the public identity route
+excludes the protected paths, so a missing or invalid middleware cannot expose
+them by falling through to a public route. With a separate `adminHost` the
+identity route is untouched; the identity listener must not serve `admin` (the
+chart rejects it) and answers `404` on those paths.
 
 The route also applies the allow-list to potentially ambiguous identity-host paths:
 those containing repeated slashes, percent escapes or dot segments, and
@@ -376,8 +626,8 @@ public endpoints. Keep Traefik's path sanitization enabled and use Traefik 3.4.1
 or later; see [Traefik's path handling](https://doc.traefik.io/traefik/v3.6/security/request-path/).
 If `CONSOLE_APP_BASE_PATH` is changed, protect that additional path separately.
 The middleware covers requests through this IngressRoute only: restrict direct
-Service access and any other ingress routes, for example with the NetworkPolicy
-in `values-traefik.yaml`.
+Service access and any other ingress routes, for example with the per-listener
+NetworkPolicy in `values-traefik.yaml`.
 
 With `ipStrategyDepth: 0`, Traefik checks the connecting peer's address. A
 positive depth selects an address from `X-Forwarded-For`, counting from the
@@ -388,8 +638,9 @@ does not select an address. Verify access from both permitted and other networks
 after deployment. See [Traefik's IP allow-list](https://doc.traefik.io/traefik/v3.5/reference/routing-configuration/http/middlewares/ipallowlist/).
 
 Preserve the real client IP on **Traefik's** public Service with
-`externalTrafficPolicy: Local`, and set Stargate's `trustedProxies` to the actual
-Traefik peer CIDRs. Local traffic policy requires traffic to reach nodes with
+`externalTrafficPolicy: Local`, and set the public listener's `trustedProxies`
+(or `trustedProxies` on the implicit listener) to the actual Traefik peer CIDRs.
+Local traffic policy requires traffic to reach nodes with
 local Traefik endpoints. On k3s, merge the following into the existing
 `HelmChartConfig` named `traefik` in `kube-system`, or create it if absent; do not
 edit k3s's generated Traefik manifest. See [k3s networking](https://docs.k3s.io/networking/networking-services#traefik-ingress-controller)
@@ -581,11 +832,12 @@ gatewayConfig:
 ```
 
 Gateway, identity and admin requests each charge the ingress allowance to a
-bucket of their plane, per client IP (IPv6: per /64, `IPV6_PREFIX`), before
-authentication and routing; authenticated admin principals also charge their own
-default bucket.
-Probes remain exempt. Set `TRUSTED_PROXIES` to the actual ingress/load-balancer peer
-CIDRs so clients behind a trusted proxy retain independent IP allowances.
+bucket of their plane, per client IP (IPv6: per /64 by default,
+`LISTENER_<NAME>_IPV6_PREFIX` with listeners), before authentication and
+routing; authenticated admin principals also charge their own default bucket.
+Probes remain exempt. Set each listener's `trustedProxies` (the implicit
+listener's `TRUSTED_PROXIES`) to the actual ingress/load-balancer peer CIDRs so
+clients behind a trusted proxy retain independent IP allowances.
 
 Changing this ConfigMap does not restart pods or replace database documents.
 By default, Console/API edits remain authoritative after Helm upgrades and restarts.
@@ -691,35 +943,41 @@ bootstrap:
   enabled: true
   email: admin@example.com
   oauthClientId: stargate_console
-  oauthRedirectUri: https://identity.example.com/stargate/auth/callback
+  oauthRedirectUri: https://console.example.com/stargate/auth/callback
   existingSecret: stargate-bootstrap
 ```
 
 The client ID and redirect URI must match the Console image's
-`VITE_OAUTH_CLIENT_ID` and `VITE_OAUTH_REDIRECT_URI` build configuration. When
-the Console is served from a different origin than the identity host, set
-`CONSOLE_PUBLIC_URL` to that origin and build the image with `VITE_ISSUER_URL`
-pointing at the identity host; the identity plane then admits the Console
-origin on `/oauth/token`, `/oauth/revoke`, `GET /i18n/{locale}`, and `GET`/`PUT
+`VITE_OAUTH_CLIENT_ID` and `VITE_OAUTH_REDIRECT_URI` build configuration. With
+`traefik.adminHost` set, the chart sets `CONSOLE_PUBLIC_URL` to
+`https://<adminHost>` and derives the Console callback and
+`post_logout_redirect_uri` from it; build the image with `VITE_ISSUER_URL`
+pointing at the identity host. The identity plane then admits the Console origin
+on `/oauth/token`, `/oauth/revoke`, `GET /i18n/{locale}`, and `GET`/`PUT
 /account/profile` only. The Job uses different labels
-from the server pods and can never be selected by the Service.
+from the server pods and can never be selected by a Service.
 
 ## Network and availability controls
 
-- The Service defaults to `ClusterIP`.
-- Startup, liveness, and readiness probes are enabled.
+- Declared listener Services default to `ClusterIP`; the implicit Service uses
+  `service.type`.
+- Startup, liveness, and readiness probes are enabled and, with listeners, point
+  at the management port.
 - Cluster deployments default to rolling updates; enable
   `podDisruptionBudget`.
 - `topologySpreadConstraints`, affinity, tolerations, sidecars, init
   containers, extra volumes, and extra environment sources are configurable.
-- `networkPolicy.enabled=true` applies exactly the supplied ingress/egress
-  rules. Empty rules deny that traffic direction. Allow DNS, PostgreSQL,
-  Redis, SMTP, upstream APIs, telemetry, and ingress-controller traffic as
-  required by the architecture.
+- With listeners, `networkPolicy.enabled=true` generates one ingress rule per
+  listener port from `listeners[].clients`; egress comes from
+  `networkPolicy.egress`. Without listeners the supplied
+  `networkPolicy.ingress`/`egress` rules apply exactly. Empty rules deny that
+  traffic direction. Allow DNS, PostgreSQL, Redis, SMTP, upstream APIs,
+  telemetry, and ingress-controller traffic as required by the architecture.
 
 Startup and liveness probes use `/livez`; readiness and the Helm connection
-test use `/readyz`. Readiness checks SQLite in edge mode and PostgreSQL in
-cluster mode, with a one-second SQL timeout; Redis does not gate readiness.
+test use `/readyz`, on the management listener when one is declared. Readiness
+checks SQLite in edge mode and PostgreSQL in cluster mode, with a one-second SQL
+timeout; Redis does not gate readiness.
 The public probes bypass authentication and rate limiting.
 
 When Redis is down, replicas remain ready while SQL is healthy. Traffic limits
@@ -773,14 +1031,21 @@ The chart manages these environment variables and rejects duplicates in
 - `OTEL_RESOURCE_ATTRIBUTES`: `service.instance.id` and `k8s.pod.name` from
   `POD_NAME`, plus `k8s.namespace.name` from `POD_NAMESPACE`
 - `STARGATE_RUNTIME_PROFILE`
-- `PORT`
+- `PORT` on the implicit listener only
+- `LISTENERS` and every `LISTENER_*` variable with declared listeners (set
+  `listeners`); `PORT`, `TLS_ENABLED`, `MAX_CONNECTIONS`, `TRUSTED_PROXIES`, and
+  `IPV6_PREFIX` are rejected too
 - `CONFIG_PATH`
 - `CONFIG_FILENAME`
 - `DATA_PATH` in edge mode (set `persistence.mountPath`)
 - `DB_MIGRATE_ON_START` when `migrations.job.enabled` (set that option)
 - `JWT_KID` and `JWT_ID_TOKEN_KID` (set `jwt.activeKid` and `jwt.idTokenKid`)
-- `IAM_HOSTS` when `traefik.enabled` (set `traefik.identityHost` and `traefik.internalIamHosts`)
-- `TRUSTED_PROXIES` when `trustedProxies` is nonempty (set that list)
+- `JWT_ISSUER` when `issuer` is set (required with listeners)
+- `IAM_HOSTS` when `traefik.enabled` (set `traefik.identityHost`,
+  `traefik.adminHost`, and `traefik.internalIamHosts`)
+- `CONSOLE_PUBLIC_URL` when `traefik.adminHost` is set (set that hostname)
+- `TRUSTED_PROXIES` when `trustedProxies` is nonempty and no listeners are
+  declared (set that list)
 - `INTERNAL_CONTEXT_PRIVATE_KEY_PATH` and `INTERNAL_CONTEXT_JWKS_PATH` when
   `internalContext.enabled` (set `internalContext.existingSecret` and `mountPath`)
 - `INTERNAL_CONTEXT_ISSUER` and `INTERNAL_CONTEXT_KID` when `internalContext.enabled`
@@ -809,9 +1074,12 @@ Use:
 - `runtimeConfig.data` for non-confidential environment variables.
 - `runtimeSecret.existingSecret` for confidential runtime values.
 - `extraEnv` and `extraEnvFrom` for additional integrations.
+- `listeners` for ports, planes, proxy trust, IPv6 prefixes, and NetworkPolicy
+  clients; `issuer` for the identity base URL.
 - `gatewayConfig` for gateway routes and ACE policies.
 - `jwt` for signing keys.
-- `traefik`, `trustedProxies`, and `internalContext` for their managed settings.
+- `traefik`, `trustedProxies` (implicit listener only), and `internalContext` for
+  their managed settings.
 
 ## Validation
 
@@ -827,6 +1095,7 @@ helm template traefik ./k8s/stargate -f ./k8s/stargate/values-traefik.yaml --set
 helm lint ./k8s/stargate -f ./k8s/stargate/values-traefik.yaml --set traefik.adminAllowList.enabled=true --set 'traefik.adminAllowList.sourceRange[0]=192.0.2.0/24'
 helm template traefik ./k8s/stargate -f ./k8s/stargate/values-traefik.yaml --set traefik.adminAllowList.enabled=true --set 'traefik.adminAllowList.sourceRange[0]=192.0.2.0/24'
 python3 ./k8s/stargate/tests/test_admin_allowlist.py
+python3 -I ./k8s/stargate/tests/test_listeners.py
 helm lint ./k8s/stargate -f ./k8s/stargate/values-traefik.yaml -f ./k8s/stargate/values-production.yaml
 python3 ./k8s/stargate/tests/test_production_values.py
 python3 -I ./k8s/stargate/tests/test_telemetry_identity.py
@@ -848,6 +1117,10 @@ helm template edge ./k8s/stargate --set migrations.job.enabled=true
 helm template edge ./k8s/stargate --set gatewayConfig.importOnUpgrade=true
 # Expected failure: choose one ingress integration.
 helm template traefik ./k8s/stargate -f ./k8s/stargate/values-traefik.yaml --set ingress.enabled=true
+# Expected failure: a listener with trustedProxies needs its NetworkPolicy.
+helm template traefik ./k8s/stargate -f ./k8s/stargate/values-traefik.yaml --set networkPolicy.enabled=false
+# Expected failure: the admin entrypoint needs a separate Console host.
+helm template traefik ./k8s/stargate -f ./k8s/stargate/values-traefik.yaml --set traefik.adminHost=
 # Direct-Service probe for policies allowing the test pod:
 helm test stargate --namespace identity
 ```
@@ -856,14 +1129,15 @@ The Helm connection-test Pod uses BusyBox 1.36.1 pinned to a multi-platform
 index digest (recorded in [VERSIONS.md](VERSIONS.md) and [versions.json](versions.json)),
 UID/GID 65534, a read-only root filesystem, dropped capabilities, and no service
 account token. Its resource requests are 10m CPU / 16Mi memory and limits are
-100m CPU / 32Mi memory. The Pod contacts the Stargate Service directly;
-it is outside the Traefik-only ingress peers in `values-traefik.yaml`. For that
-example, check health through the public Traefik routes after deployment:
+100m CPU / 32Mi memory. Without listeners it contacts the Stargate Service
+directly; with listeners it contacts the management Service, and the generated
+NetworkPolicy admits its labels on that port. In both cases it stays outside the
+Traefik ingress peers. For the `values-traefik.yaml` example, check health on
+the management port or through a port-forward after deployment:
 
 ```bash
-curl --fail https://identity.example.com/livez
-curl --fail https://identity.example.com/readyz
-curl --fail https://api.example.com/readyz
+kubectl -n identity port-forward service/stargate-management 9000:9000
+curl --fail http://127.0.0.1:9000/readyz
 ```
 
 ### Independent IP rate limit
@@ -883,7 +1157,9 @@ The chart creates R routers as follows:
 
 - Identity: 1.
 - Ordinary API: 1 when `apiHosts` is nonempty, combining all API hosts.
-- Admin: 1 when `adminAllowList.enabled` is true.
+- Admin: 1 on `adminEntryPoint` when it is set; otherwise 1 for a separate
+  `adminHost`, or 1 for the protected paths when the allow-list is enabled or
+  the listeners split the admin plane.
 - gRPC: 1 per API host when `grpc.enabled` is true.
 
 The admin allow-list still rejects outside IPs with `403`: its router contributes

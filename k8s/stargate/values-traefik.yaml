@@ -1,4 +1,5 @@
-# Example: Traefik v3 in front of three cluster replicas.
+# Example: Traefik v3 in front of three cluster replicas, with one listener,
+# ClusterIP Service, and NetworkPolicy rule per plane.
 # Replace hostnames, image, Secrets, CIDRs, namespaces, labels, and ports.
 deployment:
   mode: cluster
@@ -15,33 +16,89 @@ persistence:
 ingress:
   enabled: false
 
+# JWT_ISSUER: declared listeners do not read PORT, so the issuer is explicit.
+issuer: https://identity.example.com
+
+# One port per plane group. The public listener serves identity and gateway;
+# the admin listener serves /admin and the Console; the internal listener
+# serves /admin to in-cluster callers without trusting forwarding headers; the
+# management listener serves /livez and /readyz to the kubelet probes.
+listeners:
+  - name: public
+    port: 5050
+    planes: [identity, gateway]
+    trustedProxies:
+      - 10.42.0.0/16 # Replace with the real Traefik peer CIDRs.
+    clients:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+  - name: admin
+    port: 5051
+    planes: [admin]
+    trustedProxies:
+      - 10.42.0.0/16
+    clients:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+  - name: internal
+    port: 5052
+    planes: [admin]
+    # Many pods share an IPv6 /64; count each internal caller separately.
+    ipv6Prefix: 128
+    clients:
+      # Only these workloads may call the internal admin port. Extend the
+      # selector, not the trusted proxies.
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: backends
+  - name: management
+    port: 9000
+    planes: [management]
+    clients:
+      # Kubelet probes leave the node, not a pod: replace this with the node
+      # addresses that carry them.
+      - ipBlock:
+          cidr: 192.0.2.0/24
+
 traefik:
   enabled: true
   entryPoints:
     - websecure
   identityHost: identity.example.com
+  # The Console and /admin on their own origin, served on an internal
+  # entrypoint that only operator networks reach. Build the Console image with
+  # VITE_ISSUER_URL=https://identity.example.com (and VITE_AUTH_URL) so its
+  # OAuth calls reach the public identity origin.
+  adminHost: console.example.com
+  adminEntryPoint: admin
+  # In-cluster callers reach the internal admin Service by this name. A
+  # listener that serves no gateway plane answers 404 to hosts outside
+  # IAM_HOSTS, so list every DNS name the callers use.
+  internalIamHosts:
+    - stargate-internal.identity.svc
   apiHosts:
     - api.example.com
   tls:
-    # Existing kubernetes.io/tls Secret in Stargate's namespace, covering both hosts.
+    # Existing kubernetes.io/tls Secret in Stargate's namespace, covering
+    # identity, API, and Console hosts.
     secretName: stargate-tls
     # Alternatively clear secretName and use a resolver configured in Traefik.
     certResolver: ""
   grpc:
     enabled: false
 
-# Example pod network only. Replace it with the real Traefik peer CIDRs.
-# The ingress policy below restricts who can connect within that network.
-trustedProxies:
-  - 10.42.0.0/16
-
 runtimeConfig:
   data:
     LOG_FORMAT: json
-    TLS_ENABLED: "false"
-    JWT_ISSUER: https://identity.example.com
     OAUTH_BASE_URL: https://identity.example.com
-    CONSOLE_PUBLIC_URL: https://identity.example.com
     CONSOLE_APP_BASE_PATH: /stargate
     AUTH_APP_BASE_PATH: /auth
     TRUSTED_ORIGINS: https://identity.example.com
@@ -112,23 +169,13 @@ podDisruptionBudget:
 bootstrap:
   enabled: false
 
+# Each listener port is restricted by its listeners[].clients. Egress stays
+# explicit; allow DNS, PostgreSQL, Redis, SMTP, OTLP, and backends.
 networkPolicy:
   enabled: true
   policyTypes:
     - Ingress
     - Egress
-  ingress:
-    # Both selectors are in ONE peer: namespace AND pod labels must match.
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: traefik
-      ports:
-        - protocol: TCP
-          port: 5050
   egress:
     # CoreDNS. Adapt this rule if using NodeLocal DNS or a different DNS service.
     - to:

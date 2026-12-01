@@ -108,9 +108,17 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           ports:
+            {{- if .Values.listeners }}
+            {{- range $index, $listener := .Values.listeners }}
+            - name: listener-{{ $index }}
+              containerPort: {{ $listener.port }}
+              protocol: TCP
+            {{- end }}
+            {{- else }}
             - name: http
               containerPort: {{ .Values.containerPort }}
               protocol: TCP
+            {{- end }}
           env:
             - name: POD_NAME
               valueFrom:
@@ -124,8 +132,40 @@ spec:
               value: "service.instance.id=$(POD_NAME),k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE)"
             - name: STARGATE_RUNTIME_PROFILE
               value: {{ .Values.deployment.mode | quote }}
+            {{- if .Values.listeners }}
+            - name: LISTENERS
+              value: {{ include "stargate.listenerNames" . | quote }}
+            {{- range $listener := .Values.listeners }}
+            {{- $prefix := printf "LISTENER_%s" (upper $listener.name) }}
+            - name: {{ printf "%s_ADDRESS" $prefix }}
+              value: {{ printf "0.0.0.0:%v" $listener.port | quote }}
+            - name: {{ printf "%s_PLANES" $prefix }}
+              value: {{ join "," $listener.planes | quote }}
+            {{- if hasKey $listener "tls" }}
+            - name: {{ printf "%s_TLS" $prefix }}
+              value: {{ ternary "on" "off" $listener.tls | quote }}
+            {{- else if not (has "management" $listener.planes) }}
+            {{- /* Traefik terminates TLS; the chart does not mount listener certificates. */}}
+            - name: {{ printf "%s_TLS" $prefix }}
+              value: "off"
+            {{- end }}
+            {{- if hasKey $listener "maxConnections" }}
+            - name: {{ printf "%s_MAX_CONNECTIONS" $prefix }}
+              value: {{ $listener.maxConnections | quote }}
+            {{- end }}
+            {{- with $listener.trustedProxies }}
+            - name: {{ printf "%s_TRUSTED_PROXIES" $prefix }}
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if hasKey $listener "ipv6Prefix" }}
+            - name: {{ printf "%s_IPV6_PREFIX" $prefix }}
+              value: {{ $listener.ipv6Prefix | quote }}
+            {{- end }}
+            {{- end }}
+            {{- else }}
             - name: PORT
               value: {{ .Values.containerPort | quote }}
+            {{- end }}
             - name: CONFIG_PATH
               value: {{ .Values.gatewayConfig.mountPath | quote }}
             - name: CONFIG_FILENAME
@@ -142,9 +182,19 @@ spec:
             - name: IAM_HOSTS
               value: {{ include "stargate.iamHosts" . | quote }}
             {{- end }}
+            {{- with .Values.issuer }}
+            - name: JWT_ISSUER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if and .Values.traefik.enabled .Values.traefik.adminHost }}
+            - name: CONSOLE_PUBLIC_URL
+              value: {{ printf "https://%s" (lower .Values.traefik.adminHost) | quote }}
+            {{- end }}
+            {{- if not .Values.listeners }}
             {{- with .Values.trustedProxies }}
             - name: TRUSTED_PROXIES
               value: {{ join "," . | quote }}
+            {{- end }}
             {{- end }}
             {{- if .Values.internalContext.enabled }}
             - name: INTERNAL_CONTEXT_PRIVATE_KEY_PATH
@@ -203,16 +253,28 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- if .Values.probes.startup.enabled }}
+          {{- $probe := deepCopy .Values.probes.startup }}
+          {{- if .Values.listeners }}
+          {{- $_ := set $probe.httpGet "port" (int (include "stargate.managementPort" .)) }}
+          {{- end }}
           startupProbe:
-            {{- omit .Values.probes.startup "enabled" | toYaml | nindent 12 }}
+            {{- omit $probe "enabled" | toYaml | nindent 12 }}
           {{- end }}
           {{- if .Values.probes.liveness.enabled }}
+          {{- $probe := deepCopy .Values.probes.liveness }}
+          {{- if .Values.listeners }}
+          {{- $_ := set $probe.httpGet "port" (int (include "stargate.managementPort" .)) }}
+          {{- end }}
           livenessProbe:
-            {{- omit .Values.probes.liveness "enabled" | toYaml | nindent 12 }}
+            {{- omit $probe "enabled" | toYaml | nindent 12 }}
           {{- end }}
           {{- if .Values.probes.readiness.enabled }}
+          {{- $probe := deepCopy .Values.probes.readiness }}
+          {{- if .Values.listeners }}
+          {{- $_ := set $probe.httpGet "port" (int (include "stargate.managementPort" .)) }}
+          {{- end }}
           readinessProbe:
-            {{- omit .Values.probes.readiness "enabled" | toYaml | nindent 12 }}
+            {{- omit $probe "enabled" | toYaml | nindent 12 }}
           {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}

@@ -13,7 +13,32 @@ spec:
     {{- toYaml .Values.networkPolicy.policyTypes | nindent 4 }}
   {{- if has "Ingress" .Values.networkPolicy.policyTypes }}
   ingress:
+    {{- if .Values.listeners }}
+    {{- range $listener := .Values.listeners }}
+    {{- $peers := default (list) $listener.clients }}
+    {{- if has "management" $listener.planes }}
+    {{- /* The Helm connection test runs as a pod in this namespace and reads /readyz. */}}
+    {{- $testPeer := dict
+      "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" $.Release.Namespace))
+      "podSelector" (dict "matchLabels" (dict
+        "app.kubernetes.io/name" (printf "%s-test" (include "stargate.name" $) | trunc 63 | trimSuffix "-")
+        "app.kubernetes.io/instance" $.Release.Name
+        "app.kubernetes.io/component" "test"))
+    }}
+    {{- $peers = concat $peers (list $testPeer) }}
+    {{- end }}
+    {{- /* An empty `from` matches every source, so a listener without peers gets no rule. */}}
+    {{- if $peers }}
+    - ports:
+        - protocol: TCP
+          port: {{ $listener.port }}
+      from:
+        {{- toYaml $peers | nindent 8 }}
+    {{- end }}
+    {{- end }}
+    {{- else }}
     {{- toYaml .Values.networkPolicy.ingress | nindent 4 }}
+    {{- end }}
   {{- end }}
   {{- if has "Egress" .Values.networkPolicy.policyTypes }}
   egress:

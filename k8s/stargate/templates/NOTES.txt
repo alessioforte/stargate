@@ -41,6 +41,15 @@ Application URL:
   {{- end }}
 {{- end }}
 {{- else }}
+{{- if .Values.listeners }}
+Services, one per declared listener (ClusterIP):
+{{- range $listener := .Values.listeners }}
+  {{ include "stargate.listenerServiceName" (dict "root" $ "name" $listener.name) }}:{{ $listener.port }} ({{ join "," $listener.planes }})
+{{- end }}
+Port-forward the management Service for the probes:
+  kubectl port-forward --namespace {{ .Release.Namespace }} service/{{ include "stargate.listenerServiceName" (dict "root" . "name" (include "stargate.managementListenerName" .)) }} 5050:{{ include "stargate.managementPort" . }}
+{{- else }}
 Port-forward the Service:
   kubectl port-forward --namespace {{ .Release.Namespace }} service/{{ include "stargate.fullname" . }} 5050:{{ .Values.service.port }}
+{{- end }}
 {{- end }}

@@ -29,21 +29,21 @@ def iam_hosts(items):
 
 
 class InternalIamHosts(unittest.TestCase):
-    def test_default_preserves_public_identity_host_only(self):
+    def test_default_preserves_public_and_console_hosts(self):
         result = render({})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(iam_hosts(documents(result.stdout)), 'identity.example.com')
+        self.assertEqual(iam_hosts(documents(result.stdout)), 'identity.example.com,console.example.com,stargate-internal.identity.svc')
 
     def test_unset_list_preserves_existing_values(self):
         result = render({'traefik': {'internalIamHosts': None}})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(iam_hosts(documents(result.stdout)), 'identity.example.com')
+        self.assertEqual(iam_hosts(documents(result.stdout)), 'identity.example.com,console.example.com')
 
     def test_internal_service_names_work_with_external_runtime_config(self):
         result = render({'runtimeConfig': {'create': False, 'existingConfigMap': 'external'}, 'traefik': {'internalIamHosts': ['Stargate.Identity.Svc.Cluster.Local', 'stargate.identity.svc']}})
         self.assertEqual(result.returncode, 0, result.stderr)
         items = documents(result.stdout)
-        self.assertEqual(iam_hosts(items), 'identity.example.com,stargate.identity.svc.cluster.local,stargate.identity.svc')
+        self.assertEqual(iam_hosts(items), 'identity.example.com,console.example.com,stargate.identity.svc.cluster.local,stargate.identity.svc')
         baseline = documents(render({}).stdout)
         for kind in ['IngressRoute', 'NetworkPolicy']:
             self.assertEqual([item for item in items if item['kind'] == kind], [item for item in baseline if item['kind'] == kind])
@@ -56,7 +56,7 @@ class InternalIamHosts(unittest.TestCase):
                     overrides['runtimeConfig'] = {'create': False, 'existingConfigMap': 'external'}
                 result = render(overrides)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(iam_hosts(documents(result.stdout)), 'identity.example.com,stargate.identity.svc.cluster.local,stargate.identity.svc')
+                self.assertEqual(iam_hosts(documents(result.stdout)), 'identity.example.com,console.example.com,stargate.identity.svc.cluster.local,stargate.identity.svc')
 
     def test_invalid_names_fail_rendering(self):
         for name in ['', '*.svc.cluster.local', 'https://stargate.identity.svc', 'stargate.identity.svc:5050', 'stargate.identity.svc/path', 'host?query', 'host#fragment', 'user@host', 'bad host', 'host,other', 'a..b', '-host', 'host-', 'host_name', 'x' * 64 + '.svc', 'x.' * 127 + 'svc']:
