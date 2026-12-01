@@ -79,6 +79,7 @@ impl RedisPoolConfig {
 
 tokio::task_local! {
     static REQUEST_BUDGET: Cell<Option<Duration>>;
+    static REVOCATION_RETRIES: bool;
 }
 
 /// Bound security-state operations, including connection establishment, to
@@ -88,6 +89,19 @@ pub async fn with_request_budget<T>(
     future: impl Future<Output = T>,
 ) -> T {
     REQUEST_BUDGET.scope(Cell::new(budget), future).await
+}
+
+/// Allow one reconnect attempt for reads and hash-field cleanup in a
+/// revocation flow. Writes opt in separately; counters and conditional writes
+/// never inherit retry permission from this scope.
+pub async fn with_revocation_retries<T>(future: impl Future<Output = T>) -> T {
+    REVOCATION_RETRIES.scope(true, future).await
+}
+
+pub(super) fn revocation_retries_enabled() -> bool {
+    REVOCATION_RETRIES
+        .try_with(|enabled| *enabled)
+        .unwrap_or(false)
 }
 
 /// Run `request` within the current request budget.
@@ -112,6 +126,23 @@ async fn within_budget<T>(request: impl Future<Output = RedisResult<T>>) -> Redi
     .into())
 }
 
+/// A dropped link is forgotten by `Slot::send` before a safe operation is
+/// dispatched once more. Keep both attempts inside the same request budget.
+async fn retry_once<T, F: Future<Output = Result<T, Failure>>>(
+    retry: bool,
+    mut send: impl FnMut() -> F,
+) -> Result<T, Failure> {
+    let result = send().await;
+    let dropped = match &result {
+        Err(Failure::Unsent(error) | Failure::Unanswered(error)) => error.is_connection_dropped(),
+        Ok(_) => false,
+    };
+    if retry && dropped {
+        return send().await;
+    }
+    result
+}
+
 enum Endpoint {
     Server { connector: Connector, slot: Slot },
     Cluster(ClusterEndpoint),
@@ -120,20 +151,33 @@ enum Endpoint {
 /// A pool entry that reports application commands to the request's
 /// round-trip counter. Validation is part of opening a connection.
 #[derive(Clone)]
-pub struct RedisConnection(Arc<Endpoint>);
+pub struct RedisConnection {
+    endpoint: Arc<Endpoint>,
+    retry_idempotent: bool,
+}
+
+impl RedisConnection {
+    /// Call only for reads or writes that remain safe after a lost reply.
+    pub(super) fn retry_idempotent(mut self) -> Self {
+        self.retry_idempotent = true;
+        self
+    }
+}
 
 impl ConnectionLike for RedisConnection {
     fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> RedisFuture<'a, Value> {
-        let endpoint = &*self.0;
+        let endpoint = &*self.endpoint;
+        let retry = self.retry_idempotent;
         Box::pin(within_budget(async move {
             match endpoint {
-                Endpoint::Server { connector, slot } => slot
-                    .send(connector, async |connection| {
+                Endpoint::Server { connector, slot } => retry_once(retry, || {
+                    slot.send(connector, async |connection| {
                         crate::observe::command_issued();
                         connection.req_packed_command(cmd).await
                     })
-                    .await
-                    .map_err(Failure::into_error),
+                })
+                .await
+                .map_err(Failure::into_error),
                 Endpoint::Cluster(cluster) => {
                     let mut connection = cluster.connection().await?;
                     crate::observe::command_issued();
@@ -149,18 +193,20 @@ impl ConnectionLike for RedisConnection {
         offset: usize,
         count: usize,
     ) -> RedisFuture<'a, Vec<Value>> {
-        let endpoint = &*self.0;
+        let endpoint = &*self.endpoint;
+        let retry = self.retry_idempotent;
         Box::pin(within_budget(async move {
             match endpoint {
-                Endpoint::Server { connector, slot } => slot
-                    .send(connector, async |connection| {
+                Endpoint::Server { connector, slot } => retry_once(retry, || {
+                    slot.send(connector, async |connection| {
                         crate::observe::command_issued();
                         connection
                             .req_packed_commands(pipeline, offset, count)
                             .await
                     })
-                    .await
-                    .map_err(Failure::into_error),
+                })
+                .await
+                .map_err(Failure::into_error),
                 Endpoint::Cluster(cluster) => {
                     let mut connection = cluster.connection().await?;
                     crate::observe::command_issued();
@@ -173,7 +219,7 @@ impl ConnectionLike for RedisConnection {
     }
 
     fn get_db(&self) -> i64 {
-        match &*self.0 {
+        match &*self.endpoint {
             Endpoint::Server { connector, .. } => connector.db(),
             Endpoint::Cluster(_) => 0,
         }
@@ -193,18 +239,23 @@ enum Target {
 
 impl Target {
     fn endpoint(&self) -> RedisConnection {
-        RedisConnection(Arc::new(match self {
-            Self::Server(connector) => Endpoint::Server {
-                connector: connector.clone(),
-                slot: Slot::default(),
-            },
-            Self::Cluster { client, .. } => Endpoint::Cluster(ClusterEndpoint::new(client.clone())),
-        }))
+        RedisConnection {
+            endpoint: Arc::new(match self {
+                Self::Server(connector) => Endpoint::Server {
+                    connector: connector.clone(),
+                    slot: Slot::default(),
+                },
+                Self::Cluster { client, .. } => {
+                    Endpoint::Cluster(ClusterEndpoint::new(client.clone()))
+                }
+            }),
+            retry_idempotent: false,
+        }
     }
 }
 
-/// Round-robin pool. Connections are opened on demand and a command whose
-/// reply was lost is never sent again.
+/// Round-robin pool. Connections are opened on demand; only explicitly
+/// idempotent revocation operations may retry a dropped standalone socket.
 #[derive(Clone)]
 pub(super) struct RedisPool {
     target: Target,
@@ -261,6 +312,15 @@ impl RedisPool {
 
     pub(super) fn get(&self) -> RedisConnection {
         self.connections[self.next.fetch_add(1, Ordering::Relaxed) % self.size()].clone()
+    }
+
+    pub(super) fn revocation_read(&self) -> RedisConnection {
+        let connection = self.get();
+        if revocation_retries_enabled() {
+            connection.retry_idempotent()
+        } else {
+            connection
+        }
     }
 
     /// A separate entry, so a blocking `WAIT` holds none of the pool's sockets.

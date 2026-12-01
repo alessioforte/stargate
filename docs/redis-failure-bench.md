@@ -20,7 +20,7 @@ bucket, so every request meets the failover.
 | `memory-full` | Redis rejects writes under `noeviction`. Session reads and PING work, login fails closed, and the limit store is reported degraded. Writes recover when memory is freed. |
 | `absent-at-startup` | Stargate starts and serves readiness while Redis is down. Admin diagnostics show Redis unhealthy and session access fails closed. The existing process recovers when Redis starts. |
 | `incompatible` | An older Redis without `HEXPIRE` is rejected with a capability diagnostic while Stargate serves readiness. |
-| `replicated-logout` | With replica confirmation enabled, missing acknowledgments produce either an error or a warning according to settings. A successful logout stays revoked after promotion, including for the old refresh token. The sockets closed by the switch are replaced without failing a request, the idle confirmation socket included. A subsequent logout everywhere revokes all three sessions on the promoted primary and reports the missing replica acknowledgment with `503`. |
+| `replicated-logout` | With replica confirmation enabled, missing acknowledgments produce either an error or a warning according to settings. A successful logout stays revoked after promotion, including for the old refresh token. The first request after the endpoint switch logs out a session created before the promotion, without warm-up traffic, and confirms the deletion on the new replica. A reply-loss test then pauses that replica and drops the socket after Redis executes a deletion: both single-key and session-shaped transaction retries must report a replication shortfall rather than falsely confirm the stale replica. A subsequent logout everywhere revokes all three sessions on the promoted primary and reports the missing replica acknowledgment with `503`. |
 | `cluster-failover` | Under load, the master process is killed. Until its replica accepts writes, every request is served or fails as documented: traffic checks within the shared 250ms budget, security state with `503` and `Retry-After` within one second, never `401` or `500`. Stargate then recovers without a restart, a session replicated before the failure stays valid, a logout confirmed by the replica stays revoked, and the old master rejoins as a replica without disturbing traffic. |
 | `cluster-silent-failover` | The same, with the master paused instead: its sockets stay open and no reply arrives, as after a host or network loss. |
 
@@ -46,6 +46,9 @@ python3 benches/scripts/redis_failures.py \
 
 Requirements: Docker, a `target/debug/stargate` built with the `cluster`
 profile, and Redis 7.4+ (or Valkey 9.0+) with hash field expiry.
+The `replicated-logout` scenario also requires the Rust toolchain: it compiles
+and runs a test from the `store` crate, completing compilation before starting
+its Redis containers or pausing a replica.
 `--scenarios` selects a subset, `--unsupported-redis-image` changes the fixture
 used for the capability rejection test, and `--output` writes the JSON report. Containers are disposable, bind to localhost
 only and are removed on exit. The script exits non-zero at the first scenario

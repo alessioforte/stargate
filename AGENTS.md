@@ -166,7 +166,10 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   slot. Other modes (including Sentinel) fail startup. Each pool entry keeps one
   socket per node; confirmation adds a separate entry. All seeds use the same
   credentials, TLS mode and database 0. Redirects and refused commands may retry;
-  a command whose reply was lost is never resent. Node sockets use the same
+  commands with lost replies are not replayed by the Cluster client. On standalone
+  Redis, explicitly idempotent revocations and the reads in their registry flow
+  may reconnect once after a dropped socket (see the retry rules below).
+  Node sockets use the same
   capability checks, TLS and credentials as standalone sockets. The positive
   `REDIS_CONNECT_TIMEOUT_MS` (default 250) bounds opening each socket, including
   TCP, TLS and authentication; request budgets also include that wait. The response
@@ -192,7 +195,18 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   internal failures stay `500`. Optional replication confirmation
   uses a separate pool connection and a plain pipeline containing the security
   write and `WAIT`. It covers session logout/revocation, token revocation and
-  revoked API key cache deletion. The default replica target is zero.
+  revoked API key cache deletion. Standalone `set_confirmed`, `delete_confirmed`
+  and confirmed transactions of only unconditional deletions may reconnect once
+  after a dropped socket, even with confirmation disabled. Every deletion forces
+  propagation even when the key is already absent; a retry resends the whole
+  write + `WAIT`, never a bare `WAIT` on the new socket. Session registry revocations
+  use `with_revocation_retries` for `GET`, `EXISTS`, `HKEYS`, `HGETALL` and
+  index-field deletion on the ordinary pool. Reads and index cleanup share the
+  request budget across attempts; bulk work and confirmation keep their own
+  timeout policies. Timeouts, server errors, consuming reads, counters, CAS and conditional
+  transactions are never retried after a lost reply. A second failure is returned;
+  these retries do not persist cleanup after SQL changes or process loss.
+  The default replica target is zero. Guide: `docs/redis-keys.md`.
   `REDIS_KEY_PREFIX` (empty by default) is prepended literally before that root,
   including batch/atomic operations and limiter Lua keys. Hash fields are
   unchanged; audit streams use the explicit `AUDIT_REDIS_STREAM` name without the

@@ -156,7 +156,8 @@ http:
                 # operations against the isolated instance under the same ACL.
                 result = subprocess.run(['cargo', 'test', '-p', 'store', '-p', 'lim', '--features', 'redis', '--locked', '--offline'], cwd=ROOT, env=env, capture_output=True, text=True)
                 assert result.returncode == 0, 'Redis crate tests failed: ' + result.stdout + result.stderr
-                result = subprocess.run(['cargo', 'test', '-p', 'store', '-p', 'lim', '--features', 'redis', '--locked', '--offline', '--test', 'redis_prefix', '--', '--ignored'], cwd=ROOT, env=env, capture_output=True, text=True)
+                # The paused-replica case runs in the failure bench's replicated fixture.
+                result = subprocess.run(['cargo', 'test', '-p', 'store', '-p', 'lim', '--features', 'redis', '--locked', '--offline', '--test', 'redis_prefix', '--', '--ignored', '--skip', 'recovery::lost_reply_does_not_confirm_a_stale_replica'], cwd=ROOT, env=env, capture_output=True, text=True)
                 assert result.returncode == 0, 'Redis prefix integration tests failed: ' + result.stdout + result.stderr
                 for test in (
                     'credential_security::credential_flows',

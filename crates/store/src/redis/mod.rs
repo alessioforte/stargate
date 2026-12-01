@@ -12,5 +12,5 @@ pub use streams::{StreamGroupState, StreamId};
 
 pub use cluster::RedisClusterNodes;
 pub use link::incompatible_connections;
-pub use pool::{RedisConnection, RedisPoolConfig, with_request_budget};
+pub use pool::{RedisConnection, RedisPoolConfig, with_request_budget, with_revocation_retries};
 pub use redis::{Compression, CompressionConfig, RedisScript, RedisStore, StreamEntry};

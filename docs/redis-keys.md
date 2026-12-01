@@ -182,6 +182,37 @@ support. When replica confirmation is enabled, the ACL must also allow
 client also runs `CLUSTER SLOTS`, `PING` and `SCRIPT LOAD`, which this ACL
 allows.
 
+## Revocation retries and replica confirmation
+
+On standalone Redis, an idempotent revocation gets one reconnect attempt when
+its socket drops, including when Redis executed the write but its reply was
+lost. This covers `set_confirmed`, `delete_confirmed` and `commit_confirmed`
+transactions containing only unconditional deletions, with or without
+`REDIS_WAIT_REPLICAS`. Other transactions, CAS, counters and consuming reads
+(`GETDEL`) are never retried after a lost reply. Redis Cluster retains its own
+routing and retry policy.
+
+Session revocation scopes `with_revocation_retries` around its registry work.
+Within that scope only `GET`, `EXISTS`, `HKEYS`, `HGETALL` and unconditional
+hash-field cleanup may reconnect once on the ordinary pool. The scope does not
+make arbitrary writes retryable. Both attempts use the original request's
+remaining security-state budget; bulk revocations and replica confirmation keep
+their existing timeout policies. A timeout or a server error is returned without another attempt.
+
+When confirmation is enabled, each attempt sends the whole write and `WAIT`
+in one plain pipeline on the dedicated socket. A new socket's replication
+offset cannot confirm a write sent on the old socket. Therefore a deletion
+that finds nothing still performs a temporary write and deletion inside Lua,
+forcing propagation before `WAIT`. No temporary value is visible outside the
+script. A replica
+shortfall is returned as `503 auth.state_unavailable` when configured to fail;
+it is never converted into success by reconnecting and issuing a bare `WAIT`.
+Deletion return values describe the successful attempt, so a reconnect may
+return `false` after the lost first attempt already removed the key or field.
+
+A second connection failure still reaches the caller. These bounded retries do
+not provide durable cleanup after an SQL mutation or after a process exits.
+
 ## Verification
 
 `benches/scripts/test_redis_prefix.py` runs the store and limiter suites, the

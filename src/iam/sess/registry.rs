@@ -24,7 +24,9 @@
 //! linked to them (OIDC Back-Channel Logout, see `backchannel_logout`).
 
 use super::subjects::{self, Publication, PublishedSubject};
-use crate::data::store::{commit_confirmed, use_store, without_security_budget};
+use crate::data::store::{
+    commit_confirmed, use_store, with_revocation_retries, without_security_budget,
+};
 use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::auth::jwt::jwt_config;
 use crate::iam::auth::revocation::RevocationConfirmations;
@@ -336,27 +338,33 @@ async fn revocable(sid: &str) -> Result<(Option<SessionRecord>, bool), StoreErro
 /// Revoke one stable login session, even when its record is missing or
 /// unreadable, and return the removed record.
 pub async fn revoke_session(sid: &str) -> Result<Option<SessionRecord>, StoreError> {
-    let record = get_session(sid).await?;
-    let mut confirmations = RevocationConfirmations::default();
-    confirmations.record(delete_state(sid).await)?;
-    if let Some(record) = &record {
-        use_store().hdel(&index_key(&record.user_id), sid).await?;
-        backchannel_logout::notify(std::slice::from_ref(record));
-    }
-    confirmations.finish(record)
+    with_revocation_retries(async {
+        let record = get_session(sid).await?;
+        let mut confirmations = RevocationConfirmations::default();
+        confirmations.record(delete_state(sid).await)?;
+        if let Some(record) = &record {
+            use_store().hdel(&index_key(&record.user_id), sid).await?;
+            backchannel_logout::notify(std::slice::from_ref(record));
+        }
+        confirmations.finish(record)
+    })
+    .await
 }
 
 /// End a specific login session for this user: delete its subject, refresh
 /// rotation, record and index entry, whether or not the registry still knows
 /// it, and notify its relying parties.
 pub async fn end_session(user_id: &str, sid: &str) -> Result<LogoutDelivery, StoreError> {
-    let record = get_session(sid)
-        .await?
-        .filter(|record| record.user_id == user_id);
-    let mut confirmations = RevocationConfirmations::default();
-    confirmations.record(delete_state(sid).await)?;
-    use_store().hdel(&index_key(user_id), sid).await?;
-    confirmations.finish(backchannel_logout::notify(record.as_slice()))
+    with_revocation_retries(async {
+        let record = get_session(sid)
+            .await?
+            .filter(|record| record.user_id == user_id);
+        let mut confirmations = RevocationConfirmations::default();
+        confirmations.record(delete_state(sid).await)?;
+        use_store().hdel(&index_key(user_id), sid).await?;
+        confirmations.finish(backchannel_logout::notify(record.as_slice()))
+    })
+    .await
 }
 
 /// End the session a token names: its owner's when the token carries one.
@@ -374,7 +382,7 @@ pub async fn end_token_session(claims: &jwt::Claims) -> Result<(), StoreError> {
 /// records are readable. A session registered meanwhile keeps its index entry,
 /// because only the observed fields are removed.
 pub async fn revoke_all_sessions(user_id: &str) -> Result<usize, StoreError> {
-    without_security_budget(async {
+    with_revocation_retries(without_security_budget(async {
         let store = use_store();
         let key = index_key(user_id);
         let mut revoked = 0;
@@ -397,7 +405,7 @@ pub async fn revoke_all_sessions(user_id: &str) -> Result<usize, StoreError> {
         }
         backchannel_logout::notify(&records);
         confirmations.finish(revoked)
-    })
+    }))
     .await
 }
 
@@ -405,7 +413,7 @@ pub async fn revoke_all_sessions(user_id: &str) -> Result<usize, StoreError> {
 /// other-org sessions survive. Lazily prunes expired index entries. Returns
 /// the number of sessions actually deleted.
 pub async fn revoke_org_sessions(user_id: &str, org_id: &str) -> Result<usize, StoreError> {
-    without_security_budget(async {
+    with_revocation_retries(without_security_budget(async {
         let store = use_store();
         let key = index_key(user_id);
         let entries = store.hgetall::<SessionIndexEntry>(&key).await?;
@@ -428,7 +436,7 @@ pub async fn revoke_org_sessions(user_id: &str, org_id: &str) -> Result<usize, S
         }
         backchannel_logout::notify(&records);
         confirmations.finish(revoked)
-    })
+    }))
     .await
 }
 

@@ -1322,6 +1322,14 @@ def scenario_incompatible(ctx):
 
 
 def scenario_replicated_logout(ctx):
+    test_command = [
+        "cargo", "test", "-p", "store", "--no-default-features", "--features", "redis",
+        "--locked", "--test", "redis_prefix",
+        "recovery::lost_reply_does_not_confirm_a_stale_replica",
+    ]
+    result = run([*test_command, "--no-run"], cwd=ROOT)
+    require(result.returncode == 0,
+            "lost-reply replication test build failed: " + result.stdout + result.stderr)
     network = ctx.containers.network()
     primary_name = f"{network}-primary"
     primary, primary_port = ctx.containers.run(
@@ -1336,6 +1344,8 @@ def scenario_replicated_logout(ctx):
         server.wait_ready()
         token, refresh = server.login()
         before, _ = server.login()
+        idle, idle_refresh = server.login()
+        idle_key = f"stargate:v1:{{s:{claims(idle)['sid']}}}:subject"
 
         # No replica yet. Test both shortfall policies with live WAIT.
         timed_unavailable(server, "/account/logout", "auth.state_unavailable", 1500,
@@ -1353,7 +1363,7 @@ def scenario_replicated_logout(ctx):
 
         replica, replica_port = ctx.containers.run(
             ctx.args.redis_image, 6379, ["--network", network],
-            ["--replicaof", primary_name, "6379"],
+            ["--replicaof", primary_name, "6379"], name=f"{network}-replica",
         )
         key = f"stargate:v1:{{s:{claims(token)['sid']}}}:subject"
         wait_until(
@@ -1372,13 +1382,44 @@ def scenario_replicated_logout(ctx):
             "promotion failed",
         )
         wait_redis_writable(replica)
+        # Rejoin the old primary as the promoted server's replica before
+        # touching Stargate. Its dedicated WAIT socket remains idle throughout.
+        docker("start", primary, check=True)
+        wait_redis(primary)
+        require(redis_command(primary, "REPLICAOF", f"{network}-replica", "6379").stdout.strip() == "OK",
+                "old primary did not rejoin as a replica")
+        def replica_synced():
+            info = redis_command(primary, "INFO", "replication").stdout
+            return ("master_link_status:up" in info and "master_sync_in_progress:0" in info
+                    and redis_command(primary, "EXISTS", idle_key).stdout.strip() == "1")
+        wait_until(replica_synced, 30, "idle session never reached the synchronized new replica")
         proxy.close()
         proxy.start(replica_port)
-        # RESP3 disconnect notifications invalidate idle sockets before reuse;
-        # the first request must reach the promoted primary.
-        status, headers, _, _ = request(server.url("/bench/public"))
-        require(status == 200 and headers.get("x-quota-remaining"),
-                "Stargate did not replace its closed sockets before using the promoted replica")
+        # No warm-up request: the first authenticated operation after the
+        # switch must revoke the pre-existing session and confirm that write.
+        status, _, _, _ = request(server.url("/account/logout"), "DELETE", token=idle)
+        require(status == 200, f"first idle confirmed logout after promotion returned {status}")
+        require(redis_command(primary, "EXISTS", idle_key).stdout.strip() == "0",
+                "confirmed idle logout did not reach the new replica")
+        require(request(server.url("/account/profile"), token=idle)[0] == 401,
+                "idle session survived confirmed logout")
+        require(request(server.url("/account/refresh-token"), "PUT", {"refresh_token": idle_refresh})[0] == 401,
+                "idle refresh resurrected the revoked session")
+
+        # Keep a connected replica behind the next deletion. The test proxy
+        # discards the reply after real Redis executed the write. A fresh
+        # socket with offset zero would falsely accept this stale replica if
+        # the retried deletion did not force another propagated write.
+        docker("pause", primary, check=True)
+        try:
+            test_env = os.environ | {"REDIS_RECOVERY_TEST_URL": f"redis://127.0.0.1:{replica_port}"}
+            result = run([*test_command, "--offline", "--", "--ignored", "--exact"],
+                         cwd=ROOT, env=test_env, timeout=60)
+            require(result.returncode == 0 and "test result: ok. 1 passed;" in result.stdout,
+                    "lost-reply replication test failed: " + result.stdout + result.stderr)
+        finally:
+            docker("unpause", primary, check=True)
+        docker("kill", primary, check=True)
         require(redis_command(replica, "EXISTS", key).stdout.strip() == "0", "replica resurrected subject")
         require(request(server.url("/account/profile"), token=token)[0] == 401, "logout was lost")
         require(
@@ -1388,9 +1429,8 @@ def scenario_replicated_logout(ctx):
         fresh, _ = server.login()
         require(request(server.url("/account/profile"), token=fresh)[0] == 200, "promoted server is not usable")
 
-        # The promoted primary has no replicas. The idle WAIT connection is
-        # replaced before the first confirmed write, and the shortfall is
-        # reported after every session has been revoked on that primary.
+        # With the replica removed, report the shortfall only after every
+        # session has been revoked on the promoted primary.
         second, _ = server.login()
         third, _ = server.login()
         sessions = (fresh, second, third)
