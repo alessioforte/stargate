@@ -31,13 +31,19 @@ pub async fn post_login(req: Request) -> Result<Response, ErrorResponse> {
 
     let credentials = crate::web::body::json_body::<UserCredentials>(req).await?;
 
-    let (user, user_credential) =
+    let (user, user_credential, generation) =
         verify_login_password(&client, &credentials.username, &credentials.password).await?;
 
     let auth_time = chrono::Utc::now().timestamp() as usize;
 
-    if let Some(response) =
-        maybe_start_login_mfa(&user, &client, auth_time, credentials.org_id.as_deref()).await?
+    if let Some(response) = maybe_start_login_mfa(
+        &user,
+        &client,
+        auth_time,
+        credentials.org_id.as_deref(),
+        &generation,
+    )
+    .await?
     {
         return Ok(response);
     }
@@ -55,6 +61,7 @@ pub async fn post_login(req: Request) -> Result<Response, ErrorResponse> {
         vec![oidc::authentication::AMR_PASSWORD.to_string()],
         &client,
         secure,
+        &generation,
     )
     .await
 }
@@ -67,7 +74,14 @@ pub(crate) async fn verify_login_password(
     client: &str,
     username: &str,
     password: &str,
-) -> Result<(db::ent::User, db::ent::Credential), ErrorResponse> {
+) -> Result<
+    (
+        db::ent::User,
+        db::ent::Credential,
+        crate::iam::auth::login_generation::LoginGeneration,
+    ),
+    ErrorResponse,
+> {
     let login_identifier = username.trim();
 
     let user = crate::data::db::get_user_by_login(login_identifier)
@@ -93,6 +107,12 @@ pub(crate) async fn verify_login_password(
     };
 
     let checked = async {
+        let generation = match user.as_ref() {
+            Some(user) => {
+                Some(crate::iam::auth::login_generation::LoginGeneration::read(&user.id).await?)
+            }
+            None => None,
+        };
         let credential = match user.as_ref() {
             Some(user) => crate::data::db::get_credential(&user.id, CredentialType::Password)
                 .await
@@ -105,10 +125,10 @@ pub(crate) async fn verify_login_password(
             .map(|credential| credential.value.clone())
             .unwrap_or_else(crate::iam::pwd::hash::dummy_hash);
         let check = crate::iam::pwd::hash::check_password(password.to_string(), hash).await?;
-        Ok::<_, ErrorResponse>((credential, check))
+        Ok::<_, ErrorResponse>((credential, check, generation))
     }
     .await;
-    let (credential, password_check) = match checked {
+    let (credential, password_check, generation) = match checked {
         Ok(checked) => checked,
         Err(error) => {
             attempt.refund().await;
@@ -119,6 +139,13 @@ pub(crate) async fn verify_login_password(
     let (Some(user), Some(user_credential), true) = (user, credential, password_check.valid) else {
         return Err(ErrorResponse::new(ErrorCode::AuthInvalidCredentials));
     };
+    let generation = generation.expect("a verified user has a login generation");
+    #[cfg(test)]
+    crate::iam::sess::test_support::pause_at(
+        crate::iam::sess::test_support::Stage::PasswordVerified,
+    )
+    .await;
+    generation.check(&user.id).await?;
     attempt.refund().await;
 
     if password_check.needs_rehash {
@@ -129,7 +156,7 @@ pub(crate) async fn verify_login_password(
         );
     }
 
-    Ok((user, user_credential))
+    Ok((user, user_credential, generation))
 }
 
 /// Re-encode a verified password in the background when its stored hash

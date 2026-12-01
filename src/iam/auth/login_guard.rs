@@ -125,20 +125,38 @@ impl LoginThrottle {
     }
 }
 
-/// Called only after the password flow has issued a session, including MFA
-/// when required. A failed write leaves the ordinary account backoff in force.
-pub(crate) async fn record_success(user_id: &str, client: &str) {
-    if client == UNKNOWN_CLIENT {
-        return;
+/// Confirm a password login after indexing its session. The comparison and
+/// recognition share the user's slot with full revocation, so an old login
+/// can never restore an address that revocation forgot.
+pub(crate) async fn record_success(
+    user_id: &str,
+    client: &str,
+    generation: &super::login_generation::LoginGeneration,
+) -> StoreResult<bool> {
+    #[cfg(test)]
+    crate::iam::sess::test_support::pause_at(
+        crate::iam::sess::test_support::Stage::LoginConfirmation,
+    )
+    .await;
+    let mut transaction = generation.require(store::Transaction::new(), user_id)?;
+    if client != UNKNOWN_CLIENT {
+        let expires_at = chrono::Utc::now().timestamp() + KNOWN_IP_TTL_SECS as i64;
+        transaction = transaction.hset(
+            &store::keys::account::login_known(user_id),
+            client,
+            &expires_at,
+            KNOWN_IP_TTL_SECS,
+        )?;
     }
-    let key = store::keys::account::login_known(user_id);
-    let expires_at = chrono::Utc::now().timestamp() + KNOWN_IP_TTL_SECS as i64;
-    if let Err(error) = use_store()
-        .hset(&key, client, &expires_at, Some(KNOWN_IP_TTL_SECS))
+    use_store().commit(&transaction).await
+}
+
+#[cfg(test)]
+pub(crate) async fn remember_for_test(user_id: &str, client: &str) {
+    let generation = super::login_generation::LoginGeneration::read(user_id)
         .await
-    {
-        tracing::warn!(%error, "failed to remember password login address");
-    }
+        .unwrap();
+    assert!(record_success(user_id, client, &generation).await.unwrap());
 }
 
 /// Seeds the account-wide bucket at its longest pause so a test does not wait
@@ -344,7 +362,7 @@ mod tests {
         ));
         let now = chrono::Utc::now().timestamp();
 
-        record_success(&user_id, known_ip).await;
+        remember_for_test(&user_id, known_ip).await;
         let known = throttle.known.as_ref().unwrap();
         let expires_at = store
             .hget::<i64>(&known.key, &known.field)
@@ -370,14 +388,18 @@ mod tests {
         // Expiration is checked against the stored deadline even if backend
         // cleanup has not yet removed the field.
         store
-            .hset(&known.key, &known.field, &0_i64, Some(60))
+            .commit(
+                &store::Transaction::new()
+                    .hset(&known.key, &known.field, &0_i64, 60)
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert!(matches!(
             throttle.reserve().await.unwrap(),
             Admission::Limited { .. }
         ));
-        record_success(&user_id, known_ip).await;
+        remember_for_test(&user_id, known_ip).await;
 
         for _ in 0..MAX_SUBJECT_IP_ATTEMPTS {
             assert!(matches!(
@@ -392,7 +414,7 @@ mod tests {
         // This recognized pair has no failures of its own. Other accounts
         // still consume its address-wide budget.
         let other_user = ulid::Ulid::generate().to_string();
-        record_success(&other_user, known_ip).await;
+        remember_for_test(&other_user, known_ip).await;
         let other_pair = LoginThrottle::for_user(known_ip, &other_user);
         for index in 0..MAX_IP_ATTEMPTS - MAX_SUBJECT_IP_ATTEMPTS {
             let identifier = format!("spray-{index}");

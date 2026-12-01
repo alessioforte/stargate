@@ -124,6 +124,7 @@ pub(crate) async fn maybe_start_login_mfa(
     client: &str,
     auth_time: usize,
     requested_org_id: Option<&str>,
+    generation: &crate::iam::auth::login_generation::LoginGeneration,
 ) -> Result<Option<LoginMfaRequiredResponse>, ErrorResponse> {
     let policy = mfa_policy_for_user(user).await?;
     if !policy.required {
@@ -143,6 +144,7 @@ pub(crate) async fn maybe_start_login_mfa(
             method,
             auth_time,
             requested_org_id,
+            generation,
             current_unix_time()?,
         )
         .await
@@ -155,6 +157,7 @@ async fn start_email_login_mfa(
     method: OtpMethod,
     auth_time: usize,
     requested_org_id: Option<&str>,
+    generation: &crate::iam::auth::login_generation::LoginGeneration,
     now: u64,
 ) -> Result<LoginMfaRequiredResponse, ErrorResponse> {
     let pepper = email_otp_pepper()?;
@@ -173,6 +176,7 @@ async fn start_email_login_mfa(
     };
     let response = challenge_response(&challenge);
     let pending = PendingMfaLogin {
+        login_generation: generation.clone(),
         user_id: user.id.clone(),
         method,
         challenge,
@@ -209,7 +213,15 @@ async fn start_email_login_mfa(
 pub(crate) async fn complete_login_mfa(
     challenge_id: &str,
     code: &str,
-) -> Result<(db::ent::User, usize, Option<String>), ErrorResponse> {
+) -> Result<
+    (
+        db::ent::User,
+        usize,
+        Option<String>,
+        crate::iam::auth::login_generation::LoginGeneration,
+    ),
+    ErrorResponse,
+> {
     validate_challenge_id(challenge_id)?;
     validate_code(code)?;
 
@@ -227,7 +239,13 @@ pub(crate) async fn complete_login_mfa(
         .map_err(ErrorResponse::internal)?
         .ok_or_else(invalid_or_expired_code)?;
 
-    Ok((user, pending.auth_time, pending.requested_org_id))
+    pending.login_generation.check(&user.id).await?;
+    Ok((
+        user,
+        pending.auth_time,
+        pending.requested_org_id,
+        pending.login_generation,
+    ))
 }
 
 pub(crate) async fn list_mfa_methods(

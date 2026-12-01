@@ -107,6 +107,10 @@ mod tests {
 
         capacity.admit("stargate:v1:{j:jti}:revoked", 50).unwrap();
         assert_eq!(capacity.used(), 150);
+        capacity
+            .admit("stargate:v1:{u:user}:login-generation", 50)
+            .unwrap();
+        assert_eq!(capacity.used(), 200);
         assert!(matches!(
             capacity.admit("stargate:v1:{ip:c}:ingress:gateway", 1),
             Err(StoreError::Full)

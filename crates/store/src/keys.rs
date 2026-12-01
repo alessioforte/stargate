@@ -68,6 +68,7 @@ pub(crate) fn slot(key: &str) -> &str {
 #[cfg(feature = "memory")]
 pub(crate) fn admitted_when_full(key: &str) -> bool {
     matches!(entity(key), Some(("j", _)))
+        || (matches!(entity(key), Some(("u", _))) && key.ends_with(":login-generation"))
 }
 
 fn digest(value: &str) -> String {
@@ -226,8 +227,12 @@ pub mod account {
         login_attempts(&format!("u:{user_id}"), client_ip)
     }
 
-    /// Recognized source addresses of completed password logins for this
-    /// account, as an address → deadline hash.
+    /// Persistent fence for password logins crossing a full session revocation.
+    pub fn login_generation(user_id: &str) -> String {
+        scoped(&format!("u:{user_id}"), "login-generation")
+    }
+
+    /// Recognized client networks of completed password logins, as a network → deadline hash.
     pub fn login_known(user_id: &str) -> String {
         scoped(&format!("u:{user_id}"), "login-known")
     }

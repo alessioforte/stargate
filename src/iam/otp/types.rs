@@ -89,6 +89,7 @@ pub(crate) struct StoredOtpChallenge {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct PendingMfaLogin {
+    pub(crate) login_generation: crate::iam::auth::login_generation::LoginGeneration,
     pub(crate) user_id: String,
     pub(crate) method: OtpMethod,
     pub(crate) challenge: StoredOtpChallenge,

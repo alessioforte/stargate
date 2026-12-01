@@ -77,7 +77,7 @@ pub static CAS_I64_SCRIPT: LazyLock<redis::Script> = LazyLock::new(|| {
 
 /// A [`crate::Transaction`]. KEYS holds the requirement keys, then the write
 /// keys. ARGV[1] counts the requirements; then come two arguments per
-/// requirement (kind, value) and three per write (kind, value, TTL).
+/// requirement (kind, value) and four per write (kind, value, TTL, field).
 ///
 /// A deletion that finds nothing still writes, so the WAIT of a confirmed
 /// retry covers an earlier deletion that reached only the primary.
@@ -91,15 +91,32 @@ for i = 1, requirements do
         if redis.call("EXISTS", KEYS[i]) == 0 then
             return 0
         end
+    elseif kind == "absent" then
+        if redis.call("EXISTS", KEYS[i]) ~= 0 then return 0 end
     elseif redis.call("GET", KEYS[i]) ~= value then
         return 0
     end
 end
+-- Check hash types before any write: Lua errors do not roll back writes.
+local check = arg
+for i = requirements + 1, #KEYS do
+    if ARGV[check] == "hset" then
+        local kind = redis.call("TYPE", KEYS[i]).ok
+        if kind ~= "none" and kind ~= "hash" then return redis.error_reply("WRONGTYPE expected hash") end
+    end
+    check = check + 4
+end
 for i = requirements + 1, #KEYS do
     local kind, value, ttl = ARGV[arg], ARGV[arg + 1], ARGV[arg + 2]
-    arg = arg + 3
+    local field = ARGV[arg + 3]
+    arg = arg + 4
     if kind == "set" then
         redis.call("SET", KEYS[i], value, "EX", ttl)
+    elseif kind == "persist" then
+        redis.call("SET", KEYS[i], value)
+    elseif kind == "hset" then
+        redis.call("HSET", KEYS[i], field, value)
+        redis.call("HEXPIRE", KEYS[i], ttl, "FIELDS", 1, field)
     elseif kind == "replace" then
         redis.call("SET", KEYS[i], value, "KEEPTTL")
     elseif kind == "expire" then

@@ -769,6 +769,9 @@ async fn completed_password_login_suite() {
     .unwrap();
     let challenge_id = issued.record.id_hex();
     let pending = PendingMfaLogin {
+        login_generation: crate::iam::auth::login_generation::LoginGeneration::read(&user.id)
+            .await
+            .unwrap(),
         user_id: user.id.clone(),
         method: crate::iam::otp::OtpMethod::Email,
         challenge: StoredOtpChallenge {
@@ -879,7 +882,7 @@ async fn forgotten_after_credential_change(user: &User) {
 
     let ip = "2001:db8:dddd::1";
     let client = client_network(ip);
-    login_guard::record_success(&user.id, &client).await;
+    login_guard::remember_for_test(&user.id, &client).await;
     login_guard::seed_account_backoff(&user.id).await;
     assert!(
         verify_login_password(&client, &user.email, PASSWORD)
@@ -986,3 +989,5 @@ async fn completed_password_logins_remember_server_addresses() {
         completed_password_login_suite().await;
     }
 }
+
+mod password_concurrency;

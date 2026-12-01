@@ -24,7 +24,7 @@
 //! linked to them (OIDC Back-Channel Logout, see `backchannel_logout`).
 
 use super::subjects::{self, Publication, PublishedSubject};
-use crate::data::store::{commit_confirmed, delete_confirmed, use_store, without_security_budget};
+use crate::data::store::{commit_confirmed, use_store, without_security_budget};
 use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::auth::jwt::jwt_config;
 use crate::iam::auth::revocation::RevocationConfirmations;
@@ -380,6 +380,7 @@ pub async fn revoke_all_sessions(user_id: &str) -> Result<usize, StoreError> {
         let mut revoked = 0;
         let mut records = Vec::new();
         let mut confirmations = RevocationConfirmations::default();
+        confirmations.record(crate::iam::auth::login_generation::invalidate(user_id).await)?;
         for sid in store.hkeys(&key).await? {
             let (record, counted) = revocable(&sid).await?;
             if record
@@ -394,8 +395,6 @@ pub async fn revoke_all_sessions(user_id: &str) -> Result<usize, StoreError> {
             records.extend(record);
             store.hdel(&key, &sid).await?;
         }
-        confirmations
-            .record(delete_confirmed(&store::keys::account::login_known(user_id)).await)?;
         backchannel_logout::notify(&records);
         confirmations.finish(revoked)
     })

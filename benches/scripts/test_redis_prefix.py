@@ -164,6 +164,7 @@ http:
                     'concurrent_callbacks_consume_social_state_once',
                     'known_addresses_bypass_only_account_backoff',
                     'completed_password_logins_remember_server_addresses',
+                    'password_logins_cannot_outlive_concurrent_reset_or_revocation',
                 ):
                     run_cluster_test(test, env)
                 run_cluster_test('session_tests::session_flows', {**env, 'DB_POOL_MAX': '1'})
