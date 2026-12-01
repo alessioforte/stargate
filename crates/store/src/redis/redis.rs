@@ -233,6 +233,14 @@ impl RedisStore {
         Ok(Self::with_pool(RedisPool::cluster(nodes, config)?))
     }
 
+    /// Create a pool that discovers its primary through Redis Sentinel.
+    pub fn with_sentinel(
+        nodes: super::sentinel::RedisSentinelNodes,
+        config: RedisPoolConfig,
+    ) -> StoreResult<Self> {
+        Ok(Self::with_pool(RedisPool::sentinel(nodes, config)?))
+    }
+
     fn with_pool(pool: RedisPool) -> Self {
         tracing::info!(
             "Redis store created with pool of {} connection(s)",
@@ -257,7 +265,7 @@ impl RedisStore {
     }
 
     /// Set a revocation value, optionally confirming it on replicas. A
-    /// dropped standalone socket retries once: use only for revocation values
+    /// dropped standalone or Sentinel socket retries once: use only for revocation values
     /// that remain safe to overwrite, never for mutable application state.
     pub async fn set_confirmed<T: SerializeValue>(
         &self,

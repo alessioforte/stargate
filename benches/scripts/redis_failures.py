@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from pathlib import Path
 
 from redis_cluster_fixture import RedisCluster
+from redis_sentinel_fixture import RedisSentinel
 from redis_fixtures import write_transactional_templates
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1501,8 +1502,8 @@ def wait_promotion(cluster, replica, timeout=30):
     raise AssertionError("the replica was not promoted")
 
 
-def scenario_cluster(ctx, name, fault, heal):
-    cluster = RedisCluster(
+def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
+    cluster = topology(
         ctx.args.redis_image, f"{ctx.args.container_prefix}-{secrets.token_hex(3)}"
     )
     ctx.clusters.append(cluster)
@@ -1510,6 +1511,8 @@ def scenario_cluster(ctx, name, fault, heal):
     load = None
     try:
         env = {"REDIS_MODE": "cluster", "REDIS_WAIT_REPLICAS": "1"}
+        if isinstance(cluster, RedisSentinel):
+            env.update(cluster.environment())
         server = start_server(ctx, name, cluster.seeds(), config=upstream.config(), extra_env=env)
         server.wait_ready()
         token, _ = server.login()
@@ -1584,8 +1587,12 @@ def scenario_cluster(ctx, name, fault, heal):
         heal(cluster, victim)
         wait_until(lambda: (victim, "replica", replica, False) in cluster.topology(), 30,
                    "the old master did not rejoin as a replica")
+        if isinstance(cluster, RedisSentinel):
+            cluster.forbid_old_writes(victim)
         wait_until(settled(server, token), 5, "the rejoined replica disturbed the traffic")
         time.sleep(0.5)
+        if isinstance(cluster, RedisSentinel):
+            cluster.verify_old_unused(victim)
     finally:
         if load:
             load.stop()
@@ -1693,6 +1700,18 @@ def scenario_durable_cleanup(ctx):
     return scenario_summary("durable-cleanup")
 
 
+def scenario_sentinel_failover(ctx):
+    return scenario_cluster(ctx, "sentinel-failover",
+                            lambda nodes, port: nodes.kill(port),
+                            lambda nodes, port: nodes.start(port), RedisSentinel)
+
+
+def scenario_sentinel_silent_failover(ctx):
+    return scenario_cluster(ctx, "sentinel-silent-failover",
+                            lambda nodes, port: nodes.pause(port),
+                            lambda nodes, port: nodes.unpause(port), RedisSentinel)
+
+
 def scenario_summary(name, disturbance=0, recovery=0, final="healthy"):
     return {
         "name": name,
@@ -1733,7 +1752,8 @@ def main():
         "--scenarios",
         default=(
             "restart,empty,partition,memory-full,absent-at-startup,incompatible,durable-cleanup,"
-            "replicated-logout,cluster-failover,cluster-silent-failover"
+            "replicated-logout,cluster-failover,cluster-silent-failover,"
+            "sentinel-failover,sentinel-silent-failover"
         ),
         help="comma-separated scenario names, all by default",
     )
@@ -1752,6 +1772,8 @@ def main():
         "replicated-logout": scenario_replicated_logout,
         "cluster-failover": scenario_cluster_failover,
         "cluster-silent-failover": scenario_cluster_silent_failover,
+        "sentinel-failover": scenario_sentinel_failover,
+        "sentinel-silent-failover": scenario_sentinel_silent_failover,
     }
     selected = [name.strip() for name in args.scenarios.split(",") if name.strip()]
     unknown = sorted(set(selected) - scenarios.keys())

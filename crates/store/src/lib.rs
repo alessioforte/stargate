@@ -26,7 +26,8 @@ pub use redis::StreamEntry;
 pub use redis::{Compression, CompressionConfig};
 #[cfg(feature = "redis")]
 pub use redis::{
-    RedisClusterNodes, RedisPoolConfig, RedisReplicationConfig, incompatible_connections,
+    RedisClusterNodes, RedisPoolConfig, RedisReplicationConfig, RedisSentinelNodes,
+    incompatible_connections,
 };
 #[cfg(feature = "redis")]
 pub use redis::{RedisConnection, with_request_budget, with_revocation_retries};

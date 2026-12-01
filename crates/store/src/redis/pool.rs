@@ -1,5 +1,6 @@
 use super::cluster::{ClusterEndpoint, RedisClusterNodes};
 use super::link::{Connector, Failure, Slot};
+use super::sentinel::{RedisSentinelNodes, Sentinel};
 use crate::{StoreError, StoreResult};
 use redis::aio::ConnectionLike;
 use redis::cluster::ClusterClient;
@@ -145,7 +146,7 @@ async fn retry_once<T, F: Future<Output = Result<T, Failure>>>(
 
 enum Endpoint {
     Server { connector: Connector, slot: Slot },
-    Cluster(ClusterEndpoint),
+    Cluster(Box<ClusterEndpoint>),
 }
 
 /// A pool entry that reports application commands to the request's
@@ -195,7 +196,7 @@ impl ConnectionLike for RedisConnection {
                 Endpoint::Server { connector, slot } => retry_once(retry, || {
                     slot.send(connector, async |connection| {
                         crate::observe::command_issued();
-                        connection.req_packed_command(cmd).await
+                        connection.req_packed_command(cmd).await?.extract_error()
                     })
                 })
                 .await
@@ -224,7 +225,10 @@ impl ConnectionLike for RedisConnection {
                         crate::observe::command_issued();
                         connection
                             .req_packed_commands(pipeline, offset, count)
-                            .await
+                            .await?
+                            .into_iter()
+                            .map(Value::extract_error)
+                            .collect()
                     })
                 })
                 .await
@@ -254,7 +258,7 @@ enum Target {
     Server(Connector),
     Cluster {
         nodes: RedisClusterNodes,
-        client: ClusterClient,
+        client: Arc<ClusterClient>,
         connection_timeout: Option<Duration>,
     },
 }
@@ -268,7 +272,7 @@ impl Target {
                     slot: Slot::default(),
                 },
                 Self::Cluster { client, .. } => {
-                    Endpoint::Cluster(ClusterEndpoint::new(client.clone()))
+                    Endpoint::Cluster(Box::new(ClusterEndpoint::new((**client).clone())))
                 }
             }),
             retry_idempotent: false,
@@ -277,7 +281,7 @@ impl Target {
 }
 
 /// Round-robin pool. Connections are opened on demand; only explicitly
-/// idempotent revocation operations may retry a dropped standalone socket.
+/// idempotent revocation operations may retry a dropped standalone or Sentinel socket.
 #[derive(Clone)]
 pub(super) struct RedisPool {
     target: Target,
@@ -302,6 +306,20 @@ impl RedisPool {
         )
     }
 
+    pub(super) fn sentinel(
+        nodes: RedisSentinelNodes,
+        config: RedisPoolConfig,
+    ) -> StoreResult<Self> {
+        let sentinel = Arc::new(Sentinel::new(nodes, &config)?);
+        let settings = AsyncConnectionConfig::new()
+            .set_connection_timeout(config.connection_timeout)
+            .set_response_timeout(config.response_timeout);
+        Self::new(
+            Target::Server(Connector::sentinel(sentinel, settings)),
+            config.pool_size,
+        )
+    }
+
     pub(super) fn cluster(nodes: RedisClusterNodes, config: RedisPoolConfig) -> StoreResult<Self> {
         let client = nodes
             .client(config.connection_timeout, config.response_timeout)
@@ -311,7 +329,7 @@ impl RedisPool {
         Self::new(
             Target::Cluster {
                 nodes,
-                client,
+                client: Arc::new(client),
                 connection_timeout: config.connection_timeout,
             },
             config.pool_size,
@@ -358,11 +376,15 @@ impl RedisPool {
                 connection_timeout,
                 ..
             } => Target::Cluster {
-                client: nodes
-                    .client(*connection_timeout, Some(response_timeout))
-                    .map_err(|error| {
-                        StoreError::InvalidInput(format!("Invalid Redis Cluster nodes: {error}"))
-                    })?,
+                client: Arc::new(
+                    nodes
+                        .client(*connection_timeout, Some(response_timeout))
+                        .map_err(|error| {
+                            StoreError::InvalidInput(format!(
+                                "Invalid Redis Cluster nodes: {error}"
+                            ))
+                        })?,
+                ),
                 nodes: nodes.clone(),
                 connection_timeout: *connection_timeout,
             },

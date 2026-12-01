@@ -40,6 +40,7 @@ pub(crate) fn connect(config: RedisPoolConfig) -> anyhow::Result<RedisStore> {
     Ok(match super::settings::topology_from_env()? {
         Topology::Standalone(client) => RedisStore::with_client(client, config)?,
         Topology::Cluster(nodes) => RedisStore::with_cluster(nodes, config)?,
+        Topology::Sentinel(nodes) => RedisStore::with_sentinel(nodes, config)?,
     })
 }
 
@@ -333,9 +334,9 @@ mod connect_timeout_tests {
     use std::time::{Duration, Instant};
 
     /// A server that accepts TCP and never answers, so opening a connection
-    /// lasts exactly the connect timeout, in both topologies.
+    /// lasts exactly the connect timeout, in every topology.
     #[test]
-    fn the_connect_timeout_reaches_both_connectors() {
+    fn the_connect_timeout_reaches_every_topology() {
         const EXPECTED: &str = "STARGATE_TEST_REDIS_CONNECT_TIMEOUT";
         if let Ok(expected) = std::env::var(EXPECTED) {
             let mode = std::env::var("REDIS_MODE").unwrap();
@@ -378,20 +379,30 @@ mod connect_timeout_tests {
             ("cluster", Some("-1"), "error"),
             ("cluster", Some(""), "error"),
             ("cluster", Some("1s"), "error"),
-            ("sentinel", None, "error"),
+            ("sentinel", None, "250"),
+            ("sentinel", Some("600"), "600"),
             ("replicated", None, "error"),
         ];
         for (mode, value, expected) in cases {
             for scheme in ["redis", "rediss"] {
                 let url = url.replacen("redis://", &format!("{scheme}://user:secret@"), 1);
                 let output = crate::conf::child_test::run(
-                    "data::store::redis::connect_timeout_tests::the_connect_timeout_reaches_both_connectors",
+                    "data::store::redis::connect_timeout_tests::the_connect_timeout_reaches_every_topology",
                     |command| {
                         command
                             .env(EXPECTED, expected)
                             .env("REDIS_MODE", mode)
-                            .env("REDIS_URL", &url);
-                        for name in ["REDIS_USERNAME", "REDIS_PASSWORD", "REDIS_CA_FILE"] {
+                            .env("REDIS_URL", &url)
+                            .env("REDIS_SENTINEL_URLS", &url)
+                            .env("REDIS_SENTINEL_MASTER", "sessions");
+                        for name in [
+                            "REDIS_USERNAME",
+                            "REDIS_PASSWORD",
+                            "REDIS_CA_FILE",
+                            "REDIS_SENTINEL_USERNAME",
+                            "REDIS_SENTINEL_PASSWORD",
+                            "REDIS_SENTINEL_CA_FILE",
+                        ] {
                             command.env_remove(name);
                         }
                         match value {

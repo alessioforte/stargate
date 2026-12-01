@@ -23,6 +23,8 @@ bucket, so every request meets the failover.
 | `replicated-logout` | With replica confirmation enabled, missing acknowledgments produce either an error or a warning according to settings. A successful logout stays revoked after promotion, including for the old refresh token. The first request after the endpoint switch logs out a session created before the promotion, without warm-up traffic, and confirms the deletion on the new replica. A reply-loss test then pauses that replica and drops the socket after Redis executes a deletion: both single-key and session-shaped transaction retries must report a replication shortfall rather than falsely confirm the stale replica. A subsequent logout everywhere revokes all three sessions on the promoted primary and reports the missing replica acknowledgment with `503`. |
 | `cluster-failover` | Under load, the master process is killed. Until its replica accepts writes, every request is served or fails as documented: traffic checks within the shared 250ms budget, security state with `503` and `Retry-After` within one second, never `401` or `500`. Stargate then recovers without a restart, a session replicated before the failure stays valid, a logout confirmed by the replica stays revoked, and the old master rejoins as a replica without disturbing traffic. |
 | `cluster-silent-failover` | The same, with the master paused instead: its sockets stay open and no reply arrives, as after a host or network loss. |
+| `sentinel-failover` | The same crash checks through Sentinel discovery on one primary, two replicas and three Sentinels, with separate authentication. The returning old primary rejects Stargate writes; no ACL failures or Stargate connections may remain there. |
+| `sentinel-silent-failover` | The same Sentinel checks, with the primary paused while sockets remain open. |
 
 The report records recovery per endpoint when the workload can probe it
 continuously. The first successful traffic check of the process under load must
@@ -173,3 +175,16 @@ the workers drain the queue, both cached credentials are gone and the deleted
 key cannot authenticate. PostgreSQL claim tests also hold one execution open
 and verify another worker cannot own that same row. The `recovery` Rust tests
 exercise constructor retries with a lost EVAL reply and fresh generation values.
+
+## Sentinel failover
+
+The default run also includes `sentinel-failover` and
+`sentinel-silent-failover`, using one primary, two replicas and three Sentinel
+processes. Sentinel and Redis have separate authentication. The same load,
+budget, fail-closed security-state, session retention and confirmed-logout
+checks used for Cluster run against the production Sentinel pool. Recovery is
+measured from the first successful direct write on the promoted replica.
+The returning old primary denies writes to Stargate's ACL user; the bench
+requires an empty ACL log and no Stargate connections there after recovery.
+
+Run only these scenarios with `--scenarios sentinel-failover,sentinel-silent-failover`.

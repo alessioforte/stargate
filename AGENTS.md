@@ -164,10 +164,16 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   share the same pool; URL credentials cannot be combined with separate fields.
   `REDIS_MODE=standalone` (default) uses one endpoint; `cluster` reads comma-separated
   seed URLs from `REDIS_URL`, discovers all nodes and routes to the master of each
-  slot. Other modes (including Sentinel) fail startup. Each pool entry keeps one
+  slot. `sentinel` resolves `REDIS_SENTINEL_MASTER` through the comma-separated
+  `REDIS_SENTINEL_URLS`, verifies `ROLE` and closes every old-primary socket
+  when discovery changes primary. Reconnection and `READONLY` resolve again.
+  Sentinel authentication (`REDIS_SENTINEL_USERNAME` / `_PASSWORD`) and TLS
+  (`REDIS_SENTINEL_CA_FILE`, verified `rediss://`) are separate from Redis.
+  In Sentinel mode `REDIS_URL` supplies Redis database/credentials/TLS, with
+  its address replaced by discovery. Other modes fail startup. Each pool entry keeps one
   socket per node; confirmation adds a separate entry. All seeds use the same
   credentials, TLS mode and database 0. Redirects and refused commands may retry;
-  commands with lost replies are not replayed by the Cluster client. On standalone
+  commands with lost replies are not replayed by the Cluster client. On standalone and Sentinel
   Redis, explicitly idempotent revocations and the reads in their registry flow
   may reconnect once after a dropped socket (see the retry rules below).
   Node sockets use the same
@@ -196,7 +202,7 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   internal failures stay `500`. Optional replication confirmation
   uses a separate pool connection and a plain pipeline containing the security
   write and `WAIT`. It covers session logout/revocation, token revocation and
-  revoked API key cache deletion. Standalone `set_confirmed`, `delete_confirmed`
+  revoked API key cache deletion. Standalone and Sentinel `set_confirmed`, `delete_confirmed`
   and confirmed transactions of only unconditional deletions may reconnect once
   after a dropped socket, even with confirmation disabled. Every deletion forces
   propagation even when the key is already absent; a retry resends the whole
@@ -1252,7 +1258,9 @@ the same logical columns on PostgreSQL and SQLite.
 | `POSTGRES_CREATE_DATABASE`                                                             | true                                   | true/false; false skips maintenance DB access and CREATE DATABASE                                                                   |
 | `DB_POOL_MAX`                                                                          | 20                                     | Positive maximum connections in each SQL pool; invalid values stop startup                                                                                                |
 | `DB_MIGRATE_ON_START`                                                                  | true                                   | true/false; false checks the schema without migrating; run `stargate db migrate` separately                                         |
-| `REDIS_MODE` | standalone | `standalone` or `cluster`; other values fail startup |
+| `REDIS_MODE` | standalone | `standalone`, `cluster` or `sentinel`; other values fail startup |
+| `REDIS_SENTINEL_URLS` / `_MASTER` | - | Required Sentinel seed URLs and monitored service name in sentinel mode |
+| `REDIS_SENTINEL_USERNAME` / `_PASSWORD` / `_CA_FILE` | - | Separate Sentinel credentials and private TLS roots; CA requires rediss:// seeds |
 | `REDIS_URL` | redis://localhost:6379 | One endpoint, or comma-separated seed URLs in cluster mode; `rediss://` verifies TLS |
 | `REDIS_CONNECT_TIMEOUT_MS` | 250 | Positive milliseconds for each connection opening, TCP/TLS/authentication included; request budgets also apply |
 | `REDIS_KEY_PREFIX` | empty | Literal prefix before the `stargate:v1:` schema root, including limiter Lua keys; braces are rejected; excludes audit stream names. Coordinate changes across replicas (`docs/redis-keys.md`). |
