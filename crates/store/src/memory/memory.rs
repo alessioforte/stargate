@@ -423,12 +423,13 @@ impl MemoryStore {
 
     fn holds(&self, requirement: &Requirement, now: DateTime<Utc>) -> StoreResult<bool> {
         let Some(entry) = self.data.get(requirement.key()) else {
-            return Ok(false);
+            return Ok(matches!(requirement, Requirement::Absent(_)));
         };
         if self.store_value_is_expired_at(entry.value(), now) {
-            return Ok(false);
+            return Ok(matches!(requirement, Requirement::Absent(_)));
         }
         match (requirement, entry.value()) {
+            (Requirement::Absent(_), _) => Ok(false),
             (Requirement::Exists(_), _) => Ok(true),
             (Requirement::Equals(_, expected), StoreValue::Simple(current, _)) => {
                 Ok(current.as_ref() == expected.as_slice())
@@ -446,6 +447,32 @@ impl MemoryStore {
                     StoreValue::Simple(value.as_slice().into(), expiration),
                 );
                 self.stats.sets.fetch_add(1, Ordering::Relaxed);
+            }
+            Write::Persist(key, value) => {
+                self.data.insert(
+                    key.clone(),
+                    StoreValue::Simple(value.as_slice().into(), None),
+                );
+                self.stats.sets.fetch_add(1, Ordering::Relaxed);
+            }
+            Write::HashSet(key, field, value, ttl) => {
+                let mut entry = self
+                    .data
+                    .entry(key.clone())
+                    .or_insert_with(|| StoreValue::Hash(new_hash(), None));
+                if self.store_value_is_expired_at(entry.value(), now) {
+                    *entry = StoreValue::Hash(new_hash(), None);
+                }
+                if let StoreValue::Hash(fields, _) = entry.value() {
+                    fields.insert(
+                        field.clone(),
+                        (
+                            value.as_slice().into(),
+                            self.expiration_from_ttl(Some(*ttl)),
+                        ),
+                    );
+                    self.stats.hash_sets.fetch_add(1, Ordering::Relaxed);
+                }
             }
             Write::Replace(key, value) => {
                 if let Some(mut entry) = self.data.get_mut(key)
@@ -1165,14 +1192,49 @@ impl Store for MemoryStore {
                 return Ok(false);
             }
         }
+        for write in &transaction.writes {
+            if let Write::HashSet(key, ..) = write
+                && let Some(entry) = self.data.get(key)
+                && !self.store_value_is_expired_at(entry.value(), now)
+                && !matches!(entry.value(), StoreValue::Hash(..))
+            {
+                return Err(self.wrong_type_error());
+            }
+        }
         // One tag per transaction: every key it creates is admitted together,
         // and a refused transaction writes nothing.
         let created = transaction
             .writes
             .iter()
             .filter_map(|write| match write {
-                Write::Set(key, value, _) if !self.data.contains_key(key) => {
+                Write::Set(key, value, _) | Write::Persist(key, value)
+                    if !self.data.contains_key(key) =>
+                {
                     Some((key, slot_size(key) + ARC_HEADER_BYTES + value.len()))
+                }
+                Write::HashSet(key, field, value, _) => {
+                    let entry = self.data.get(key);
+                    let fields = entry.as_ref().and_then(|entry| match entry.value() {
+                        StoreValue::Hash(fields, _)
+                            if !self.store_value_is_expired_at(entry.value(), now) =>
+                        {
+                            Some(fields)
+                        }
+                        _ => None,
+                    });
+                    if fields.is_some_and(|fields| fields.contains_key(field)) {
+                        return None;
+                    }
+                    let bytes = field_size(field, &value.as_slice().into());
+                    Some((
+                        key,
+                        bytes
+                            + if fields.is_none() {
+                                slot_size(key) + HASH_SHARDS * HASH_SHARD_BYTES
+                            } else {
+                                0
+                            },
+                    ))
                 }
                 _ => None,
             })

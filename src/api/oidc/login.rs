@@ -77,8 +77,8 @@ pub async fn post_login(req: Request) -> Response {
     });
     let username = form.username.as_deref().unwrap_or_default();
     let password = form.password.as_deref().unwrap_or_default();
-    let user = match verify_login_password(&client, username, password).await {
-        Ok((user, _)) => user,
+    let (user, generation) = match verify_login_password(&client, username, password).await {
+        Ok((user, _, generation)) => (user, generation),
         Err(error) if error.code == ErrorCode::AuthStateUnavailable => {
             return error.into_response();
         }
@@ -93,14 +93,23 @@ pub async fn post_login(req: Request) -> Response {
 
     let auth_time = chrono::Utc::now().timestamp() as usize;
     let password = vec![oidc::authentication::AMR_PASSWORD.to_string()];
-    let session =
-        match issue_password_session(user, auth_time, None, password, &client, secure).await {
-            Ok(session) => session,
-            Err(error) if error.code == ErrorCode::AuthStateUnavailable => {
-                return OAuthErrorResponse::from(error).into_response();
-            }
-            Err(error) => return back_to_login(page(), login_error_code(&error)),
-        };
+    let session = match issue_password_session(
+        user,
+        auth_time,
+        None,
+        password,
+        &client,
+        secure,
+        &generation,
+    )
+    .await
+    {
+        Ok(session) => session,
+        Err(error) if error.code == ErrorCode::AuthStateUnavailable => {
+            return OAuthErrorResponse::from(error).into_response();
+        }
+        Err(error) => return back_to_login(page(), login_error_code(&error)),
+    };
 
     let mut response = see_other(&interactions::resume_path(&id));
     for cookie in session.headers().get_all(SET_COOKIE) {

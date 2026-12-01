@@ -546,6 +546,13 @@ changes in its own command: a session is indexed before its tokens exist,
 renewal extends the entry first and revocation removes it last, so an entry may
 outlive its session but a usable session is always indexed. `revoke_claims`
 ends a refresh token's (or `jti`-less token's) session through the registry.
+Password logins read the persistent per-user `{u:<user_id>}:login-generation`
+before loading their credential. Full revocation atomically replaces that generation
+and deletes `login-known` before reading the session index. After registration and
+reconciliation, a password login compares its generation and records its client
+network in one transaction before returning tokens. A stale login fails with invalid
+credentials and revokes its newly registered session. Pending login MFA challenges
+carry the generation through completion; JSON and OAuth form logins use the same fence.
 User-delegated OAuth access tokens need a `sid` for a live session owned by the
 token's `sub_id` on the admin API, profile, UserInfo, introspection, and gateway.
 The record must be unexpired and the versioned subject under the same `sid` must
@@ -1014,6 +1021,11 @@ Password reset and expired-password completion consume the pending request befor
 writing the new password and revoke all of the user's login sessions, forgetting
 every address recognized by the login guard. Linked OAuth
 refresh families are rejected and removed when used after the session ends.
+Every password reset/change (including expired-password completion) advances the
+login generation through `revoke_all_sessions` after writing the credential and
+before reading the index. A login that checked the previous password, including a
+pending MFA login, cannot restore a session or recognized network after the revocation.
+Generation reads and confirmation fail closed with `503 auth.state_unavailable`.
 Reset, signup email-verification and signup completion JWTs require separate
 purpose types (`pwd_reset`, `signup_verification`, `signup`); untyped tokens are
 rejected. Each credential token lasts one hour and carries its own `jti`.

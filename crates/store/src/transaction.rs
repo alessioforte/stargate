@@ -20,12 +20,15 @@ pub struct Transaction {
 #[derive(Debug)]
 pub(crate) enum Requirement {
     Exists(String),
+    Absent(String),
     Equals(String, Vec<u8>),
 }
 
 #[derive(Debug)]
 pub(crate) enum Write {
     Set(String, Vec<u8>, u64),
+    Persist(String, Vec<u8>),
+    HashSet(String, String, Vec<u8>, u64),
     /// Only after an `Equals` requirement on the same key, which guarantees
     /// the key exists and keeps an expiry to preserve.
     Replace(String, Vec<u8>),
@@ -36,7 +39,7 @@ pub(crate) enum Write {
 impl Requirement {
     pub(crate) fn key(&self) -> &str {
         match self {
-            Self::Exists(key) | Self::Equals(key, _) => key,
+            Self::Exists(key) | Self::Absent(key) | Self::Equals(key, _) => key,
         }
     }
 }
@@ -45,6 +48,8 @@ impl Write {
     pub(crate) fn key(&self) -> &str {
         match self {
             Self::Set(key, ..)
+            | Self::Persist(key, _)
+            | Self::HashSet(key, ..)
             | Self::Replace(key, _)
             | Self::Expire(key, _)
             | Self::Delete(key) => key,
@@ -73,6 +78,40 @@ impl Transaction {
     pub fn require_equal<T: SerializeValue>(mut self, key: &str, value: &T) -> StoreResult<Self> {
         self.requirements
             .push(Requirement::Equals(key.to_owned(), encode(value)?));
+        Ok(self)
+    }
+
+    /// Require `key` to be absent.
+    pub fn require_absent(mut self, key: &str) -> Self {
+        self.requirements.push(Requirement::Absent(key.to_owned()));
+        self
+    }
+
+    /// Store a value without expiration, for a revocation generation that
+    /// must never return to its initial (absent) state.
+    pub fn persist<T: SerializeValue>(mut self, key: &str, value: &T) -> StoreResult<Self> {
+        self.writes
+            .push(Write::Persist(key.to_owned(), encode(value)?));
+        Ok(self)
+    }
+
+    /// Store a hash field with its own lifetime.
+    pub fn hset<T: SerializeValue>(
+        mut self,
+        key: &str,
+        field: &str,
+        value: &T,
+        ttl: u64,
+    ) -> StoreResult<Self> {
+        if field.trim().is_empty() {
+            return Err(StoreError::InvalidInput("Field cannot be empty".into()));
+        }
+        self.writes.push(Write::HashSet(
+            key.to_owned(),
+            field.to_owned(),
+            encode(value)?,
+            ttl,
+        ));
         Ok(self)
     }
 
@@ -128,11 +167,33 @@ impl Transaction {
                 )));
             }
         }
-        if self
-            .writes
-            .iter()
-            .any(|write| matches!(write, Write::Set(_, _, 0) | Write::Expire(_, 0)))
-        {
+        // A hash write must not encounter a value type introduced by an
+        // earlier write in this transaction. Reject mixed value kinds before
+        // applying anything, including in Redis where Lua has no rollback.
+        for write in &self.writes {
+            if let Write::HashSet(key, ..) = write
+                && self.writes.iter().any(|other| {
+                    other.key() == key
+                        && matches!(
+                            other,
+                            Write::Set(..)
+                                | Write::Persist(..)
+                                | Write::Replace(..)
+                                | Write::Delete(..)
+                        )
+                })
+            {
+                return Err(StoreError::InvalidInput(
+                    "Hash and simple writes cannot share a transaction key".into(),
+                ));
+            }
+        }
+        if self.writes.iter().any(|write| {
+            matches!(
+                write,
+                Write::Set(_, _, 0) | Write::HashSet(_, _, _, 0) | Write::Expire(_, 0)
+            )
+        }) {
             return Err(StoreError::InvalidInput("TTL cannot be zero".to_string()));
         }
         Ok(())
@@ -142,6 +203,57 @@ impl Transaction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "memory")]
+    #[tokio::test]
+    async fn revocation_fences_hash_writes() {
+        use crate::{MemoryStore, Store};
+        let store = MemoryStore::new();
+        let generation = keys::account::login_generation("fenced-user");
+        let known = keys::account::login_known("fenced-user");
+        let initial = Transaction::new()
+            .require_absent(&generation)
+            .hset(&known, "2001:db8::/64", &1, 60)
+            .unwrap();
+        assert!(store.commit(&initial).await.unwrap());
+        let revoke = Transaction::new()
+            .persist(&generation, &1)
+            .unwrap()
+            .delete(&known);
+        assert!(store.commit(&revoke).await.unwrap());
+        assert!(!store.commit(&initial).await.unwrap());
+        assert_eq!(store.hlen(&known).await.unwrap(), 0);
+        let current = Transaction::new()
+            .require_equal(&generation, &1)
+            .unwrap()
+            .hset(&known, "2001:db8::/64", &2, 60)
+            .unwrap();
+        assert!(store.commit(&current).await.unwrap());
+        assert_eq!(
+            store.hget::<i32>(&known, "2001:db8::/64").await.unwrap(),
+            Some(2)
+        );
+        assert!(
+            Transaction::new()
+                .persist(&known, &3)
+                .unwrap()
+                .hset(&known, "field", &4, 60)
+                .unwrap()
+                .validate()
+                .is_err()
+        );
+        // A bad hash type is rejected before the preceding persistent write.
+        let bad = Transaction::new()
+            .persist(&known, &3)
+            .unwrap()
+            .hset(&generation, "field", &4, 60)
+            .unwrap();
+        assert!(store.commit(&bad).await.is_err());
+        assert_eq!(
+            store.hget::<i32>(&known, "2001:db8::/64").await.unwrap(),
+            Some(2)
+        );
+    }
 
     #[test]
     fn keys_must_share_one_hash_tag() {

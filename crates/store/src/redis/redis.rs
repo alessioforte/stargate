@@ -328,6 +328,7 @@ impl RedisStore {
         for requirement in &transaction.requirements {
             keys.push(self.prefixed_key(requirement.key()).into_owned());
             let (kind, value) = match requirement {
+                Requirement::Absent(_) => ("absent", Vec::new()),
                 Requirement::Exists(_) => ("exists", Vec::new()),
                 Requirement::Equals(_, value) => ("equals", encode(value)?),
             };
@@ -337,6 +338,8 @@ impl RedisStore {
             keys.push(self.prefixed_key(write.key()).into_owned());
             let (kind, value, ttl) = match write {
                 Write::Set(_, value, ttl) => ("set", encode(value)?, *ttl),
+                Write::Persist(_, value) => ("persist", encode(value)?, 0),
+                Write::HashSet(_, _, value, ttl) => ("hset", encode(value)?, *ttl),
                 Write::Replace(_, value) => ("replace", encode(value)?, 0),
                 Write::Expire(_, ttl) => ("expire", Vec::new(), *ttl),
                 Write::Delete(_) => ("delete", Vec::new(), 0),
@@ -345,6 +348,10 @@ impl RedisStore {
                 kind.as_bytes().to_vec(),
                 value,
                 ttl.to_string().into_bytes(),
+                match write {
+                    Write::HashSet(_, field, ..) => field.as_bytes().to_vec(),
+                    _ => Vec::new(),
+                },
             ]);
         }
         Ok((keys, args))

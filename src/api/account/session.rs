@@ -56,9 +56,18 @@ pub(crate) async fn issue_password_session(
     amr: Vec<String>,
     client: &str,
     secure: bool,
+    generation: &crate::iam::auth::login_generation::LoginGeneration,
 ) -> Result<Response, ErrorResponse> {
-    let user_id = user.id.clone();
-    let response = issue_user_session(user, auth_time, requested_org_id, amr, secure).await?;
-    crate::iam::auth::login_guard::record_success(&user_id, client).await;
-    Ok(response)
+    session_response(
+        crate::iam::sess::issuance::start_password_session(
+            user,
+            auth_time,
+            requested_org_id,
+            amr,
+            client,
+            generation,
+        )
+        .await?,
+        secure,
+    )
 }

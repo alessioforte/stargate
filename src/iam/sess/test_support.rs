@@ -4,6 +4,8 @@ use tokio::sync::Notify;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stage {
+    PasswordVerified,
+    LoginConfirmation,
     Registration,
     Indexed,
     RecordWrite,

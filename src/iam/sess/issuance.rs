@@ -21,6 +21,34 @@ pub async fn start_user_session(
     requested_org_id: Option<&str>,
     amr: Vec<String>,
 ) -> Result<IssuedSession, ErrorResponse> {
+    start_session(user, auth_time, requested_org_id, amr, None).await
+}
+
+pub(crate) async fn start_password_session(
+    user: db::ent::User,
+    auth_time: usize,
+    requested_org_id: Option<&str>,
+    amr: Vec<String>,
+    client: &str,
+    generation: &crate::iam::auth::login_generation::LoginGeneration,
+) -> Result<IssuedSession, ErrorResponse> {
+    start_session(
+        user,
+        auth_time,
+        requested_org_id,
+        amr,
+        Some((client, generation)),
+    )
+    .await
+}
+
+async fn start_session(
+    user: db::ent::User,
+    auth_time: usize,
+    requested_org_id: Option<&str>,
+    amr: Vec<String>,
+    password_login: Option<(&str, &crate::iam::auth::login_generation::LoginGeneration)>,
+) -> Result<IssuedSession, ErrorResponse> {
     let org = registry::resolve_org_context(&user, requested_org_id).await?;
 
     let mut subject = Subject::from(user.clone());
@@ -78,7 +106,31 @@ pub async fn start_user_session(
         if let Err(revoke_error) = registry::revoke_session(&sid).await {
             tracing::error!(sid, %revoke_error, "Failed to revoke an unconfirmed session");
         }
+        if let Some((_, generation)) = password_login {
+            generation.check(&user.id).await?;
+        }
         return Err(error);
+    }
+
+    if let Some((client, generation)) = password_login {
+        let confirmed = crate::iam::auth::login_guard::record_success(&user.id, client, generation)
+            .await
+            .map_err(ErrorResponse::from)
+            .and_then(|current| {
+                if current {
+                    Ok(())
+                } else {
+                    Err(ErrorResponse::new(
+                        crate::err::ErrorCode::AuthInvalidCredentials,
+                    ))
+                }
+            });
+        if let Err(error) = confirmed {
+            if let Err(revoke_error) = registry::revoke_session(&sid).await {
+                tracing::error!(sid, %revoke_error, "Failed to revoke an unconfirmed password session");
+            }
+            return Err(error);
+        }
     }
 
     Ok(IssuedSession {

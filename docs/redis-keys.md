@@ -67,6 +67,7 @@ IPv4-mapped address (`::ffff:203.0.113.7`) counts as its IPv4 form.
 | `{ip:<net>}:login-attempts` | Reserved password attempts from one client network | 5 min from the first reservation |
 | `{u:<user_id>}:login-attempts:<net>` | Reserved password attempts against a user from one client network | 5 min from the first reservation |
 | `{id:<identifier hash>}:login-attempts:<net>` | Reserved password attempts for an unknown identifier from one client network | 5 min from the first reservation |
+| `{u:<user_id>}:login-generation` | Full-revocation fence for password logins and pending login MFA | persistent; replaced on every full revocation |
 | `{u:<user_id>}:login-known` | Recognized client networks of completed password logins (network → deadline) | per-field TTL, 30 days renewed on completed password login |
 | `{u:<user_id>}:login-attempts` | Account-wide password attempts and backoff timestamp | 5 min from the last reservation |
 | `{id:<identifier hash>}:login-attempts` | Password attempts and backoff for an unknown identifier across addresses | 5 min from the last reservation |
@@ -109,6 +110,22 @@ account-wide backoff bucket. Both network-related buckets are always enforced.
 Deleting the `login-known` hash forgets every recognized network of the account
 in one command, with no `SCAN` or per-network index.
 
+Password login reads `login-generation` before loading its SQL credential and
+checks it again after Argon2. Pending MFA carries that value. After indexing and
+reconciling its new session, login compares the generation and writes its
+`login-known` field in one transaction. A mismatch rejects the login with invalid
+credentials and deletes the unconfirmed session. Full revocation replaces the
+generation and deletes `login-known` atomically, before reading the session index;
+it also covers password reset/change and expired-password completion. Thus a
+revocation either finds the session or prevents its confirmation, and a delayed
+login cannot restore a forgotten network. Missing generation means no prior full
+revocation. The marker has no expiry: expiring it could make an arbitrarily delayed
+login appear current again. Keep it until the user is permanently removed and no
+in-flight authentication remains; never clear it during ordinary state cleanup.
+Generation reads and confirmation are security state operations and fail closed
+when the store is unavailable. The in-memory backend admits a revocation marker
+even at its memory limit, like JWT revocations.
+
 ## Redis Cluster rules
 
 - A command, Lua script or transaction may only touch keys with the same tag.
@@ -131,11 +148,13 @@ in one command, with no `SCAN` or per-network index.
 ## Memory policy
 
 Run Redis with `maxmemory` set and `maxmemory-policy noeviction`. Stargate sets
-an expiry on its security state (sessions, revocations, OAuth state, counters),
+an expiry on most security state (sessions, JWT revocations, OAuth state, counters),
 so the `volatile-*` policies can evict it as well as the `allkeys-*` ones.
 Evicting a session signs its user out. Evicting a revocation
 (`{j:<jti>}:revoked`) makes the revoked token valid again until the token's own
-expiry, and evicting a login-guard counter resets a brute-force budget. Redis
+expiry. Evicting a persistent `login-generation` marker can let an old, paused
+password login confirm after a revocation; evicting a login-guard counter resets
+a brute-force budget. Redis
 itself starts with `noeviction` and no bound (`maxmemory 0`), and many managed
 services start with `volatile-lru`, so set both explicitly.
 
