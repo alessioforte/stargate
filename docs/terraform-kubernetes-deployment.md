@@ -416,9 +416,10 @@ Verify that:
 5. the Console returns to `/stargate/auth/callback`;
 6. terminating one pod does not invalidate sessions or OAuth state.
 
-The readiness probe `/readyz` checks PostgreSQL and Redis in cluster mode.
-Startup and liveness use `/livez`, which has no external dependency checks. See
-[Health and readiness probes](health-probes.md) for semantics and shutdown timing.
+The readiness probe `/readyz` checks only PostgreSQL in cluster mode; Redis does
+not gate readiness. Startup and liveness use `/livez`, which has no external
+dependency checks. See [Health and readiness probes](health-probes.md) for
+semantics and shutdown timing.
 
 ## Chart guarantees
 
@@ -427,7 +428,8 @@ Chart `0.2.0` provides:
 - release-scoped ConfigMaps, Secrets, PVCs, and workload names;
 - ConfigMap rejection for known sensitive keys;
 - existing Secret/ConfigMap/PVC integration;
-- fixed container port and named Service target port;
+- fixed container port and named Service target port for the implicit listener;
+  declared listeners get one port and one ClusterIP Service each;
 - profile-aware persistence and update strategy;
 - gateway configuration and policy mounting;
 - Secret-backed JWT signing keys shared by every replica;

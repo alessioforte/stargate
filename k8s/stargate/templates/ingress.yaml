@@ -18,6 +18,8 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   rules:
+    {{- $service := include "stargate.planeServiceName" (dict "root" . "plane" "identity") }}
+    {{- $port := include "stargate.planeServicePort" (dict "root" . "plane" "identity") }}
     {{- range .Values.ingress.hosts }}
     - host: {{ .host | quote }}
       http:
@@ -27,9 +29,9 @@ spec:
             pathType: {{ .pathType }}
             backend:
               service:
-                name: {{ include "stargate.fullname" $ }}
+                name: {{ $service }}
                 port:
-                  number: {{ $.Values.service.port }}
+                  number: {{ $port }}
           {{- end }}
     {{- end }}
 {{- end }}

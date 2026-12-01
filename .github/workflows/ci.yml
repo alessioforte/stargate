@@ -198,6 +198,8 @@ jobs:
         run: |
           fails() { if helm template check "$CHART" "$@" > /dev/null 2>&1; then echo "expected failure: $*"; exit 1; fi; }
           fails -f "$CHART/values-traefik.yaml" --set traefik.adminAllowList.enabled=true
+          fails -f "$CHART/values-traefik.yaml" --set networkPolicy.enabled=false
+          fails -f "$CHART/values-traefik.yaml" --set traefik.adminHost=
           fails --set migrations.job.enabled=true
           fails --set gatewayConfig.importOnUpgrade=true
           fails -f "$CHART/values-traefik.yaml" --set ingress.enabled=true

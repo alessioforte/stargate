@@ -1,5 +1,14 @@
 {{- if .Values.traefik.enabled }}
 {{- include "stargate.validateValues" . -}}
+{{- $identity := include "stargate.planeServiceName" (dict "root" . "plane" "identity") -}}
+{{- $gateway := include "stargate.planeServiceName" (dict "root" . "plane" "gateway") -}}
+{{- $admin := include "stargate.planeServiceName" (dict "root" . "plane" "admin") -}}
+{{- $adminHost := include "stargate.adminHost" . -}}
+{{- $adminSeparate := ne (lower $adminHost) (lower .Values.traefik.identityHost) -}}
+{{- $adminInternal := .Values.traefik.adminEntryPoint -}}
+{{- $splitAdmin := and .Values.listeners (ne $admin $identity) -}}
+{{- $adminPaths := or .Values.traefik.adminAllowList.enabled $splitAdmin -}}
+{{- $excludeAdminPaths := and (not $adminInternal) (not $adminSeparate) $adminPaths -}}
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
@@ -10,16 +19,24 @@ spec:
   entryPoints:
     {{- toYaml .Values.traefik.entryPoints | nindent 4 }}
   routes:
-    {{- if .Values.traefik.adminAllowList.enabled }}
+    {{- if and (not $adminInternal) $adminSeparate }}
+    - kind: Rule
+      match: {{ printf "Host(`%s`)" $adminHost | quote }}
+      priority: 30
+      {{- include "stargate.ingressRouteMiddlewares" (dict "root" . "admin" .Values.traefik.adminAllowList.enabled) | nindent 6 }}
+      services:
+        {{- include "stargate.ingressRouteService" (dict "root" . "name" $admin "scheme" "http") | nindent 8 }}
+    {{- end }}
+    {{- if and (not $adminInternal) (not $adminSeparate) $adminPaths }}
     - kind: Rule
       match: {{ printf "Host(`%s`) && %s" .Values.traefik.identityHost (include "stargate.adminPathRule" .) | quote }}
       priority: 30
-      {{- include "stargate.ingressRouteMiddlewares" (dict "root" . "admin" true) | nindent 6 }}
+      {{- include "stargate.ingressRouteMiddlewares" (dict "root" . "admin" .Values.traefik.adminAllowList.enabled) | nindent 6 }}
       services:
-        {{- include "stargate.ingressRouteService" (dict "root" . "scheme" "http") | nindent 8 }}
+        {{- include "stargate.ingressRouteService" (dict "root" . "name" $admin "scheme" "http") | nindent 8 }}
     {{- end }}
     - kind: Rule
-      {{- if .Values.traefik.adminAllowList.enabled }}
+      {{- if $excludeAdminPaths }}
       match: {{ printf "Host(`%s`) && !%s" .Values.traefik.identityHost (include "stargate.adminPathRule" .) | quote }}
       {{- else }}
       match: {{ printf "Host(`%s`)" .Values.traefik.identityHost | quote }}
@@ -27,7 +44,7 @@ spec:
       priority: 10
       {{- include "stargate.ingressRouteMiddlewares" (dict "root" . "admin" false) | nindent 6 }}
       services:
-        {{- include "stargate.ingressRouteService" (dict "root" . "scheme" "http") | nindent 8 }}
+        {{- include "stargate.ingressRouteService" (dict "root" . "name" $identity "scheme" "http") | nindent 8 }}
     {{- if .Values.traefik.apiHosts }}
     {{- $matches := list }}
     {{- range .Values.traefik.apiHosts }}
@@ -38,7 +55,7 @@ spec:
       priority: 10
       {{- include "stargate.ingressRouteMiddlewares" (dict "root" . "admin" false) | nindent 6 }}
       services:
-        {{- include "stargate.ingressRouteService" (dict "root" . "scheme" "http") | nindent 8 }}
+        {{- include "stargate.ingressRouteService" (dict "root" . "name" $gateway "scheme" "http") | nindent 8 }}
     {{- end }}
     {{- if .Values.traefik.grpc.enabled }}
     {{- range .Values.traefik.apiHosts }}
@@ -47,18 +64,8 @@ spec:
       priority: 20
       {{- include "stargate.ingressRouteMiddlewares" (dict "root" $ "admin" false) | nindent 6 }}
       services:
-        {{- include "stargate.ingressRouteService" (dict "root" $ "scheme" "h2c") | nindent 8 }}
+        {{- include "stargate.ingressRouteService" (dict "root" $ "name" $gateway "scheme" "h2c") | nindent 8 }}
     {{- end }}
     {{- end }}
-  {{- if or .Values.traefik.tls.secretName .Values.traefik.tls.certResolver }}
-  tls:
-    {{- with .Values.traefik.tls.secretName }}
-    secretName: {{ . | quote }}
-    {{- end }}
-    {{- with .Values.traefik.tls.certResolver }}
-    certResolver: {{ . | quote }}
-    {{- end }}
-  {{- else }}
-  tls: {}
-  {{- end }}
+  {{- include "stargate.ingressRouteTls" . | nindent 2 }}
 {{- end }}

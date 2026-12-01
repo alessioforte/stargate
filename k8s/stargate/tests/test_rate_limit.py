@@ -23,18 +23,20 @@ class RateLimitRendering(unittest.TestCase):
         self.assertIn("  rateLimit:\n    average: 20\n    period: \"1s\"\n    burst: 200", result.stdout)
         parsed = routes(result.stdout)
         self.assertEqual(len(parsed), 5)
-        for _, priority, block in parsed:
+        for _, _, block in parsed:
             self.assertEqual(block.count("- name: check-stargate-rate-limit"), 1)
-            if priority == 30:
+            if "check-stargate-admin-allowlist" in block:
                 self.assertLess(block.index("check-stargate-rate-limit"), block.index("check-stargate-admin-allowlist"))
         self.assertNotIn("redis:", result.stdout)
 
     def test_router_count_matches_the_documented_scope(self):
+        # One identity router, one admin router on the internal entrypoint, one
+        # combined API router, and one gRPC router per API host.
         for api_hosts, admin, grpc, expected in [
-            ([], False, False, 1),
-            (["one.example.com", "two.example.com"], False, False, 2),
+            ([], False, False, 2),
+            (["one.example.com", "two.example.com"], False, False, 3),
             (["one.example.com", "two.example.com"], True, False, 3),
-            (["one.example.com", "two.example.com"], False, True, 4),
+            (["one.example.com", "two.example.com"], False, True, 5),
             (["one.example.com", "two.example.com"], True, True, 5),
         ]:
             with self.subTest(api_hosts=api_hosts, admin=admin, grpc=grpc):

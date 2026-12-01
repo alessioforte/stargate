@@ -33,10 +33,78 @@ Chart and resource names.
 {{/* Public identity plus explicitly permitted internal Service names. */}}
 {{- define "stargate.iamHosts" -}}
 {{- $hosts := list (lower .Values.traefik.identityHost) -}}
+{{- if and .Values.traefik.adminHost (ne (lower .Values.traefik.adminHost) (lower .Values.traefik.identityHost)) -}}
+  {{- $hosts = append $hosts (trimSuffix "." (lower .Values.traefik.adminHost)) -}}
+{{- end -}}
 {{- range .Values.traefik.internalIamHosts -}}
   {{- $hosts = append $hosts (trimSuffix "." (lower .)) -}}
 {{- end -}}
 {{- join "," $hosts -}}
+{{- end -}}
+
+{{/* Hostname that serves the Console and the admin plane. */}}
+{{- define "stargate.adminHost" -}}
+{{- default .Values.traefik.identityHost .Values.traefik.adminHost -}}
+{{- end -}}
+
+{{/* Declared listener names in `LISTENERS` order. */}}
+{{- define "stargate.listenerNames" -}}
+{{- $names := list -}}
+{{- range .Values.listeners -}}
+  {{- $names = append $names (lower .name) -}}
+{{- end -}}
+{{- join "," $names -}}
+{{- end -}}
+
+{{/* Service of one declared listener. */}}
+{{- define "stargate.listenerServiceName" -}}
+{{- printf "%s-%s" (include "stargate.fullname" .root) (lower .name) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/* Service that serves a plane: the first declared listener with it, else the implicit one. */}}
+{{- define "stargate.planeServiceName" -}}
+{{- $plane := .plane -}}
+{{- $service := include "stargate.fullname" .root -}}
+{{- $found := false -}}
+{{- range .root.Values.listeners -}}
+  {{- if and (not $found) (has $plane .planes) -}}
+    {{- $found = true -}}
+    {{- $service = include "stargate.listenerServiceName" (dict "root" $.root "name" .name) -}}
+  {{- end -}}
+{{- end -}}
+{{- $service -}}
+{{- end -}}
+
+{{/* Port of the first declared listener that serves a plane, else service.port. */}}
+{{- define "stargate.planeServicePort" -}}
+{{- $plane := .plane -}}
+{{- $port := .root.Values.service.port -}}
+{{- $found := false -}}
+{{- range .root.Values.listeners -}}
+  {{- if and (not $found) (has $plane .planes) -}}
+    {{- $found = true -}}
+    {{- $port = .port -}}
+  {{- end -}}
+{{- end -}}
+{{- $port -}}
+{{- end -}}
+
+{{/* Name and port of the management listener the probes use. */}}
+{{- define "stargate.managementListenerName" -}}
+{{- range .Values.listeners -}}
+  {{- if has "management" .planes -}}{{- .name -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "stargate.managementPort" -}}
+{{- range .Values.listeners -}}
+  {{- if has "management" .planes -}}{{- .port -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Traefik ServersTransport shared by every route to Stargate. */}}
+{{- define "stargate.serversTransportName" -}}
+{{- printf "%s-transport" (include "stargate.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
 {{/*
@@ -270,6 +338,164 @@ Cross-field validation that JSON Schema cannot express.
   {{- fail (printf "unsupported deployment.mode %q: expected \"edge\" or \"cluster\"" $mode) -}}
 {{- end -}}
 
+{{/*
+Declared listeners: each one is a name, a port, its planes, and who may reach
+it. The chart generates the server variables, one Service per listener, the
+per-port NetworkPolicy, and the probes.
+*/}}
+{{- $listeners := default (list) .Values.listeners -}}
+{{- $trustedListener := false -}}
+{{- if $listeners -}}
+  {{- if .Values.trustedProxies -}}
+    {{- fail "trustedProxies is the implicit listener's setting; with listeners set listeners[].trustedProxies" -}}
+  {{- end -}}
+  {{- if not .Values.issuer -}}
+    {{- fail "listeners require issuer: a declared listener does not read PORT, so the server needs JWT_ISSUER explicitly" -}}
+  {{- end -}}
+  {{- if ne .Values.service.type "ClusterIP" -}}
+    {{- fail "service.type is the implicit listener's Service; with listeners every Service is ClusterIP and the ingress exposes them" -}}
+  {{- end -}}
+  {{- $names := list -}}
+  {{- $ports := list -}}
+  {{- $managers := list -}}
+  {{- range $listener := $listeners -}}
+    {{- $name := lower (toString $listener.name) -}}
+    {{- if not (regexMatch "^[a-z][a-z0-9]{0,31}$" $name) -}}
+      {{- fail (printf "listeners: invalid name %q: use 1 to 32 ASCII letters or digits, starting with a letter" $listener.name) -}}
+    {{- end -}}
+    {{- if has $name $names -}}
+      {{- fail (printf "listeners: %q is declared twice (names are compared case-insensitively)" $name) -}}
+    {{- end -}}
+    {{- $names = append $names $name -}}
+    {{- $port := int $listener.port -}}
+    {{- if or (lt $port 1) (gt $port 65535) -}}
+      {{- fail (printf "listeners[%s].port must be between 1 and 65535" $name) -}}
+    {{- end -}}
+    {{- if has $port $ports -}}
+      {{- fail (printf "listeners: port %d is used twice" $port) -}}
+    {{- end -}}
+    {{- $ports = append $ports $port -}}
+    {{- $planes := default (list) $listener.planes -}}
+    {{- if not $planes -}}
+      {{- fail (printf "listeners[%s].planes must name at least one plane" $name) -}}
+    {{- end -}}
+    {{- range $plane := $planes -}}
+      {{- if not (has $plane (list "management" "identity" "admin" "gateway")) -}}
+        {{- fail (printf "listeners[%s].planes: unknown plane %q; expected management, identity, admin, or gateway" $name $plane) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if has "management" $planes -}}
+      {{- if ne (len $planes) 1 -}}
+        {{- fail (printf "listeners[%s]: the management plane must be alone on its listener" $name) -}}
+      {{- end -}}
+      {{- $managers = append $managers $name -}}
+      {{- if and (hasKey $listener "tls") $listener.tls -}}
+        {{- fail (printf "listeners[%s]: the management listener never terminates TLS: probes carry no secret" $name) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if hasKey $listener "ipv6Prefix" -}}
+      {{- $prefix := int $listener.ipv6Prefix -}}
+      {{- if or (lt $prefix 48) (gt $prefix 128) -}}
+        {{- fail (printf "listeners[%s].ipv6Prefix must be between 48 and 128" $name) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if hasKey $listener "maxConnections" -}}
+      {{- if lt (int $listener.maxConnections) 1 -}}
+        {{- fail (printf "listeners[%s].maxConnections must be a positive number of concurrent connections" $name) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if $listener.trustedProxies -}}
+      {{- $trustedListener = true -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if ne (len $managers) 1 -}}
+    {{- fail "listeners require exactly one management-only listener: the chart points startup, liveness, and readiness at it" -}}
+  {{- end -}}
+  {{- if and $trustedListener (not .Values.networkPolicy.enabled) -}}
+    {{- fail "a listener with trustedProxies requires networkPolicy.enabled=true: without a NetworkPolicy anyone reaching the port could forge the client address" -}}
+  {{- end -}}
+  {{- if and $trustedListener .Values.networkPolicy.enabled (not (has "Ingress" .Values.networkPolicy.policyTypes)) -}}
+    {{- fail "a listener with trustedProxies requires Ingress in networkPolicy.policyTypes" -}}
+  {{- end -}}
+  {{- if .Values.networkPolicy.enabled -}}
+    {{- if .Values.networkPolicy.ingress -}}
+      {{- fail "networkPolicy.ingress is the implicit listener's rule list; with listeners every port is restricted by listeners[].clients" -}}
+    {{- end -}}
+    {{- range $listener := $listeners -}}
+      {{- if and $listener.trustedProxies (not $listener.clients) -}}
+        {{- fail (printf "listeners[%s] trusts proxies but declares no clients: restrict its port to the ingress pods" $listener.name) -}}
+      {{- end -}}
+      {{- if and (has "management" $listener.planes) (not $listener.clients) -}}
+        {{- fail (printf "listeners[%s] declares no clients: the NetworkPolicy would deny the kubelet probes" $listener.name) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- range $probe := list "startup" "liveness" "readiness" -}}
+    {{- $value := index $.Values.probes $probe -}}
+    {{- if and $value.enabled (not (get $value "httpGet")) -}}
+      {{- fail (printf "probes.%s must use httpGet: with listeners the chart points it at the management listener" $probe) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if .Values.traefik.enabled -}}
+    {{- $served := list -}}
+    {{- range $listener := $listeners -}}
+      {{- range $plane := $listener.planes -}}
+        {{- $served = append $served $plane -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if not (has "identity" $served) -}}
+      {{- fail "traefik.enabled=true needs a listener that serves the identity plane" -}}
+    {{- end -}}
+    {{- if not (has "admin" $served) -}}
+      {{- fail "traefik.enabled=true needs a listener that serves the admin plane for the Console and /admin" -}}
+    {{- end -}}
+    {{- if and .Values.traefik.apiHosts (not (has "gateway" $served)) -}}
+      {{- fail "traefik.apiHosts need a listener that serves the gateway plane" -}}
+    {{- end -}}
+    {{- $adminHost := lower (include "stargate.adminHost" .) -}}
+    {{- $identityHost := lower .Values.traefik.identityHost -}}
+    {{- if .Values.traefik.adminEntryPoint -}}
+      {{- if eq $adminHost $identityHost -}}
+        {{- fail "traefik.adminEntryPoint requires a separate traefik.adminHost: the identity host keeps /auth and /oauth on the public entrypoint" -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if ne $adminHost $identityHost -}}
+      {{- $identityListener := dict -}}
+      {{- range $listener := $listeners -}}
+        {{- if and (not (get $identityListener "name")) (has "identity" $listener.planes) -}}
+          {{- $_ := set $identityListener "name" $listener.name -}}
+          {{- $_ := set $identityListener "planes" $listener.planes -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if has "admin" (default (list) (get $identityListener "planes")) -}}
+        {{- fail "traefik.adminHost on a separate host requires the admin plane outside the identity listener: /admin and the Console path would stay reachable on the public identity host" -}}
+      {{- end -}}
+      {{- range $host := .Values.traefik.apiHosts -}}
+        {{- if eq (lower $host) $adminHost -}}
+          {{- fail "traefik.adminHost must be distinct from traefik.apiHosts" -}}
+        {{- end -}}
+      {{- end -}}
+      {{- range $host := .Values.traefik.internalIamHosts -}}
+        {{- if eq (trimSuffix "." (lower $host)) (trimSuffix "." $adminHost) -}}
+          {{- fail "traefik.adminHost must be distinct from traefik.internalIamHosts" -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if not .Values.traefik.adminEntryPoint -}}
+        {{- if not .Values.traefik.adminAllowList.enabled -}}
+          {{- fail "traefik.adminHost on the public entrypoints requires traefik.adminAllowList.enabled=true, or set traefik.adminEntryPoint for an internal entrypoint" -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- else -}}
+  {{- if .Values.traefik.adminEntryPoint -}}
+    {{- fail "traefik.adminEntryPoint requires declared listeners: the admin plane needs its own port" -}}
+  {{- end -}}
+  {{- if .Values.traefik.adminHost -}}
+    {{- fail "traefik.adminHost requires declared listeners: the admin plane needs its own port" -}}
+  {{- end -}}
+{{- end -}}
+
 {{- if and .Values.runtimeConfig.create (not (empty .Values.runtimeConfig.existingConfigMap)) -}}
   {{- fail "runtimeConfig.create and runtimeConfig.existingConfigMap are mutually exclusive" -}}
 {{- end -}}
@@ -283,6 +509,12 @@ Cross-field validation that JSON Schema cannot express.
 
 {{- $runtimeData := default (dict) .Values.runtimeConfig.data -}}
 {{- $managed := dict "POD_NAME" "Deployment pod identity" "POD_NAMESPACE" "Deployment pod identity" "OTEL_RESOURCE_ATTRIBUTES" "Deployment pod identity" -}}
+{{- if .Values.issuer -}}
+  {{- $_ := set $managed "JWT_ISSUER" "issuer" -}}
+{{- end -}}
+{{- if and .Values.traefik.enabled .Values.traefik.adminHost -}}
+  {{- $_ := set $managed "CONSOLE_PUBLIC_URL" "traefik.adminHost" -}}
+{{- end -}}
 {{- if eq $mode "edge" -}}
   {{- $_ := set $managed "DATA_PATH" "persistence.mountPath" -}}
 {{- end -}}
@@ -304,6 +536,12 @@ Cross-field validation that JSON Schema cannot express.
     {{- if or (not (or (kindIs "float64" $value) (kindIs "int64" $value) (kindIs "int" $value))) (not (regexMatch "^[1-9][0-9]*$" (toString $value))) -}}
       {{- fail (printf "traefik.rateLimit.%s must be an integer > 0 when enabled" $key) -}}
     {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if .Values.traefik.enabled -}}
+  {{- $idle := int .Values.traefik.serversTransport.idleConnTimeout -}}
+  {{- if or (lt $idle 1) (gt $idle 9) -}}
+    {{- fail "traefik.serversTransport.idleConnTimeout must be 1 to 9 seconds: Stargate closes a connection idle for 10 seconds" -}}
   {{- end -}}
 {{- end -}}
 {{- if .Values.traefik.adminAllowList.enabled -}}
@@ -366,6 +604,28 @@ Cross-field validation that JSON Schema cannot express.
   {{- range $env := $.Values.extraEnv -}}
     {{- if eq (get $env "name") $key -}}
       {{- fail (printf "extraEnv.%s is chart-managed; set %s instead" $key $setting) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if $listeners -}}
+  {{- range $key := list "LISTENERS" "PORT" "TLS_ENABLED" "MAX_CONNECTIONS" "TRUSTED_PROXIES" "IPV6_PREFIX" -}}
+    {{- if hasKey $runtimeData $key -}}
+      {{- fail (printf "runtimeConfig.data.%s is chart-managed with listeners; set listeners instead" $key) -}}
+    {{- end -}}
+    {{- range $env := $.Values.extraEnv -}}
+      {{- if eq (get $env "name") $key -}}
+        {{- fail (printf "extraEnv.%s is chart-managed with listeners; set listeners instead" $key) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- range $key, $_ := $runtimeData -}}
+    {{- if hasPrefix "LISTENER_" $key -}}
+      {{- fail (printf "runtimeConfig.data.%s is chart-managed with listeners" $key) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- range $env := $.Values.extraEnv -}}
+    {{- if hasPrefix "LISTENER_" (toString (get $env "name")) -}}
+      {{- fail "extraEnv must not set LISTENER_* variables; set listeners instead" -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
@@ -484,8 +744,24 @@ Cross-field validation that JSON Schema cannot express.
 
 {{/* Backend service for an IngressRoute; the caller selects HTTP or h2c. */}}
 {{- define "stargate.ingressRouteService" -}}
-- name: {{ include "stargate.fullname" .root }}
+- name: {{ .name }}
   port: http
   scheme: {{ .scheme }}
   passHostHeader: true
+  serversTransport: {{ include "stargate.serversTransportName" .root }}
+{{- end -}}
+
+{{/* TLS of every IngressRoute: the shared Secret or resolver, else Traefik's default. */}}
+{{- define "stargate.ingressRouteTls" -}}
+{{- if or .Values.traefik.tls.secretName .Values.traefik.tls.certResolver }}
+tls:
+  {{- with .Values.traefik.tls.secretName }}
+  secretName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.traefik.tls.certResolver }}
+  certResolver: {{ . | quote }}
+  {{- end }}
+{{- else }}
+tls: {}
+{{- end }}
 {{- end -}}

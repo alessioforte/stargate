@@ -141,17 +141,7 @@ networkPolicy:
   policyTypes:
     - Ingress
     - Egress
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: traefik
-      ports:
-        - protocol: TCP
-          port: 5050
+  # Ingress stays per listener port in values-traefik.yaml. Keep egress explicit.
   egress:
     - to:
         - namespaceSelector:

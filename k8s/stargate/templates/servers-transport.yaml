@@ -1,0 +1,14 @@
+{{- if .Values.traefik.enabled }}
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: {{ include "stargate.serversTransportName" . }}
+  labels:
+    {{- include "stargate.labels" . | nindent 4 }}
+spec:
+  forwardingTimeouts:
+    # Stargate closes a connection that stays idle for 10 seconds. Traefik must
+    # retire its keep-alive connections sooner, or a POST reused after the
+    # client's pause reaches a closed socket and fails with 502.
+    idleConnTimeout: {{ printf "%ds" (int .Values.traefik.serversTransport.idleConnTimeout) }}
+{{- end }}

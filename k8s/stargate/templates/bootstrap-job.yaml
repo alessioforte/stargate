@@ -69,6 +69,14 @@ spec:
             - name: DB_MIGRATE_ON_START
               value: "false"
             {{- end }}
+            {{- with .Values.issuer }}
+            - name: JWT_ISSUER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if and .Values.traefik.enabled .Values.traefik.adminHost }}
+            - name: CONSOLE_PUBLIC_URL
+              value: {{ printf "https://%s" (lower .Values.traefik.adminHost) | quote }}
+            {{- end }}
             - name: STARGATE_BOOTSTRAP_PASSWORD
               valueFrom:
                 secretKeyRef:

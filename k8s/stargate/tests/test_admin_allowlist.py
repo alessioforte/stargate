@@ -25,14 +25,16 @@ def render(overrides, *, traefik=True):
 
 
 def routes(manifest):
-    ingress = next(part for part in manifest.split("\n---\n") if "kind: IngressRoute\n" in part)
     result = []
-    for block in ingress.split("    - kind: Rule\n")[1:]:
-        match = re.search(r'^      match: (".*")$', block, re.MULTILINE)
-        priority = re.search(r"^      priority: (\d+)$", block, re.MULTILINE)
-        if not match or not priority:
-            raise AssertionError("route is missing a match or priority")
-        result.append((json.loads(match.group(1)), int(priority.group(1)), block))
+    for part in manifest.split("\n---\n"):
+        if "kind: IngressRoute\n" not in part:
+            continue
+        for block in part.split("    - kind: Rule\n")[1:]:
+            match = re.search(r'^      match: (".*")$', block, re.MULTILINE)
+            priority = re.search(r"^      priority: (\d+)$", block, re.MULTILINE)
+            if not match or not priority:
+                raise AssertionError("route is missing a match or priority")
+            result.append((json.loads(match.group(1)), int(priority.group(1)), block))
     return result
 
 
@@ -42,8 +44,9 @@ class AdminAllowListRendering(unittest.TestCase):
         self.assertEqual(rendered.returncode, 0, rendered.stderr)
         self.assertNotIn("kind: Middleware\n", rendered.stdout)
         rules = routes(rendered.stdout)
-        self.assertEqual(len(rules), 3)
+        self.assertEqual(len(rules), 4)
         self.assertIn(("Host(`identity.example.com`)", 10), [(rule, priority) for rule, priority, _ in rules])
+        self.assertIn(("Host(`console.example.com`)", 10), [(rule, priority) for rule, priority, _ in rules])
         self.assertTrue(all("admin-allowlist" not in block for _, _, block in rules))
 
     def test_enabled_routes_fail_closed_and_preserve_api_grpc(self):
@@ -60,14 +63,10 @@ class AdminAllowListRendering(unittest.TestCase):
         self.assertIn("      depth: 2\n", rendered.stdout)
         rules = routes(rendered.stdout)
         self.assertEqual(len(rules), 4)
-        protected = next((rule, block) for rule, priority, block in rules if priority == 30)
-        self.assertIn("PathPrefix(`/admin`)", protected[0])
-        self.assertIn("PathPrefix(`/stargate`)", protected[0])
-        self.assertIn("PathRegexp(`(?i)", protected[0])
+        protected = next((rule, block) for rule, _, block in rules if "console.example.com" in rule)
         self.assertIn("- name: check-stargate-admin-allowlist", protected[1])
-        predicate = protected[0].split(" && ", 1)[1]
         identity = next(rule for rule, priority, _ in rules if priority == 10 and "identity.example.com" in rule)
-        self.assertEqual(identity, f"Host(`identity.example.com`) && !{predicate}")
+        self.assertEqual(identity, "Host(`identity.example.com`)")
         self.assertFalse(any(priority == 20 and "identity.example.com" in rule for rule, priority, _ in rules))
         api = [rule for rule, _, _ in rules if "api.example.com" in rule]
         self.assertEqual(len(api), 2)
@@ -83,12 +82,13 @@ class AdminAllowListRendering(unittest.TestCase):
             for host, (rule, block) in zip(hosts, grpc):
                 self.assertEqual(rule, f"Host(`{host}`) && HeaderRegexp(`Content-Type`, `^application/grpc`)")
                 self.assertIn("scheme: h2c", block)
-            for _, priority, block in rules:
-                self.assertIn("- name: check-stargate", block)
+            for rule, priority, block in rules:
                 self.assertIn("port: http", block)
                 self.assertIn("passHostHeader: true", block)
                 if priority != 20:
                     self.assertIn("scheme: http", block)
+                if "identity.example.com" in rule or "api.example.com" in rule or "other.example.com" in rule or priority == 20:
+                    self.assertIn("- name: check-stargate-public", block)
 
     def test_zero_depth_uses_remote_address_and_long_names_are_valid(self):
         rendered = render({"fullnameOverride": "a" * 63, "traefik": {

@@ -1,0 +1,21 @@
+{{- if and .Values.traefik.enabled .Values.traefik.adminEntryPoint }}
+{{- include "stargate.validateValues" . -}}
+{{- $admin := include "stargate.planeServiceName" (dict "root" . "plane" "admin") -}}
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ printf "%s-admin" (include "stargate.fullname" .) | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "stargate.labels" . | nindent 4 }}
+spec:
+  entryPoints:
+    - {{ .Values.traefik.adminEntryPoint | quote }}
+  routes:
+    - kind: Rule
+      match: {{ printf "Host(`%s`)" (include "stargate.adminHost" .) | quote }}
+      priority: 10
+      {{- include "stargate.ingressRouteMiddlewares" (dict "root" . "admin" .Values.traefik.adminAllowList.enabled) | nindent 6 }}
+      services:
+        {{- include "stargate.ingressRouteService" (dict "root" . "name" $admin "scheme" "http") | nindent 8 }}
+  {{- include "stargate.ingressRouteTls" . | nindent 2 }}
+{{- end }}

@@ -663,16 +663,21 @@ the gateway config version. `# @id` / `# @description` comments above a rule are
 The Helm chart (`k8s/stargate`) can route through Traefik v3 `IngressRoute`
 resources (`traefik.enabled`, mutually exclusive with the standard Ingress).
 `values-traefik.yaml` is a three-replica cluster example
-with ingress restricted to Traefik and explicit egress rules. The chart manages
-`IAM_HOSTS` from the identity host plus explicit `traefik.internalIamHosts`
-(plain hostnames, empty by default; no public route or network-policy changes),
-`TRUSTED_PROXIES` from a nonempty peer list,
-and the four signer path/issuer/kid variables when `internalContext.enabled`,
-mounting the existing signing Secret read-only. Active managed settings reject
+with ingress restricted to Traefik and explicit egress rules. The chart declares
+named listeners from `listeners` (one `LISTENER_<NAME>_*` set, ClusterIP Service,
+and per-port NetworkPolicy rule each; probes on the management listener),
+rejects a listener with `trustedProxies` unless the NetworkPolicy admits its
+clients, and otherwise manages `TRUSTED_PROXIES` from a nonempty peer list. It
+routes the admin host on `traefik.adminEntryPoint`, sets `CONSOLE_PUBLIC_URL`
+from `traefik.adminHost`, manages `IAM_HOSTS` from the identity, Console, and
+explicit `traefik.internalIamHosts` hosts (plain hostnames, empty by default),
+and sets `JWT_ISSUER` from `issuer` (required with listeners), plus the four
+signer path/issuer/kid variables when `internalContext.enabled`, mounting the
+existing signing Secret read-only. Active managed settings reject
 duplicates in runtimeConfig data and extraEnv. Optional gRPC routes use h2c with
 higher priority only on API hosts; the identity host, ordinary HTTP and WebSocket
 routes keep HTTP transport. Guide:
-`k8s/stargate/README.md`, "Traefik in front".
+`k8s/stargate/README.md`, "Listener separation" and "Traefik in front".
 
 In edge mode the chart sets the managed `DATA_PATH` from
 `persistence.mountPath`; a custom path is mounted together with
