@@ -156,6 +156,7 @@ async fn serve() -> std::io::Result<()> {
     })?;
 
     aud::spawn()?;
+    iam::cleanup::spawn();
 
     let gate = gate::init().await.map_err(std::io::Error::other)?;
     gate::spawn_config_sync(gate.clone())?;
@@ -218,6 +219,7 @@ async fn serve() -> std::io::Result<()> {
     )
     .await;
     gate::shutdown_config_sync().await;
+    iam::cleanup::shutdown().await;
     aud::shutdown().await;
     store::save().await;
     info!("Shutdown complete");

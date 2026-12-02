@@ -256,12 +256,10 @@ pub async fn delete_service_account(mut req: Request) -> Result<Response, ErrorR
         );
     }
 
-    let revoked_key_hashes = crate::data::db::delete_service_account(&id, ctx)
+    crate::data::db::delete_service_account(&id, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
-    let key_revocations =
-        crate::iam::auth::verification::purge_revoked_api_keys(&revoked_key_hashes).await;
-    key_revocations?;
+    crate::iam::cleanup::retry_resource("service_account", &id).await?;
 
     Ok(Json(MessageResponse::new(MessageCode::ServiceAccountDeleted)).into_response())
 }

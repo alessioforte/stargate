@@ -169,6 +169,8 @@ custom gateway transfer durations cover long-lived body/WebSocket lifetimes.
 | `stargate.iam.password_hashing.active` | G / jobs | none | Argon2 jobs executing on the blocking pool |
 | `stargate.iam.password_hashing.rejections` | C / rejections | `stargate.operation=verify`, `hash`, `history`, `rehash_skipped` | Foreground admission timeouts or immediately skipped background upgrades |
 | `stargate.db.pool.connections` | G / connections | `stargate.state=idle` or `in_use` | Actual initialized SQL pool sample |
+| `stargate.iam.cleanup.pending` | G / intents | none | Global pending post-SQL security cleanup; max across replicas; absent when the SQL sample is unavailable |
+| `stargate.iam.cleanup.oldest_pending_age` | G / s | none | Age of oldest pending cleanup; max across replicas; absent when the SQL sample is unavailable |
 | `stargate.db.pool.max` | G / connections | none | Configured maximum of that pool |
 | `stargate.audit.outbox.pending` | G / events | none | Global unpublished SQL backlog; max across replicas |
 | `stargate.audit.outbox.oldest_pending_age` | G / s | none | Global oldest unpublished age; max |
@@ -230,6 +232,7 @@ not additional readiness conditions.
 | Limit store denying | Same instrument, `stargate.outcome=denied` | Sum of rates | Increasing / 5m | critical | Restore Redis or review failure policy; `redis-unavailable` |
 | Configuration activation failed | `stargate.config.reloads`, `stargate.outcome` not `success` | Sum of increments over 15m | > 0 / — | warning | Inspect failed revision and retained snapshot; `configuration-activation-failed` |
 | Audit relay errors | `stargate.audit.relay.errors` | Sum of rates | Increasing / 10m | warning | Inspect SQL/Redis errors, never delete pending events; `audit-delivery-delayed` |
+| Pending security cleanup | `stargate.iam.cleanup.oldest_pending_age` | Max across replicas | > 60s warning; > 300s critical / — | warning / critical | Restore the store, inspect `/admin/store-cleanup` and retry; [store cleanup](store-cleanup.md) |
 | Old unpublished audit event | `stargate.audit.outbox.oldest_pending_age` | Max across replicas | > 300s warning; > 1800s critical / — | warning / critical | Restore relay/consumer; `audit-delivery-delayed` |
 | Audit relay paused | `stargate.audit.relay.paused` | Max across replicas/reasons | = 1 / 10m | critical | Inspect missing group or protected capacity; `audit-delivery-delayed` |
 | Audit event unconfirmed | `stargate.audit.stream.oldest_unconfirmed_age` | Max across replicas | > 900s / — | warning | Recover pending entries before acknowledgement; `audit-delivery-delayed` |

@@ -288,3 +288,43 @@ mod tests {
         );
     }
 }
+
+#[cfg(all(test, feature = "memory"))]
+mod generation_replay_tests {
+    use super::Transaction;
+    use crate::{MemoryStore, Store, keys};
+
+    #[tokio::test]
+    async fn replayed_invalidation_cannot_restore_an_observed_generation() {
+        let store = MemoryStore::new();
+        let generation = keys::account::login_generation("concurrent-reset-user");
+        let known = keys::account::login_known("concurrent-reset-user");
+        let first = Transaction::new()
+            .persist(&generation, &[1u8; 16])
+            .unwrap()
+            .delete(&known);
+        let second = Transaction::new()
+            .persist(&generation, &[2u8; 16])
+            .unwrap()
+            .delete(&known);
+
+        // The first write applied, but its caller lost the response.
+        assert!(store.commit(&first).await.unwrap());
+        let login_observed = store.get::<[u8; 16]>(&generation).await.unwrap();
+        // Another password change revokes the login that read the first value.
+        assert!(store.commit(&second).await.unwrap());
+        assert_ne!(
+            store.get::<[u8; 16]>(&generation).await.unwrap(),
+            login_observed
+        );
+        // The retry reconstructs a fresh invalidation after the lost reply.
+        let retry = Transaction::new()
+            .persist(&generation, &[3u8; 16])
+            .unwrap()
+            .delete(&known);
+        assert!(store.commit(&retry).await.unwrap());
+        let current = store.get::<[u8; 16]>(&generation).await.unwrap();
+        assert_ne!(current, login_observed);
+        assert_ne!(current, Some([2; 16]));
+    }
+}

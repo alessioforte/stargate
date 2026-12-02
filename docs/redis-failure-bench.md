@@ -161,3 +161,15 @@ the new topology. The process under load completes these steps during the
 outage. The idle process starts them with its first request after the
 promotion and recovers in about two seconds, within the five-second bound
 ([Redis topologies](redis-topologies.md#failover)).
+
+## Durable store cleanup
+
+The default `durable-cleanup` scenario caches a target user's session and API key,
+stops Redis, deletes the user through a SQL-backed admin key and verifies the
+mutation committed while the revocation returned `503 auth.state_unavailable`.
+It checks the pending backlog in health, restarts Stargate while Redis remains
+down, then starts a second Stargate process sharing SQL. After Redis recovers,
+the workers drain the queue, both cached credentials are gone and the deleted
+key cannot authenticate. PostgreSQL claim tests also hold one execution open
+and verify another worker cannot own that same row. The `recovery` Rust tests
+exercise constructor retries with a lost EVAL reply and fresh generation values.

@@ -110,7 +110,7 @@ async fn readmission_during_revocation(router: &Router, admin: (&str, &str)) {
     let publication = pause.scope(registry::refresh_user_subjects(&user.id));
     let readmit = async {
         pause.wait().await;
-        registry::membership_removed(&user.id, &org.id)
+        crate::iam::cleanup::retry_resource("membership", &format!("{}:{}", org.id, user.id))
             .await
             .unwrap();
         let path = format!("/admin/users/{}/organizations/{}", user.id, org.id);

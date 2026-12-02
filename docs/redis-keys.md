@@ -188,7 +188,15 @@ On standalone Redis, an idempotent revocation gets one reconnect attempt when
 its socket drops, including when Redis executed the write but its reply was
 lost. This covers `set_confirmed`, `delete_confirmed` and `commit_confirmed`
 transactions containing only unconditional deletions, with or without
-`REDIS_WAIT_REPLICAS`. Other transactions, CAS, counters and consuming reads
+`REDIS_WAIT_REPLICAS`. The explicit `commit_confirmed_rebuilt` API additionally
+accepts a constructor for an atomic transaction. Every permitted attempt through
+this API reconstructs the operation and its optional write + WAIT pipeline; it
+never replays the bytes already sent. In particular, login invalidation generates
+a fresh generation on each construction. Replaying an old generation after a
+concurrent invalidation could make an earlier login's final comparison pass.
+The constructor is the caller's explicit promise that another complete execution
+is safe. Transactions with requirements are rejected before dispatch. Arbitrary
+pipelines that can apply only in part are not supported. Other transactions, CAS, counters and consuming reads
 (`GETDEL`) are never retried after a lost reply. Redis Cluster retains its own
 routing and retry policy.
 
@@ -210,8 +218,12 @@ it is never converted into success by reconnecting and issuing a bare `WAIT`.
 Deletion return values describe the successful attempt, so a reconnect may
 return `false` after the lost first attempt already removed the key or field.
 
-A second connection failure still reaches the caller. These bounded retries do
-not provide durable cleanup after an SQL mutation or after a process exits.
+A second connection failure still reaches the caller. Separately, SQL mutations
+persist their required cleanup in `store_cleanup` and the worker repeats the
+logical revocation until it succeeds, across process exits. Each worker execution
+also creates a new login generation. Session index fields remain until deletion
+is confirmed, retaining the addresses needed to repeat a deletion on replicas.
+See [durable store cleanup](store-cleanup.md) for diagnostics, retention and admin APIs.
 
 ## Verification
 

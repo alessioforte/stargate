@@ -12,6 +12,7 @@ pub mod outbox_events;
 pub mod overview;
 pub mod service_accounts;
 pub mod sessions;
+pub mod store_cleanup;
 pub mod users;
 
 #[cfg(all(test, feature = "sqlite", feature = "memory"))]
@@ -381,6 +382,11 @@ pub fn router() -> axum::Router {
 
     axum::Router::new()
         .route("/admin/health", get(health::get_admin_health))
+        .route("/admin/store-cleanup", get(store_cleanup::list))
+        .route(
+            "/admin/store-cleanup/{id}/retry",
+            post(store_cleanup::retry),
+        )
         .route("/admin/me", get(me::get_admin_me))
         .route("/admin/overview", get(overview::get_admin_overview))
         .route("/admin/sessions", get(sessions::get_sessions))
@@ -574,6 +580,7 @@ mod tests {
             ("oauth_clients", include_str!("oauth_clients.rs")),
             ("organizations", include_str!("organizations.rs")),
             ("outbox_events", include_str!("outbox_events.rs")),
+            ("store_cleanup", include_str!("store_cleanup.rs")),
             ("overview", include_str!("overview.rs")),
             ("service_accounts", include_str!("service_accounts.rs")),
             ("sessions", include_str!("sessions.rs")),

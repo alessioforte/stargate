@@ -162,6 +162,28 @@ impl RedisConnection {
         self.retry_idempotent = true;
         self
     }
+
+    /// Rebuild an explicitly repeatable operation on a dropped standalone
+    /// socket. The raw Redis error is inspected before conversion to StoreError.
+    /// Callers supply one atomic write, optionally followed by WAIT, never an
+    /// arbitrary pipeline whose commands could have applied only in part.
+    pub(super) async fn query_rebuilt<T: redis::FromRedisValue>(
+        &self,
+        mut build: impl FnMut() -> StoreResult<Pipeline>,
+    ) -> StoreResult<T> {
+        let mut connection = self.clone();
+        connection.retry_idempotent = false;
+        let result = build()?.query_async(&mut connection).await;
+        match result {
+            Err(error)
+                if matches!(&*self.endpoint, Endpoint::Server { .. })
+                    && error.is_connection_dropped() =>
+            {
+                Ok(build()?.query_async(&mut connection).await?)
+            }
+            result => Ok(result?),
+        }
+    }
 }
 
 impl ConnectionLike for RedisConnection {

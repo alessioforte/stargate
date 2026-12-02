@@ -1,3 +1,5 @@
+mod store_cleanup;
+pub use store_cleanup::{StoreCleanupAction, StoreCleanupBacklog, StoreCleanupRow};
 mod admin_key;
 mod admin_overview;
 mod api_key;

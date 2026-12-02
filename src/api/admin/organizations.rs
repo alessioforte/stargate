@@ -287,28 +287,15 @@ pub async fn delete_organization(mut req: Request) -> Result<Response, ErrorResp
             .await?;
     }
 
-    let revoked_key_hashes = crate::data::db::delete_organization(&id, ctx)
+    crate::data::db::delete_organization(&id, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
-    let key_revocations =
-        crate::iam::auth::verification::purge_revoked_api_keys(&revoked_key_hashes).await;
     crate::gate::invalidate_org_limits(&id).await;
-
-    let mut session_revocations = Ok(());
+    let cleanup = crate::iam::cleanup::retry_resource("organization", &id).await;
     for member in &members {
-        if let Err(error) =
-            crate::iam::sess::registry::membership_removed(&member.user.id, &id).await
-        {
-            tracing::error!(
-                user_id = %member.user.id,
-                org_id = %id,
-                "failed to revoke org sessions after org delete: {error}"
-            );
-            session_revocations = Err(error);
-        }
+        crate::iam::sess::registry::refresh_user_subjects(&member.user.id).await;
     }
-    session_revocations?;
-    key_revocations?;
+    cleanup?;
 
     Ok((
         StatusCode::NO_CONTENT,
