@@ -1606,9 +1606,11 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
     server.stop()
     samples = load.snapshot()
     before = between(samples, baseline_start, fault_start - 0.3)
+    # A security read issued during the outage may spend its whole budget and
+    # finish after a quick promotion; only public mixes allowance headers across it.
     during = [
         sample for sample in between(samples, fault_start + 0.3, promoted)
-        if sample["done"] <= promoted
+        if sample["done"] <= promoted or sample["name"] != "public"
     ]
     disturbed = between(samples, fault_start, recovered)
     after = between(samples, recovered + 0.3, time.monotonic())
