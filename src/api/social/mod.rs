@@ -94,6 +94,21 @@ fn ensure_provisioning(provider: &'static str, email: &str) -> Result<(), ErrorR
     }
 }
 
+/// The provider's verified email must be one Stargate can store: the same
+/// length and syntax rule as every other address ingress, checked before any
+/// account read or write. The refusal stays in the social family, so the
+/// hosted login page can explain it instead of surfacing a `500`.
+fn ensure_provider_email(provider: &'static str, email: &str) -> Result<(), ErrorResponse> {
+    if crate::iam::user::emails::email_address_is_valid(email) {
+        return Ok(());
+    }
+    tracing::warn!(
+        provider,
+        "social sign-in refused an address Stargate cannot store"
+    );
+    Err(ErrorResponse::new(ErrorCode::SocialEmailInvalid).with_param("provider", provider))
+}
+
 #[derive(Debug, Deserialize)]
 struct StartQuery {
     return_to: Option<String>,
@@ -301,6 +316,7 @@ async fn signed_in(
 enum LoginError {
     Cancelled,
     EmailUnverified,
+    EmailInvalid,
     AccountNotProvisioned,
     DomainNotAllowed,
     Failed,
@@ -311,6 +327,7 @@ impl LoginError {
         match self {
             Self::Cancelled => "social_cancelled",
             Self::EmailUnverified => "social_email_unverified",
+            Self::EmailInvalid => "social_email_invalid",
             Self::AccountNotProvisioned => "social_account_not_provisioned",
             Self::DomainNotAllowed => "social_domain_not_allowed",
             Self::Failed => "social_failed",
@@ -322,6 +339,7 @@ impl From<&ErrorResponse> for LoginError {
     fn from(error: &ErrorResponse) -> Self {
         match error.code {
             ErrorCode::SocialEmailUnverified => Self::EmailUnverified,
+            ErrorCode::SocialEmailInvalid => Self::EmailInvalid,
             ErrorCode::SocialAccountNotProvisioned => Self::AccountNotProvisioned,
             ErrorCode::SignupDomainNotAllowed => Self::DomainNotAllowed,
             _ => Self::Failed,
@@ -535,6 +553,7 @@ mod tests {
     fn refusals_map_to_login_page_errors() {
         let cases = [
             (ErrorCode::SocialEmailUnverified, "social_email_unverified"),
+            (ErrorCode::SocialEmailInvalid, "social_email_invalid"),
             (
                 ErrorCode::SocialAccountNotProvisioned,
                 "social_account_not_provisioned",
@@ -547,6 +566,27 @@ mod tests {
         ];
         for (code, expected) in cases {
             assert_eq!(LoginError::from(&ErrorResponse::new(code)).code(), expected);
+        }
+    }
+
+    #[test]
+    fn an_address_stargate_cannot_store_is_refused_in_the_social_family() {
+        let too_long = format!("{}@example.com", "a".repeat(250));
+        for provider in ["GitHub", "Google"] {
+            for address in ["not-an-email", "", "ada@", too_long.as_str()] {
+                let error = ensure_provider_email(provider, address).expect_err(address);
+                assert_eq!(
+                    error.code,
+                    ErrorCode::SocialEmailInvalid,
+                    "{provider} {address}"
+                );
+                assert_eq!(error.status, StatusCode::FORBIDDEN, "{provider} {address}");
+                assert_eq!(error.params["provider"], provider, "{provider} {address}");
+            }
+            assert!(
+                ensure_provider_email(provider, " Ada@Example.com ").is_ok(),
+                "{provider}"
+            );
         }
     }
 

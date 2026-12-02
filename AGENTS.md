@@ -1144,19 +1144,26 @@ every insert/update):
   nickname that mirrored the email follows it when the email changes
   (`update_user`).
 - `display_name_is_valid`: `given_name` and `family_name` reject every control
-  character (`char::is_control`) plus U+2028/U+2029; the users repository
-  enforces the rule on every insert and update. Social sign-in strips those
-  characters from provider names instead of refusing the sign-in
-  (`clean_display_name`; a name left empty becomes absent).
+  character (`char::is_control`), U+2028/U+2029, and the invisible characters
+  that reorder or hide text: the bidirectional embeddings and overrides
+  (U+202A–U+202E), the bidirectional isolates (U+2066–U+2069), the zero-width
+  space (U+200B), the word joiner (U+2060), and the byte-order mark (U+FEFF).
+  ZWNJ, ZWJ (U+200C, U+200D) and the direction marks LRM, RLM and ALM
+  (U+200E, U+200F, U+061C) stay allowed. The users repository enforces the rule
+  on every insert and update. Social sign-in strips those characters from
+  provider names instead of refusing the sign-in (`clean_display_name`; a name
+  left empty becomes absent).
 - `iam::user::emails::ensure_email_address` validates an address with
   `smtp::is_valid_address` against its canonical form and answers
   `400 request.invalid`: `POST /admin/users`, `PUT`/`PATCH /admin/users/{id}`,
   `POST /admin/users/invitations` and `POST /signup` call it before any read or
   write that depends on the address; `admin bootstrap` stops with a clear error.
   Signup completion uses the address already validated when the pending signup
-  was created, and social sign-in uses the provider-verified email without this
-  check. Names are pre-checked with `iam::user::names::ensure_names_valid` (same
-  `400`), so the repository invariant never surfaces as a server error.
+  was created; social sign-in validates the provider-verified email with the
+  same rule before any account read or write and refuses it with
+  `403 social.email_invalid`. Names are pre-checked with
+  `iam::user::names::ensure_names_valid` (same `400`), so the repository
+  invariant never surfaces as a server error.
 - Login (`get_user_by_login`) dispatches by shape: an identifier with `@` matches
   emails only, anything else nicknames only. Phone numbers are unverified profile
   data and never log in.
@@ -1169,7 +1176,9 @@ every insert/update):
 - Social sign-in matches and creates accounts by an email the provider verified, else
   `403 social.email_unverified`: GitHub's primary verified email from `/user/emails`
   (scope `user:email`), Google's `userinfo` email with `verified_email` (scope `email`,
-  bearer access token). `crates/idp`: `GitHubUser` / `GoogleUser`.
+  bearer access token). An address that is not deliverable or exceeds the column
+  answers `403 social.email_invalid` before any account read. `crates/idp`:
+  `GitHubUser` / `GoogleUser`.
 - A first GitHub sign-in takes the GitHub username as nickname, or the first free of
   `<login>_2` ... `_9`, then `<login>_<random>`, then the email
   (`iam::user::nicknames::available_nickname`; GitHub usernames have no `_`). A nickname

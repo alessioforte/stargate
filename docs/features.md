@@ -119,7 +119,9 @@ Details:
 
 - Stargate asks GitHub for `user:email` and Google for
   `openid email profile`: accounts are matched by an email the provider
-  verified, otherwise `403 social.email_unverified`.
+  verified, otherwise `403 social.email_unverified`. An address that is not
+  deliverable (syntax or the 254-octet column) answers `403 social.email_invalid`
+  before any account is read or created.
 - Whether a first sign-in creates the account follows `SIGNUP_MODE` (see
   above).
 - The sign-in is bound to the browser that started it by a short-lived

@@ -2,14 +2,22 @@ use crate::err::{ErrorCode, ErrorResponse};
 
 /// Checks an address before it is used as a mailbox: `smtp::is_valid_address`
 /// parses the canonical form and applies the `users.email` column limit, so
-/// every flow that creates or changes a user rejects an undeliverable address
-/// with `400` before it reaches the repository.
+/// every API ingress that creates or changes a user rejects an undeliverable
+/// address with `400` before it reaches the repository. Social sign-in applies
+/// the same rule through [`email_address_is_valid`] with its own refusal code.
 pub(crate) fn ensure_email_address(email: &str) -> Result<(), ErrorResponse> {
-    if smtp::is_valid_address(&db::ent::canonical_email(email)) {
+    if email_address_is_valid(email) {
         Ok(())
     } else {
         Err(ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", "email"))
     }
+}
+
+/// Whether `smtp::is_valid_address` accepts the canonical form. The social
+/// sign-in has its own refusal code, so it tests this directly instead of
+/// reading the `request.invalid` answer.
+pub(crate) fn email_address_is_valid(email: &str) -> bool {
+    smtp::is_valid_address(&db::ent::canonical_email(email))
 }
 
 #[cfg(test)]

@@ -1242,6 +1242,14 @@ mod validation_tests {
 
     const SUPER_ADMIN_ID: &str = "01JZ000000000000000000000A";
 
+    /// The characters that reorder or hide rendered text: the bidirectional
+    /// embeddings and overrides, the bidirectional isolates, the zero-width
+    /// space, the word joiner, and the byte-order mark.
+    const INVISIBLE_ORDER_CHARS: [char; 12] = [
+        '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
+        '\u{2068}', '\u{2069}', '\u{200B}', '\u{2060}', '\u{FEFF}',
+    ];
+
     fn audit_context() -> TrustedAuditContext {
         TrustedAuditContext::admin_control_plane(
             TrustedAdminActor::admin(SUPER_ADMIN_ID),
@@ -1363,6 +1371,15 @@ mod validation_tests {
                 "familyName",
             )
             .await;
+            for ch in INVISIBLE_ORDER_CHARS {
+                assert_invalid(
+                    Method::POST,
+                    "/admin/users",
+                    json!({"email":"ada@example.com","password":"Str0ng-Passw0rd!","givenName":format!("Ada{ch}Lovelace")}),
+                    "givenName",
+                )
+                .await;
+            }
             assert!(
                 crate::data::db::get_all_users(100, 0)
                     .await
@@ -1384,15 +1401,25 @@ mod validation_tests {
                     json!({"email":"ada@example.com","familyName":"Lovelace\u{2029}"}),
                     "familyName",
                 ),
+                (
+                    Method::PUT,
+                    json!({"email":"ada@example.com","givenName":"Ada\u{202E}Lovelace"}),
+                    "givenName",
+                ),
+                (
+                    Method::PUT,
+                    json!({"email":"ada@example.com","familyName":"Lovelace\u{2066}"}),
+                    "familyName",
+                ),
                 (Method::PATCH, json!({"email":"not-an-email"}), "email"),
                 (
                     Method::PATCH,
-                    json!({"givenName":"Ada\rLovelace"}),
+                    json!({"givenName":"Ada\u{200B}Lovelace"}),
                     "givenName",
                 ),
                 (
                     Method::PATCH,
-                    json!({"familyName":"Lovelace\u{2028}"}),
+                    json!({"familyName":"Lovelace\u{FEFF}"}),
                     "familyName",
                 ),
             ] {
@@ -1406,6 +1433,20 @@ mod validation_tests {
             assert_eq!(stored.email, user.email);
             assert_eq!(stored.given_name, None);
             assert_eq!(stored.family_name, None);
+
+            let name = "Ada\u{200C}\u{200D}\u{200E}\u{200F}\u{061C}Lovelace";
+            let (status, response) = send(
+                Method::POST,
+                "/admin/users",
+                json!({"email":"grace@example.com","password":"Str0ng-Passw0rd!","givenName":name}),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED, "{response}");
+            let stored = crate::data::db::get_user_by_email("grace@example.com")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.given_name.as_deref(), Some(name));
         })
         .await;
     }

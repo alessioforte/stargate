@@ -365,7 +365,7 @@ fn ensure_display_names_are_valid(user: &User) -> Result<()> {
                 .family_name
                 .as_deref()
                 .is_none_or(display_name_is_valid),
-        "given and family names must not contain control characters or line separators"
+        "given and family names must not contain control characters, line separators, or invisible formatting characters"
     );
     Ok(())
 }

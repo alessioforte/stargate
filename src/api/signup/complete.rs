@@ -244,7 +244,15 @@ mod tests {
     }
 
     async fn complete_signup(sid: &str) -> MessageWithContinuation {
-        put_signup(signup_request(sid, "Ada", "Lovelace").await)
+        complete_signup_with(sid, "Ada", "Lovelace").await
+    }
+
+    async fn complete_signup_with(
+        sid: &str,
+        given_name: &str,
+        family_name: &str,
+    ) -> MessageWithContinuation {
+        put_signup(signup_request(sid, given_name, family_name).await)
             .await
             .expect("signup completes")
             .0
@@ -345,21 +353,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_control_character_in_a_name_is_rejected_before_the_account_exists() {
+    async fn names_reject_control_and_text_reordering_characters() {
         with_test_database(async {
             let sid = pending_signup("ada@example.com", None).await;
 
-            for (given_name, family_name, field) in [
-                ("Ada\rLovelace", "Lovelace", "givenName"),
-                ("Ada\nLovelace", "Lovelace", "givenName"),
-                ("Ada", "Love\u{2028}lace", "familyName"),
+            let mut rejected = vec![
+                ("Ada\rLovelace".to_string(), "givenName"),
+                ("Ada\nLovelace".to_string(), "givenName"),
+                ("Love\u{2028}lace".to_string(), "familyName"),
+            ];
+            for ch in [
+                '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
+                '\u{2068}', '\u{2069}', '\u{200B}', '\u{2060}', '\u{FEFF}',
             ] {
+                rejected.push((format!("Ada{ch}Lovelace"), "givenName"));
+                rejected.push((format!("Love{ch}lace"), "familyName"));
+            }
+
+            for (name, field) in rejected {
+                let (given_name, family_name) = if field == "givenName" {
+                    (name.as_str(), "Lovelace")
+                } else {
+                    ("Ada", name.as_str())
+                };
                 let error = put_signup(signup_request(&sid, given_name, family_name).await)
                     .await
-                    .expect_err(field);
-                assert_eq!(error.status, http::StatusCode::BAD_REQUEST);
-                assert_eq!(error.code, crate::err::ErrorCode::RequestInvalid);
-                assert_eq!(error.params["field"], field);
+                    .expect_err(&name);
+                assert_eq!(error.status, http::StatusCode::BAD_REQUEST, "{name:?}");
+                assert_eq!(
+                    error.code,
+                    crate::err::ErrorCode::RequestInvalid,
+                    "{name:?}"
+                );
+                assert_eq!(error.params["field"], field, "{name:?}");
             }
 
             assert!(
@@ -372,6 +398,23 @@ mod tests {
                 signup::get_signup_request(&sid).await.unwrap().is_some(),
                 "the pending signup survives a rejected completion"
             );
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_name_keeps_its_joiners_and_direction_marks() {
+        with_test_database(async {
+            let name = "Ada\u{200C}\u{200D}\u{200E}\u{200F}\u{061C}Lovelace";
+            let sid = pending_signup("grace@example.com", None).await;
+
+            complete_signup_with(&sid, name, "Hopper").await;
+
+            let stored = crate::data::db::get_user_by_email("grace@example.com")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.given_name.as_deref(), Some(name));
         })
         .await;
     }

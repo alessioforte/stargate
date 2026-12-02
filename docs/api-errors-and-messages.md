@@ -212,6 +212,7 @@ is on.
 | `feature.disabled` | 404 | `params.feature`: `signup` (`POST /signup`, or completing a self-registration, outside `SIGNUP_MODE=open`), `invitations` (admin invitations and `GET`/`PUT /signup` with `SIGNUP_MODE=closed`), `passwordless_login` (`/account/login/otp/email`), `console`, `social` (`/oauth/state` with no provider), `social_google`, `social_github` |
 | `signup.domain_not_allowed` | 403 | The email's domain is not in `SIGNUP_ALLOWED_DOMAINS`, on `POST /signup`, its completion, or a first social sign-in; `params.domain` |
 | `social.account_not_provisioned` | 403 | A social sign-in for an email with no account, outside `SIGNUP_MODE=open`; `params.provider` |
+| `social.email_invalid` | 403 | A social sign-in whose provider-verified email is not a deliverable address or exceeds 254 octets; `params.provider` |
 
 The domain check depends on the address only, so `POST /signup` still reveals
 nothing about existing accounts.

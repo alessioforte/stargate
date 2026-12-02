@@ -97,6 +97,7 @@
     "server_error": "Something went wrong. Please try again later.",
     "social_cancelled": "Sign-in was cancelled.",
     "social_email_unverified": "Your account with this provider has no verified email address. Verify it with the provider and try again.",
+    "social_email_invalid": "Your account with this provider has an email address Stargate cannot use. Use another provider or contact your administrator.",
     "social_account_not_provisioned": "No account uses this email address. Ask an administrator to invite you.",
     "social_domain_not_allowed": "Accounts cannot be created for this email domain.",
     "social_failed": "Signing in with this provider did not work. Please try again."
