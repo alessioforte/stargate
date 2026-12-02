@@ -819,17 +819,10 @@ pub async fn delete_user(mut req: Request) -> Result<Response, ErrorResponse> {
         return Err(ErrorResponse::new(ErrorCode::UserSuperAdminDeleteForbidden));
     }
 
-    let revoked_key_hashes = crate::data::db::delete_user(&id, ctx)
+    crate::data::db::delete_user(&id, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
-
-    // Kill everything that could still authenticate as this user: cached
-    // subjects of the just-revoked keys, and every live session.
-    let key_revocations =
-        crate::iam::auth::verification::purge_revoked_api_keys(&revoked_key_hashes).await;
-    let session_revocations = crate::iam::sess::registry::revoke_all_sessions(&id).await;
-    session_revocations?;
-    key_revocations?;
+    crate::iam::cleanup::retry_resource("user", &id).await?;
 
     Ok(Json(MessageResponse::new(MessageCode::UserDeleted).with_param("id", id)).into_response())
 }
@@ -1032,19 +1025,13 @@ pub async fn remove_user_from_organization(mut req: Request) -> Result<Response,
         );
     }
 
-    let revoked_key_hashes = crate::data::db::remove_user_from_organization(&user_id, &org_id, ctx)
+    crate::data::db::remove_user_from_organization(&user_id, &org_id, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
-
-    // The membership is gone: org-bound keys were revoked in the same
-    // transaction (purge their cached subjects), and sessions acting in
-    // this org die now. Org-less and other-org sessions survive.
-    let key_revocations =
-        crate::iam::auth::verification::purge_revoked_api_keys(&revoked_key_hashes).await;
-    let session_revocations =
-        crate::iam::sess::registry::membership_removed(&user_id, &org_id).await;
-    session_revocations?;
-    key_revocations?;
+    let cleanup =
+        crate::iam::cleanup::retry_resource("membership", &format!("{org_id}:{user_id}")).await;
+    crate::iam::sess::registry::refresh_user_subjects(&user_id).await;
+    cleanup?;
 
     Ok(Json(MessageResponse::new(
         MessageCode::UserRemovedFromOrganization,

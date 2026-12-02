@@ -567,6 +567,30 @@ pub fn record_audit_outbox_pruned(count: u64) {
     METRICS.audit_outbox_pruned.add(count, &[]);
 }
 
+/// Cached SQL diagnostics keep exporter callbacks free of I/O.
+pub(crate) fn register_cleanup_observers() {
+    let meter = global::meter(INSTRUMENTATION_NAME);
+    meter
+        .u64_observable_gauge("stargate.iam.cleanup.pending")
+        .with_callback(|observer| {
+            let sample = crate::iam::cleanup::status();
+            if sample.available {
+                observer.observe(sample.pending, &[]);
+            }
+        })
+        .build();
+    meter
+        .f64_observable_gauge("stargate.iam.cleanup.oldest_pending_age")
+        .with_unit("s")
+        .with_callback(|observer| {
+            let sample = crate::iam::cleanup::status();
+            if sample.available {
+                observer.observe(sample.oldest_pending_age_secs, &[]);
+            }
+        })
+        .build();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

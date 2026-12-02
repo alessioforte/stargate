@@ -94,6 +94,7 @@ pub struct AdminHealth {
     limits: LimitsStatus,
     #[cfg(all(feature = "postgres", feature = "redis"))]
     audit: crate::aud::AuditStatus,
+    cleanup: crate::iam::cleanup::CleanupStatus,
     database: ComponentStatus,
     #[cfg(feature = "redis")]
     redis: ComponentStatus,
@@ -173,6 +174,7 @@ fn health_response(gate: &Gate, dependencies: DependencyHealth) -> Response {
         limits,
         #[cfg(all(feature = "postgres", feature = "redis"))]
         audit: crate::aud::status(),
+        cleanup: crate::iam::cleanup::status(),
         database: dependencies.database.into(),
         #[cfg(feature = "redis")]
         redis: dependencies.redis.into(),
@@ -349,6 +351,9 @@ mod fail_open_tests {
                 serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
                     .unwrap();
             assert!(json.get("audit").is_none());
+            assert!(json["cleanup"]["pending"].is_number());
+            assert!(json["cleanup"]["oldestPendingAgeSecs"].is_number());
+            assert!(json["cleanup"]["available"].is_boolean());
             assert_eq!(json["limits"]["storeDegraded"], degraded);
             assert_eq!(json["limits"]["points"]["quota"], degraded);
             assert_eq!(json["limits"]["points"].as_object().unwrap().len(), 5);

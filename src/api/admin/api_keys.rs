@@ -314,7 +314,7 @@ pub async fn delete_api_key(mut req: Request) -> Result<Response, ErrorResponse>
         .require_api_key_mutation(&id)
         .await?;
 
-    let Some(api_key) = crate::data::db::get_api_key_by_id(&id)
+    let Some(_api_key) = crate::data::db::get_api_key_by_id(&id)
         .await
         .map_err(ErrorResponse::internal)?
     else {
@@ -325,7 +325,7 @@ pub async fn delete_api_key(mut req: Request) -> Result<Response, ErrorResponse>
         .await
         .map_err(ErrorResponse::internal)?;
 
-    crate::data::store::delete_confirmed(&store::keys::api_key::subject(&api_key.key_hash)).await?;
+    crate::iam::cleanup::retry_resource("api_key", &id).await?;
 
     Ok(Json(MessageResponse::new(MessageCode::ApiKeyDeleted)).into_response())
 }
@@ -370,7 +370,7 @@ pub async fn revoke_api_key(mut req: Request) -> Result<Response, ErrorResponse>
         .await
         .map_err(ErrorResponse::internal)?;
 
-    crate::data::store::delete_confirmed(&store::keys::api_key::subject(&api_key.key_hash)).await?;
+    crate::iam::cleanup::retry_resource("api_key", &id).await?;
 
     Ok(Json(MessageResponse::new(MessageCode::ApiKeyRevoked)).into_response())
 }

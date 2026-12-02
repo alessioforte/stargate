@@ -60,6 +60,22 @@ pub(crate) async fn commit_confirmed(transaction: &store::Transaction) -> store:
     }
 }
 
+/// Each attempt constructs a fresh, explicitly repeatable atomic write.
+pub(crate) async fn commit_confirmed_rebuilt(
+    build: impl FnMut() -> store::StoreResult<store::Transaction>,
+) -> store::StoreResult<bool> {
+    #[cfg(feature = "redis")]
+    {
+        use_store().commit_confirmed_rebuilt(build).await
+    }
+    #[cfg(feature = "memory")]
+    {
+        use store::Store;
+        let mut build = build;
+        use_store().commit(&build()?).await
+    }
+}
+
 pub(crate) async fn set_confirmed<T: store::SerializeValue>(
     key: &str,
     value: &T,

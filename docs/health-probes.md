@@ -52,6 +52,12 @@ not a successful Redis probe; Redis dependency diagnostics remain independent.
 The overall status is
 `degraded` for failed limit checks with healthy dependencies, or `unhealthy`
 when a dependency fails.
+The `cleanup` object reports the cached post-SQL revocation backlog in both
+profiles: `pending`, `oldestPendingAgeSecs`, `updatedAt` and `available`. A false
+`available` means the last SQL sample failed or no sample has been taken; do not
+interpret a stale count as proof of completion. Sampling runs between worker
+turns, and pending intents do not change readiness or this endpoint's HTTP status.
+See [durable store cleanup](store-cleanup.md) for investigation and manual retry.
 It also reports
 `config: { gatewayRevision, policiesRevision }`, the exact document revisions
 currently active on the responding replica. A failed activation or a pending

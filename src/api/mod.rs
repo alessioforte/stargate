@@ -118,6 +118,8 @@ pub(super) struct IdentityApiDoc;
         crate::api::admin::organizations::delete_organization,
         crate::api::admin::outbox_events::get_outbox_events,
         crate::api::admin::outbox_events::get_outbox_event,
+        crate::api::admin::store_cleanup::list,
+        crate::api::admin::store_cleanup::retry,
         crate::api::admin::api_keys::get_api_keys,
         crate::api::admin::api_keys::get_api_key,
         crate::api::admin::api_keys::create_api_key,

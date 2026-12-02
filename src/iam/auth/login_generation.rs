@@ -1,6 +1,6 @@
 //! Fence password logins against a concurrent password change or full revocation.
 
-use crate::data::store::{commit_confirmed, use_store};
+use crate::data::store::{commit_confirmed_rebuilt, use_store};
 use crate::err::{ErrorCode, ErrorResponse};
 use serde::{Deserialize, Serialize};
 use store::{Store, StoreResult, Transaction};
@@ -42,12 +42,14 @@ impl LoginGeneration {
 /// Run before reading the session index. A login indexed later must fail its
 /// final comparison; one confirmed earlier is visible to the index read.
 pub(crate) async fn invalidate(user_id: &str) -> StoreResult<()> {
-    let transaction = Transaction::new()
-        .persist(
-            &store::keys::account::login_generation(user_id),
-            &ulid::Ulid::generate().to_bytes(),
-        )?
-        .delete(&store::keys::account::login_known(user_id));
-    commit_confirmed(&transaction).await?;
+    commit_confirmed_rebuilt(|| {
+        Transaction::new()
+            .persist(
+                &store::keys::account::login_generation(user_id),
+                &ulid::Ulid::generate().to_bytes(),
+            )
+            .map(|transaction| transaction.delete(&store::keys::account::login_known(user_id)))
+    })
+    .await?;
     Ok(())
 }

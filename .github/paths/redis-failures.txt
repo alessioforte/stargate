@@ -28,6 +28,9 @@ src/gate/policies/**
 src/gate/request.rs
 src/gate/usage.rs
 src/iam/auth/**
+src/iam/cleanup/**
+crates/db/src/service/cleanup/**
+crates/db/src/service/cleanup.rs
 src/iam/email_throttle.rs
 src/iam/oidc/**
 src/iam/otp/**

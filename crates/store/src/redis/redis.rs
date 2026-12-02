@@ -295,6 +295,42 @@ impl RedisStore {
     /// Commit a transaction and wait for the configured replicas, like
     /// [`Self::set_confirmed`].
     pub async fn commit_confirmed(&self, transaction: &Transaction) -> StoreResult<bool> {
+        let retry = transaction.requirements.is_empty()
+            && transaction
+                .writes
+                .iter()
+                .all(|write| matches!(write, Write::Delete(_)));
+        self.commit_confirmed_inner(transaction, retry).await
+    }
+
+    /// Reconstruct one atomic transaction for each attempt, followed by WAIT
+    /// when enabled. The caller guarantees that each reconstruction is safe;
+    /// an invalidation must generate a new value, never restore an old one.
+    /// Conditional transactions are rejected before dispatch. Only a dropped
+    /// standalone socket permits one retry; errors and timeouts do not.
+    pub async fn commit_confirmed_rebuilt(
+        &self,
+        mut build: impl FnMut() -> StoreResult<Transaction>,
+    ) -> StoreResult<bool> {
+        let mut pipeline = || {
+            let transaction = build()?;
+            if !transaction.requirements.is_empty() {
+                return Err(StoreError::InvalidInput(
+                    "rebuilt confirmation cannot have requirements".into(),
+                ));
+            }
+            self.transaction_pipeline(&transaction)
+        };
+        let applied = if let Some(replication) = &self.replication {
+            replication.confirm_rebuilt::<i32>(&mut pipeline).await?
+        } else {
+            let (applied,): (i32,) = self.pool.get().query_rebuilt(&mut pipeline).await?;
+            applied
+        };
+        Ok(applied == 1)
+    }
+
+    fn transaction_pipeline(&self, transaction: &Transaction) -> StoreResult<redis::Pipeline> {
         let (keys, args) = self.transaction_call(transaction)?;
         let mut writes = redis::pipe();
         writes
@@ -303,11 +339,15 @@ impl RedisStore {
             .arg(keys.len())
             .arg(&keys)
             .arg(&args);
-        let retry = transaction.requirements.is_empty()
-            && transaction
-                .writes
-                .iter()
-                .all(|write| matches!(write, Write::Delete(_)));
+        Ok(writes)
+    }
+
+    async fn commit_confirmed_inner(
+        &self,
+        transaction: &Transaction,
+        retry: bool,
+    ) -> StoreResult<bool> {
+        let writes = self.transaction_pipeline(transaction)?;
         self.write_confirmed::<i32>(writes, retry)
             .await
             .map(|applied| applied == 1)

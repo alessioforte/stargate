@@ -398,10 +398,14 @@ pub async fn revoke_all_sessions(user_id: &str) -> Result<usize, StoreError> {
                 store.hdel(&key, &sid).await?;
                 continue;
             }
-            confirmations.record(delete_state(&sid).await)?;
+            let confirmed = confirmations.record(delete_state(&sid).await)?.is_some();
             revoked += usize::from(counted);
             records.extend(record);
-            store.hdel(&key, &sid).await?;
+            // Keep the address of an unconfirmed deletion for the durable
+            // retry: a missing master record does not prove replica cleanup.
+            if confirmed {
+                store.hdel(&key, &sid).await?;
+            }
         }
         backchannel_logout::notify(&records);
         confirmations.finish(revoked)
@@ -426,9 +430,12 @@ pub async fn revoke_org_sessions(user_id: &str, org_id: &str) -> Result<usize, S
             let matches = entry.org_id.as_deref() == Some(org_id);
             if matches && !expired {
                 let (record, counted) = revocable(&sid).await?;
-                confirmations.record(delete_state(&sid).await)?;
+                let confirmed = confirmations.record(delete_state(&sid).await)?.is_some();
                 revoked += usize::from(counted);
                 records.extend(record);
+                if !confirmed {
+                    continue;
+                }
             }
             if matches || expired {
                 store.hdel(&key, &sid).await?;
@@ -505,12 +512,6 @@ async fn refresh_subjects_from_db(db: &db::service::Service, user_id: &str) -> a
         }
     }
     Ok(())
-}
-
-pub async fn membership_removed(user_id: &str, org_id: &str) -> Result<(), StoreError> {
-    let revocation = revoke_org_sessions(user_id, org_id).await;
-    refresh_user_subjects(user_id).await;
-    revocation.map(|_| ())
 }
 
 // ── Session authentication ───────────────────────────────────────────────────

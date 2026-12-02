@@ -108,6 +108,7 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   database-backed policy documents and their seed (`storage.rs`), super-admin checks (`admin.rs`).
 - `sess/`: sign-in (`issuance.rs`: `start_user_session` returns the tokens; `api`
   adds the cookie and JSON), session registry (`registry.rs`), token minting (`tokens.rs`).
+- `cleanup/`: durable post-SQL store revocations in both profiles (worker, retry and cached diagnostics).
 - `user/`: signup requests, email verification, nicknames, display names (`profile.rs`).
 - `pwd/`: Argon2 wrappers (`hash.rs`), effective policy, expiry and history
   (`policy.rs`), reset requests (`reset.rs`).
@@ -205,7 +206,7 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   request budget across attempts; bulk work and confirmation keep their own
   timeout policies. Timeouts, server errors, consuming reads, counters, CAS and conditional
   transactions are never retried after a lost reply. A second failure is returned;
-  these retries do not persist cleanup after SQL changes or process loss.
+  durable post-SQL cleanup is handled separately by `iam/cleanup` (below).
   The default replica target is zero. Guide: `docs/redis-keys.md`.
   `REDIS_KEY_PREFIX` (empty by default) is prepended literally before that root,
   including batch/atomic operations and limiter Lua keys. Hash fields are
@@ -542,6 +543,33 @@ application boundary.
   without changing readiness. Contract and consumer setup: `docs/audit-events.md`.
 
 Super-admins read delivery state via `GET /admin/outbox-events[/{event_id}]` (read-only).
+
+### Durable store cleanup
+
+SQL mutations that delete a user, organization, membership, service account or API key,
+revoke an API key, or change a password append `store_cleanup` intents in their own
+transaction. They retain the affected user IDs and API-key hashes even after cascade
+removal. HTTP handlers attempt the same queue immediately; a worker in both profiles
+retries pending rows with persisted exponential backoff (1s to 300s). A PostgreSQL row
+lock covers each execution and its completion. Background claims use `FOR UPDATE
+SKIP LOCKED`; explicit claims use `FOR UPDATE` with `SET LOCAL lock_timeout = '5s'`,
+wait for the existing owner and recheck completion. A timeout is an error, never
+success. SQLite's writer transaction also waits for its owner. The request and
+other replicas cannot execute that intent together.
+A lost process releases its claim and leaves the intent pending. Completed rows are
+pruned after 30 days, at most 1000 per minute; pending rows are never pruned.
+`/admin/health.cleanup` and `stargate.iam.cleanup.*` metrics expose the cached backlog.
+Super-admins list pending rows with `GET /admin/store-cleanup` and bypass backoff with
+`POST /admin/store-cleanup/{id}/retry`. Payloads stay private. Guide: `docs/store-cleanup.md`.
+
+`commit_confirmed_rebuilt` is explicit caller consent for one dropped-socket retry on
+standalone Redis. Its constructor rebuilds the atomic transaction and optional WAIT
+pipeline for every attempt. `login_generation::invalidate` generates a fresh nonce in
+that constructor: a retry cannot restore a value observed before another revocation.
+Conditional transactions are rejected; counters, CAS and arbitrary partial pipelines
+are not retryable. Worker retries also start a fresh invalidation. Bulk revocations
+retain index fields for session deletions whose replication confirmation fell short,
+so the durable retry can confirm the same session keys even after the master deleted them.
 
 ### Sessions
 
@@ -1116,6 +1144,7 @@ Tables: `organizations`, `users`, `super_admins`, `credentials`, `credential_his
 `api_keys`, `admin_keys`, `service_accounts`, `oauth_clients`, `oauth_consents`,
 `user_organizations`, `user_api_keys`, `service_account_api_keys`, `outbox_events`,
 `config_documents` (append-only gateway configuration and ACE policy versions),
+`store_cleanup` (durable post-SQL security cleanup),
 `quota_config` (last activated gateway document version),
 `quota_definitions` (active fingerprints and the version from which each can
 reserve), and `quota_usage`
@@ -1536,7 +1565,7 @@ or `ingress`. `429` `retry-after` is whole seconds rounded up (missing duration
 SIGTERM/SIGINT -> readiness off -> wait `SERVER_DRAIN_DELAY_SECS` -> gateway admission
 closes and active work is cancelled (WebSockets send Close `1001`, `gateway shutting down`,
 to both peers in parallel) -> every listener stops accepting and its connections drain
-(`SERVER_SHUTDOWN_TIMEOUT_SECS`) -> tracked mirror/WebSocket tasks drain -> stop configuration synchronization -> stop
+(`SERVER_SHUTDOWN_TIMEOUT_SECS`) -> tracked mirror/WebSocket tasks drain -> stop configuration synchronization -> stop store cleanup worker -> stop
 audit relay -> save in-memory store -> flush telemetry.
 
 WebSocket Close exchanges have a fixed 5s limit, shortened by the remaining server

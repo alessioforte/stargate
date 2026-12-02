@@ -473,7 +473,7 @@ async fn revoke_api_key_token(
     crate::data::db::revoke_api_key(&auth.api_key.id, context)
         .await
         .map_err(OAuthErrorResponse::internal)?;
-    crate::data::store::delete_confirmed(&store::keys::api_key::subject(&hash)).await?;
+    crate::iam::cleanup::retry_resource("api_key", &auth.api_key.id).await?;
 
     Ok(())
 }
@@ -506,6 +506,83 @@ mod tests {
             None,
             None,
         )
+    }
+
+    #[cfg(all(feature = "memory", feature = "sqlite"))]
+    #[tokio::test]
+    async fn oauth_api_key_revocation_completes_its_cleanup_intent() {
+        use crate::iam::auth::subject::Subject;
+        use db::{
+            DbStore,
+            ent::{CredentialType, Profile, TrustedAdminActor, TrustedAuditContext},
+        };
+        use store::Store;
+
+        crate::data::db::with_test_database(async {
+            let service = crate::data::db::service();
+            let actor = "01JZ000000000000000000000A";
+            let context = || {
+                TrustedAuditContext::admin_control_plane(
+                    TrustedAdminActor::admin(actor),
+                    audit_request(),
+                )
+            };
+            let user = service
+                .create_user(
+                    Profile::new("oauth-cleanup@example.test".into(), "oauth-cleanup".into()),
+                    CredentialType::Password,
+                    "unused-hash",
+                    None,
+                    context(),
+                )
+                .await
+                .unwrap();
+            let token = pw::generate_api_key();
+            let hash = pw::hash_api_key(&token);
+            let key = service
+                .create_user_api_key(&user.id, &hash, "OAuth revocation", None, None, context())
+                .await
+                .unwrap();
+            let auth = service
+                .get_api_key_auth_by_hash(&hash)
+                .await
+                .unwrap()
+                .unwrap();
+            let cache = store::keys::api_key::subject(&hash);
+            let store = crate::data::store::use_store();
+            store
+                .set(&cache, &Subject::from(auth), Some(300))
+                .await
+                .unwrap();
+            assert!(store.exists(&cache).await.unwrap());
+
+            revoke_api_key_token(
+                &token,
+                &TokenOperationCaller::Admin,
+                Some(db::ent::TrustedAuditActor::admin(actor)),
+                audit_request(),
+            )
+            .await
+            .unwrap();
+
+            assert!(
+                service
+                    .get_api_key_by_id(&key.id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .revoked
+            );
+            assert!(!store.exists(&cache).await.unwrap());
+            assert!(
+                service
+                    .store_cleanup_ids("api_key", &key.id)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+        })
+        .await;
     }
 
     #[test]

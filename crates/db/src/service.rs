@@ -1,3 +1,4 @@
+mod cleanup;
 use super::repo::{
     AdminKeyRepository, AdminOverviewRepository, ApiKeyRepository, ConfigDocumentRepository,
     CredentialRepository, OAuthClientRepository, OAuthConsentRepository, OrganizationRepository,
@@ -6,6 +7,7 @@ use super::repo::{
 };
 use crate::backend::Pool;
 use crate::db::{DbStore, InstanceBootstrapResult};
+use crate::ent::StoreCleanupAction;
 use crate::ent::{
     AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, AuditId, AuditOperation, AuditResource,
     AuditScopeSelector, ConfigDocument, ConfigKind, ConfigRevision, ConfigSaveOutcome,
@@ -18,6 +20,7 @@ use crate::ent::{
 use crate::repo::ApiKeyAuditRecord;
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, Utc};
+pub use cleanup::StoreCleanupClaim;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
@@ -1371,6 +1374,22 @@ impl DbStore for Service {
             }),
         )?;
         self.outbox.insert(&mut tx, &event).await?;
+        cleanup::enqueue(
+            &mut tx,
+            "user",
+            id,
+            StoreCleanupAction::ApiKeys {
+                hashes: revoked_key_hashes.clone(),
+            },
+        )
+        .await?;
+        cleanup::enqueue(
+            &mut tx,
+            "user",
+            id,
+            StoreCleanupAction::UserSessions { user_id: id.into() },
+        )
+        .await?;
         tx.commit().await?;
         Ok(revoked_key_hashes)
     }
@@ -1415,6 +1434,15 @@ impl DbStore for Service {
             }),
         )?;
         self.outbox.insert(&mut tx, &event).await?;
+        cleanup::enqueue(
+            &mut tx,
+            "user",
+            user_id,
+            StoreCleanupAction::UserSessions {
+                user_id: user_id.into(),
+            },
+        )
+        .await?;
         tx.commit().await?;
         Ok(credential)
     }
@@ -1969,6 +1997,15 @@ impl DbStore for Service {
             serde_json::json!({ "source": source }),
         )?;
         self.outbox.insert(&mut tx, &event).await?;
+        cleanup::enqueue(
+            &mut tx,
+            "api_key",
+            id,
+            StoreCleanupAction::ApiKeys {
+                hashes: vec![before.api_key.key_hash.clone()],
+            },
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1994,6 +2031,15 @@ impl DbStore for Service {
             serde_json::json!({ "source": "admin_api" }),
         )?;
         self.outbox.insert(&mut tx, &event).await?;
+        cleanup::enqueue(
+            &mut tx,
+            "api_key",
+            id,
+            StoreCleanupAction::ApiKeys {
+                hashes: vec![before.api_key.key_hash.clone()],
+            },
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -2268,6 +2314,15 @@ impl DbStore for Service {
             }),
         )?;
         self.outbox.insert(&mut tx, &event).await?;
+        cleanup::enqueue(
+            &mut tx,
+            "service_account",
+            id,
+            StoreCleanupAction::ApiKeys {
+                hashes: revoked_key_hashes.clone(),
+            },
+        )
+        .await?;
         tx.commit().await?;
         Ok(revoked_key_hashes)
     }
@@ -2383,6 +2438,11 @@ impl DbStore for Service {
         // user keys bound to the org and keys of its (cascading) service
         // accounts.
         let revoked_key_hashes = self.api_key.revoke_by_org(&mut tx, id).await?;
+        let members: Vec<String> =
+            sqlx::query_scalar("SELECT user_id FROM user_organizations WHERE org_id = $1")
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
         self.organization.delete(&mut tx, id).await?;
         let event = build_outbox_event(
             &context,
@@ -2398,6 +2458,27 @@ impl DbStore for Service {
             }),
         )?;
         self.outbox.insert(&mut tx, &event).await?;
+        cleanup::enqueue(
+            &mut tx,
+            "organization",
+            id,
+            StoreCleanupAction::ApiKeys {
+                hashes: revoked_key_hashes.clone(),
+            },
+        )
+        .await?;
+        for user_id in members {
+            cleanup::enqueue(
+                &mut tx,
+                "organization",
+                id,
+                StoreCleanupAction::OrganizationSessions {
+                    user_id,
+                    org_id: id.into(),
+                },
+            )
+            .await?;
+        }
         tx.commit().await?;
         Ok(revoked_key_hashes)
     }
@@ -2499,6 +2580,25 @@ impl DbStore for Service {
             }),
         )?;
         self.outbox.insert(&mut tx, &event).await?;
+        cleanup::enqueue(
+            &mut tx,
+            "membership",
+            &format!("{org_id}:{user_id}"),
+            StoreCleanupAction::ApiKeys {
+                hashes: revoked_key_hashes.clone(),
+            },
+        )
+        .await?;
+        cleanup::enqueue(
+            &mut tx,
+            "membership",
+            &format!("{org_id}:{user_id}"),
+            StoreCleanupAction::OrganizationSessions {
+                user_id: user_id.into(),
+                org_id: org_id.into(),
+            },
+        )
+        .await?;
         tx.commit().await?;
         Ok(revoked_key_hashes)
     }

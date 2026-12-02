@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod authz;
 pub mod boot;
+pub(crate) mod cleanup;
 pub mod email_throttle;
 pub mod fed;
 pub mod oidc;

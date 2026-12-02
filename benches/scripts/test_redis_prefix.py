@@ -62,7 +62,7 @@ def main():
 
         for _ in range(100):
             try:
-                if redis_cmd('PING') == '"PONG"' and 'accepting connections' in run(['docker', 'exec', postgres, 'pg_isready', '-U', 'postgres']):
+                if redis_cmd('PING') == '"PONG"' and 'accepting connections' in run(['docker', 'exec', postgres, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']):
                     break
             except subprocess.CalledProcessError:
                 pass
@@ -175,6 +175,7 @@ http:
                     'password_logins_cannot_outlive_concurrent_reset_or_revocation',
                 ):
                     run_cluster_test(test, env)
+                run_cluster_test('iam::cleanup::redis_tests::invalidate_retry_uses_a_fresh_generation', env)
                 run_cluster_test('session_tests::session_flows', {**env, 'DB_POOL_MAX': '1'})
                 log.flush()
                 assert 'NOPERM' not in (folder / 'server.log').read_text(), 'NOPERM in server log'

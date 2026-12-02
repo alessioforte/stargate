@@ -1640,6 +1640,59 @@ def scenario_cluster_silent_failover(ctx):
     )
 
 
+def scenario_durable_cleanup(ctx):
+    redis, server, token, _ = start_cluster(ctx, "durable-cleanup", ["--appendonly", "yes"])
+    status, _, key, _ = request(server.url("/admin/admin-keys"), "POST",
+        {"label": "cleanup operator", "permissions": ["users:delete", "users:read", "api_keys:delete"]}, token=token)
+    require(status == 201, "cleanup operator key was not created")
+    operator = key["apiKey"]
+    password = secrets.token_urlsafe(30) + "Aa1!"
+    email = "cleanup-target@example.test"
+    status, _, user, _ = request(server.url("/admin/users"), "POST",
+        {"email": email, "password": password}, token=token)
+    require(status == 201, "cleanup target was not created")
+    user_id = user["id"]
+    status, _, session, _ = request(server.url("/account/login"), "POST",
+        {"username": email, "password": password})
+    require(status == 200, "cleanup target login failed")
+    sid = claims(session["accessToken"])["sid"]
+    status, _, key, _ = request(server.url("/admin/api-keys"), "POST",
+        {"userId": user_id, "label": "cleanup target"}, token=token)
+    require(status == 201, "cleanup target API key was not created")
+    secret = key["apiKey"]
+    status, _, _, _ = request(server.url("/bench/auth"), api_key=secret)
+    require(status == 200, "target API key was not cached")
+    subject_key = f"stargate:v1:{{s:{sid}}}:subject"
+    cache_key = "stargate:v1:{k:" + hashlib.sha256(secret.encode()).hexdigest() + "}:subject"
+    docker("stop", redis, check=True)
+    status, _, body, _ = request(server.url(f"/admin/users/{user_id}"), "DELETE", api_key=operator, timeout=15)
+    require(status == 503 and body["code"] == "auth.state_unavailable", "post-SQL revocation did not fail closed")
+    status, _, _, _ = request(server.url(f"/admin/users/{user_id}"), api_key=operator)
+    require(status == 404, "SQL user deletion did not commit during Redis outage")
+    wait_until(lambda: server.health()["cleanup"]["pending"] == 2, 15, "health missed pending cleanup")
+    server.stop()
+    server.start()
+    server.wait_ready()
+    wait_until(lambda: server.health()["cleanup"]["pending"] == 2, 15, "pending cleanup did not survive process restart")
+    # A second process shares SQL and Redis. SQL claim locks cover the entire
+    # revocation, so no lease can expire under a still-running executor.
+    env = dict(server.env)
+    port = free_port()
+    env["PORT"] = str(port)
+    peer = Server(server.directory, env, f"http://127.0.0.1:{port}", server.username, server.password)
+    ctx.servers.append(peer)
+    peer.wait_ready()
+    docker("start", redis, check=True)
+    wait_redis_writable(redis)
+    wait_until(lambda: server.health()["cleanup"]["pending"] == 0, 30, "workers did not complete durable cleanup")
+    require(redis_command(redis, "EXISTS", subject_key, cache_key).stdout.strip() == "0", "revoked session or API key cache survived cleanup")
+    status, _, _, _ = request(server.url("/bench/auth"), api_key=secret)
+    require(status == 401, "deleted user's API key still authenticates")
+    status, _, page, _ = request(server.url("/admin/store-cleanup"), token=token)
+    require(status == 200 and page["data"] == [], "admin pending cleanup listing is incorrect")
+    return scenario_summary("durable-cleanup")
+
+
 def scenario_summary(name, disturbance=0, recovery=0, final="healthy"):
     return {
         "name": name,
@@ -1679,7 +1732,7 @@ def main():
     parser.add_argument(
         "--scenarios",
         default=(
-            "restart,empty,partition,memory-full,absent-at-startup,incompatible,"
+            "restart,empty,partition,memory-full,absent-at-startup,incompatible,durable-cleanup,"
             "replicated-logout,cluster-failover,cluster-silent-failover"
         ),
         help="comma-separated scenario names, all by default",
@@ -1690,6 +1743,7 @@ def main():
     args = parser.parse_args()
     scenarios = {
         "restart": scenario_restart,
+        "durable-cleanup": scenario_durable_cleanup,
         "empty": scenario_empty,
         "partition": scenario_partition,
         "memory-full": scenario_memory_full,
