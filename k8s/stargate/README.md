@@ -814,8 +814,8 @@ gatewayConfig:
       ingress:
         strategy: gcra
         params:
-          max_burst: 100
-          replenish_1_per: 100ms
+          max_burst: 600
+          replenish_1_per: 5ms
     http:
       services:
         not-found:
@@ -835,9 +835,12 @@ Gateway, identity and admin requests each charge the ingress allowance to a
 bucket of their plane, per client IP (IPv6: per /64 by default,
 `LISTENER_<NAME>_IPV6_PREFIX` with listeners), before authentication and
 routing; authenticated admin principals also charge their own default bucket.
-Probes remain exempt. Set each listener's `trustedProxies` (the implicit
-listener's `TRUSTED_PROXIES`) to the actual ingress/load-balancer peer CIDRs so
-clients behind a trusted proxy retain independent IP allowances.
+Probes remain exempt. Burst 600 and 200 requests/s (`5ms`) hold an office of 500
+people behind one address; the
+[sizing guide](../../docs/sizing.md#per-network-limits) derives them and explains
+how to recompute them for a larger office. Set each listener's `trustedProxies`
+(the implicit listener's `TRUSTED_PROXIES`) to the actual ingress/load-balancer
+peer CIDRs so clients behind a trusted proxy retain independent IP allowances.
 
 Changing this ConfigMap does not restart pods or replace database documents.
 By default, Console/API edits remain authoritative after Helm upgrades and restarts.
@@ -1145,8 +1148,9 @@ curl --fail http://127.0.0.1:9000/readyz
 `traefik.rateLimit.enabled` adds the same `rateLimit` Middleware configuration to every identity,
 API, admin and gRPC route, before the admin allow-list. It uses Traefik's in-memory
 bucket and stays effective while Stargate traffic limits fail open on store errors.
-Defaults are disabled, `average: 20`, `period: 1s`, `burst: 200`; set them above
-Stargate's ingress allowance (the example permits a burst of 100 and 10/s).
+Defaults are disabled, `average: 400`, `period: 1s`, `burst: 1200`: twice
+Stargate's ingress allowance (burst 600 and 200/s in the chart's seed), because
+one router can carry more than one plane, each with its own Stargate bucket.
 
 Buckets are per source IP, router and Traefik instance. Referencing the same
 Middleware from multiple routes does not share its in-memory state. For N
@@ -1169,10 +1173,10 @@ For N Traefik instances, one IP can reach **average × N × R** in total, but on
 token endpoints on the identity router). Rates are per configured `period`;
 aggregate burst bounds similarly multiply `burst` by N and R.
 
-Keep both `average / period` and `burst` above Stargate's ingress rate and burst.
-When increasing Stargate's ingress allowance, increase these backstop values as
-well. These are per-IP safeguards: an attack from many IPs can exceed any such
-limit and requires network-level or CDN protection.
+Keep both `average / period` and `burst` at least twice Stargate's ingress rate
+and burst. When increasing Stargate's ingress allowance, increase these backstop
+values as well. These are per-IP safeguards: an attack from many IPs can exceed
+any such limit and requires network-level or CDN protection.
 
 A new WebSocket handshake consumes allowance; frames on an established
 connection do not.

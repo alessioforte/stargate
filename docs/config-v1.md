@@ -164,8 +164,8 @@ limits:
   ingress:
     strategy: gcra
     params:
-      max_burst: 100
-      replenish_1_per: 100ms
+      max_burst: 600
+      replenish_1_per: 5ms
   default:
     strategy: gcra
     params:
@@ -216,10 +216,11 @@ positive, representable duration. Every request gets one shared traffic store
 budget. Ingress, admin-principal, rate and quota checks spend from that budget
 through connection acquisition and Redis responses. An exhausted check follows
 its own `on_store_error` policy immediately. Time spent on other request work
-does not consume the budget. Generated configs and the Helm defaults use
-burst 100 with one request replenished every `100ms` (10/s); tune these values
-for the traffic one plane receives from a client network (NAT, VPN, office
-egress).
+does not consume the budget. The code default, the Helm chart, the quickstart
+and the examples here use burst 600 with one request replenished every `5ms`
+(200/s), sized for an office of 500 people behind one address;
+[Cluster sizing](sizing.md#per-network-limits) shows the calculation and how to
+redo it for a larger office.
 
 Gateway requests first acquire process admission, then consume the gateway
 plane's ingress allowance of the client network, before credential
@@ -250,6 +251,18 @@ authentication and selected resource policies still enforce their own limits
 and `quota_cost`. Ingress allowances persist through reloads of the same named
 limit because generations share limiter state; each request pins its ingress
 binding and deadline with its runtime snapshot.
+
+Ingress is a flood defense: it cannot tell apart the users behind one address.
+Sharing capacity among them is the job of the limits that run after
+authentication: the `default` limit and `rate_limit`/`quota` policies count each
+authenticated subject or organization separately. A request without an
+authenticated subject is counted by its client network there too, so an
+anonymous route used by a whole office needs a `rate_limit` policy sized like
+ingress rather than a per-user `default`. Two per-network limits do not depend
+on this document: password attempts (20 failures per network in five minutes,
+see the [password login guard](#password-login-guard)) and passwordless sign-in
+codes (30 requests per network in five minutes); see
+[Cluster sizing](sizing.md#limits-that-do-not-depend-on-the-configuration).
 
 Ingress denial returns `429 gateway.ingress_rate_limit_exceeded` with integer
 seconds in `Retry-After` and `X-RateLimit-Scope: ingress`.
@@ -433,8 +446,8 @@ limits:
   ingress:
     strategy: gcra
     params:
-      max_burst: 100
-      replenish_1_per: 100ms
+      max_burst: 600
+      replenish_1_per: 5ms
 mtls:
   ca_cert_path: /etc/stargate/upstream-ca.pem
   client_cert_path: /etc/stargate/client-chain.pem
@@ -1755,8 +1768,8 @@ limits:
   ingress:
     strategy: gcra
     params:
-      max_burst: 100
-      replenish_1_per: 100ms
+      max_burst: 600
+      replenish_1_per: 5ms
   default:
     strategy: gcra
     params:

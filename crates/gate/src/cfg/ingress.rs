@@ -130,6 +130,47 @@ mod tests {
                 .is_ok()
         );
     }
+
+    /// The quickstart and the chart seed the allowance the code defaults to.
+    #[test]
+    fn shipped_seeds_bind_the_default_ingress_allowance() {
+        let default = serde_json::to_value(LimitSpec::ingress_default()).unwrap();
+        assert_eq!(
+            default,
+            serde_json::json!({"strategy":"gcra", "params":{"max_burst":600, "replenish_1_per":"5ms"}})
+        );
+        let chart = |values: &str| {
+            let values: serde_json::Value = serde_saphyr::from_str(values).unwrap();
+            values["gatewayConfig"]["config"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        for (source, yaml) in [
+            (
+                "examples/quickstart/config.yaml",
+                include_str!("../../../../examples/quickstart/config.yaml").to_owned(),
+            ),
+            (
+                "k8s/stargate/values.yaml",
+                chart(include_str!("../../../../k8s/stargate/values.yaml")),
+            ),
+            (
+                "k8s/stargate/values-cluster.yaml",
+                chart(include_str!("../../../../k8s/stargate/values-cluster.yaml")),
+            ),
+            (
+                "k8s/stargate/values-traefik.yaml",
+                chart(include_str!("../../../../k8s/stargate/values-traefik.yaml")),
+            ),
+        ] {
+            let config = RuntimeConfig::from_yaml_str(&yaml)
+                .unwrap_or_else(|error| panic!("{source}: {error}"))
+                .raw;
+            let spec = &config.limits[config.ingress.limit.as_str()];
+            assert_eq!(serde_json::to_value(spec).unwrap(), default, "{source}");
+        }
+    }
 }
 
 #[cfg(test)]

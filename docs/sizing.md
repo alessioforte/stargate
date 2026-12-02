@@ -200,20 +200,113 @@ Scaling gateway replicas does not fix an overloaded backend, collector or Redis.
 Track `stargate.iam.password_hashing.rejections` excluding `rehash_skipped`, pool
 utilization, admission errors and p95/p99 while tuning.
 
-## Ingress, NAT and the independent limiter
+## Per-network limits
 
-Stargate's example ingress allowance is shared across replicas: burst 100 and
-10 HTTP requests/s **per client IP and plane** (IPv6 clients count by /64 unless
-the listener sets another prefix). Many users behind one corporate/mobile NAT
-share it. Raise it for a known workload together with its backstop and resource
-budget; account for the several requests in an OAuth or login-page flow.
-Configure `trustedProxies` for the actual Traefik peer networks so Stargate sees
-the resolved client instead of charging everybody to the proxy address. Do not
-trust arbitrary Internet-supplied forwarding fields.
+Several limits count requests or attempts per **client network**: the IPv4
+address, or the IPv6 address truncated to the receiving listener's prefix (/64
+by default; `IPV6_PREFIX` or `LISTENER_<NAME>_IPV6_PREFIX`, see
+[Listeners](listeners.md)). Everyone behind one corporate NAT, VPN or office
+egress shares them, as do all hosts of one IPv6 /64. Set each listener's trusted
+proxies (`trustedProxies` in the chart) to the actual Traefik or load-balancer
+peers, so Stargate counts the resolved client instead of charging everybody to
+the proxy address. Do not trust arbitrary Internet-supplied forwarding fields.
 
-The chart's `traefik.rateLimit` configuration applies to every identity, API,
-admin and gRPC router, before the admin allow-list. Its default is disabled; the
-production example uses **20/s, burst 200**, above Stargate's example allowance.
+### Ingress: flood defense per network and plane
+
+`ingress.limit` is checked before any credential is read or any route is
+matched. Its bucket belongs to one client network **and one plane**: gateway,
+identity and admin requests from a network each charge their own bucket, all
+with the same named limit and shared across replicas through the state store.
+A flood on the gateway therefore never spends a network's sign-in allowance.
+
+Ingress defends against floods from one network; it cannot tell apart the users
+behind an address and does not share capacity among them. The limits that run
+after authentication do: the `default` limit and `rate_limit`/`quota` policies
+count each authenticated subject (or organization) separately, and
+authenticated admin principals charge their own `default` bucket. A gateway
+request without an authenticated subject is counted by its client network in
+those limits too. The seeds' `default` (burst 100, 1/s) is a per-user budget,
+so an anonymous route used by a whole office needs a `rate_limit` policy sized
+like ingress.
+
+The code default, the chart, the quickstart and the examples in
+[Config v1](config-v1.md) use **burst 600 and 200 requests/s** per network and
+plane (`max_burst: 600`, `replenish_1_per: 5ms`). They come from this reference
+office:
+
+| Input | Value |
+| --- | --- |
+| People behind one address | 500, all signing in within 10 minutes |
+| Identity requests per browser sign-in | 15 with a cold cache (page, scripts, stylesheets, favicon, API calls); 3–4 once the hashed assets are cached |
+| Arrival peak | 3 × the average arrival rate |
+| Active gateway users | 200, one request every 2 seconds on average |
+| Heaviest page load | 30 gateway requests |
+
+Size with the cold-cache figure: a release that changes the hosted apps renames
+their assets, and every browser downloads them again.
+
+1. Identity plane at the peak: 500 sign-ins ÷ 600 s × 3 × 15 requests =
+   **37.5 requests/s**.
+2. Gateway plane: 200 users × 0.5 requests/s = **100 requests/s** on average.
+   The admin plane carries operator traffic only and stays far below both.
+3. One specification serves every plane, so it must hold the busiest: the
+   gateway. Twice its average leaves room for busy minutes and growth:
+   **200 requests/s**, `replenish_1_per: 5ms` (1 s ÷ 200).
+4. The burst absorbs requests that arrive together: a tenth of the active users
+   opening the heaviest page at the same moment, 20 × 30 = **600 requests**. On
+   the identity plane the same burst admits 40 cold sign-ins at once, while the
+   peak brings 2.5 per second.
+
+The allowance has a cost: one network can drive each plane at 200 requests/s.
+In the reference environment above that is 40% of the last clean JWT gateway
+stage (500/s), so a single flooding network cannot saturate that gateway on its
+own, but a few can, and an attack from many networks passes any per-network
+limit. Size replicas for the expected offices plus a flooding network, keep
+network-level or CDN protection for distributed attacks, and lower the
+allowance where no large group shares an address (for example a consumer
+service whose users connect over IPv6 from home). Password hashing has bounds
+of its own: the login guard limits failed attempts per network (below) and
+`PASSWORD_HASH_CONCURRENCY` caps concurrent hashing.
+
+### Recomputing for a larger office
+
+Replace the reference figures with measured ones: requests per sign-in and per
+page from the browser's network panel or the access logs, active users from the
+busiest hour.
+
+```text
+identity peak   = sign-ins ÷ arrival window × peak factor × requests per cold sign-in
+gateway average = active users × requests per user per second
+rate            = 2 × max(identity peak, gateway average)
+replenish_1_per = 1 s ÷ rate, rounded down to whole ms or us
+max_burst       = active users ÷ 10 × requests of the heaviest page
+```
+
+Keep `max_burst` at least as large as the cold sign-ins expected in the same
+second times their requests. For 2,000 people of whom 800 use the gateway at the
+busiest hour, with the same per-user figures:
+
+- identity peak = 2,000 ÷ 600 × 3 × 15 = 150 requests/s;
+- gateway average = 800 × 0.5 = 400 requests/s;
+- rate = 2 × 400 = 800 requests/s: `replenish_1_per: 1250us`;
+- burst = 80 × 30 = 2,400: `max_burst: 2400`;
+- Traefik backstop (below): `average: 1600`, `burst: 4800`.
+
+Raise the backstop and the resource budget together with ingress, and check the
+cluster against the new per-network rate.
+
+### Traefik backstop
+
+The chart's `traefik.rateLimit` applies to every identity, API, admin and gRPC
+router, before the admin allow-list. It keeps limiting while Stargate's traffic
+limits fail open on store errors. Its default (disabled) and the production
+overlay use **400 requests/s, burst 1200**: twice Stargate's ingress allowance.
+One router can carry more than one plane (the identity host also serves the
+admin plane without a separate admin route, and it reaches gateway routes), so
+the backstop admits two full planes and Stargate's shared, plane-aware limit
+answers first. It also holds the reference office's whole traffic on one router:
+2 × (37.5 + 100) = 275 requests/s.
+
 Traefik's memory state is **per IP, per router, per Traefik instance**: the same
 Middleware name does not share its bucket across routers. In the measured 3.5.1
 release, exhausting two tokens on the identity route still left two on the API
@@ -224,7 +317,9 @@ The chart creates R routers as follows:
 
 - Identity: 1.
 - Ordinary API: 1 when `apiHosts` is nonempty, combining all API hosts.
-- Admin: 1 when `adminAllowList.enabled` is true.
+- Admin: 1 on `adminEntryPoint` when it is set; otherwise 1 for a separate
+  `adminHost`, or 1 for the protected paths when the allow-list is enabled or
+  the listeners split the admin plane.
 - gRPC: 1 per API host when `grpc.enabled` is true.
 
 The admin allow-list still rejects outside IPs with `403`: its router contributes
@@ -232,18 +327,40 @@ only to the theoretical maximum for those IPs and never grants admin access.
 For N Traefik instances, one IP can reach **average × N × R** in total, but only
 **average × N** for a group of endpoints on one router (for example login and
 token endpoints on the identity router). Rates are per configured `period`;
-aggregate burst bounds similarly multiply `burst` by N and R.
+aggregate burst bounds similarly multiply `burst` by N and R. During a store
+outage, with Stargate's limits failing open, that is 400 × N requests/s per
+router from one address: the price of admitting an office, and another reason
+to keep volumetric protection at the network edge.
 
-Keep both `average / period` and `burst` above Stargate's ingress rate and burst.
-When increasing Stargate's ingress allowance, increase these backstop values as
-well. These are per-IP safeguards: an attack from many IPs can exceed any such
-limit and requires network-level or CDN protection.
+Keep both `average / period` and `burst` at least twice Stargate's ingress rate
+and burst, and raise them whenever the ingress allowance grows. These are
+per-IP safeguards: an attack from many IPs can exceed any such limit and requires
+network-level or CDN protection.
 
 Established WebSocket frames consume no HTTP admission tokens.
 
-The outage experiment used one identity route and one Traefik instance at
-100 discovery/JWKS operations/s for 20 seconds, with Stargate 10/s + burst 100,
-250ms store-check timeout and `on_store_error: allow`:
+### Limits that do not depend on the configuration
+
+These per-network limits are fixed in the code; neither the gateway document
+nor an environment variable changes them:
+
+- **Password attempts**: 20 per client network in five minutes, and 5 per
+  account and network. A correct password refunds its attempt, so only failures
+  and attempts in progress count. An office reaches the network limit when more
+  than 20 passwords are mistyped in five minutes, for example 500 sign-ins in
+  five minutes with 4% of them mistyped, or one client retrying a stale
+  password. See [Password login guard](config-v1.md#password-login-guard).
+- **Passwordless sign-in codes**: 30 code requests per client network in five
+  minutes, and 5 per address and network, besides the 10 emails per address and
+  hour. One network can start at most 30 passwordless sign-ins every five
+  minutes, 360 an hour.
+
+### Store outage experiment
+
+The experiment predates the current defaults. It used one identity route and
+one Traefik instance at 100 discovery/JWKS operations/s for 20 seconds, with
+Stargate 10/s + burst 100, 250ms store-check timeout and
+`on_store_error: allow`:
 
 - Redis healthy: 300 operations failed with Stargate's IAM ingress code and
   1,648 with a Traefik 429; 52 complete operations succeeded.

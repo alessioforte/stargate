@@ -2,6 +2,7 @@
 """Render the production overlay and check its hardening without a cluster."""
 
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -52,9 +53,22 @@ class ProductionOverlay(unittest.TestCase):
             self.assertIn(line, config)
 
     def test_independent_rate_limit_is_enabled_on_every_route(self):
-        self.assertIn("  rateLimit:\n    average: 20", self.manifest)
+        self.assertIn("  rateLimit:\n    average: 400\n    period: \"1s\"\n    burst: 1200", self.manifest)
         ingress = document(self.manifest, "IngressRoute")
         self.assertEqual(ingress.count("- name: check-stargate-rate-limit"), ingress.count("- kind: Rule"))
+
+    def test_rate_limit_admits_two_planes_of_the_stargate_ingress_allowance(self):
+        # One Traefik router can carry several planes, each with its own
+        # Stargate ingress bucket: the backstop admits two full planes.
+        gateway = document(self.manifest, "ConfigMap", "-gateway")
+        ingress = re.search(r"\n      ingress:\n        strategy: gcra\n        params:\n          max_burst: (\d+)\n          replenish_1_per: (\d+)ms\n", gateway)
+        backstop = re.search(r"\n  rateLimit:\n    average: (\d+)\n    period: \"1s\"\n    burst: (\d+)\n", self.manifest)
+        self.assertIsNotNone(ingress)
+        self.assertIsNotNone(backstop)
+        burst, replenish_ms = map(int, ingress.groups())
+        average, backstop_burst = map(int, backstop.groups())
+        self.assertGreaterEqual(average, 2 * 1000 / replenish_ms)
+        self.assertGreaterEqual(backstop_burst, 2 * burst)
 
     def test_image_is_the_released_cluster_image(self):
         # release.yml tags the cluster image with the bare version.
