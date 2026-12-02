@@ -125,7 +125,9 @@ A dropped, timed-out or `READONLY` socket is discarded and its replacement
 resolves through Sentinel again. Discovering a changed primary closes every
 socket to the previous primary, including the confirmation socket. `WAIT` still
 runs on the socket that wrote the revocation. Explicitly idempotent revocations
-inherit the standalone reconnect retry; other commands with lost replies and
+and rebuilt confirmed transactions inherit the standalone reconnect retry; the
+replacement socket resolves through Sentinel, so a retry after a failover reaches
+the promoted primary, never the old one. Other commands with lost replies and
 pipelines that may have partly executed are returned as store failures and are
 never replayed automatically.
 

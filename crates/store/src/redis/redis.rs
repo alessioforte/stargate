@@ -315,7 +315,7 @@ impl RedisStore {
     /// when enabled. The caller guarantees that each reconstruction is safe;
     /// an invalidation must generate a new value, never restore an old one.
     /// Conditional transactions are rejected before dispatch. Only a dropped
-    /// standalone socket permits one retry; errors and timeouts do not.
+    /// standalone or Sentinel socket permits one retry; errors and timeouts do not.
     pub async fn commit_confirmed_rebuilt(
         &self,
         mut build: impl FnMut() -> StoreResult<Transaction>,

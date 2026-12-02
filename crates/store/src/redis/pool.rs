@@ -164,8 +164,8 @@ impl RedisConnection {
         self
     }
 
-    /// Rebuild an explicitly repeatable operation on a dropped standalone
-    /// socket. The raw Redis error is inspected before conversion to StoreError.
+    /// Rebuild an explicitly repeatable operation on a dropped standalone or
+    /// Sentinel socket; a Sentinel retry rediscovers the primary. The raw Redis error is inspected before conversion to StoreError.
     /// Callers supply one atomic write, optionally followed by WAIT, never an
     /// arbitrary pipeline whose commands could have applied only in part.
     pub(super) async fn query_rebuilt<T: redis::FromRedisValue>(

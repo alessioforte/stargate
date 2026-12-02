@@ -1,5 +1,6 @@
 use super::*;
 use crate::redis::pool::RedisPool;
+use crate::{RedisReplicationConfig, RedisStore, Transaction, keys};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -360,4 +361,93 @@ async fn a_partly_executed_pipeline_is_not_replayed_after_readonly() {
         .await
         .unwrap_err();
     assert_eq!(writes.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_rebuilt_commit_retries_a_dropped_socket_on_the_rediscovered_primary() {
+    // The generation argument of the transaction script, as sent on the wire.
+    fn generation(args: &[String]) -> String {
+        let at = args.iter().position(|arg| arg == "persist").unwrap();
+        args[at + 1].clone()
+    }
+    let encoded = |build: i32| String::from_utf8(rmp_serde::to_vec(&build).unwrap()).unwrap();
+    for confirmed in [false, true] {
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let replacement = Server::new(Duration::ZERO, {
+            let received = received.clone();
+            move |args| {
+                Some(match args[0].as_str() {
+                    "EVAL" => {
+                        received.lock().unwrap().push(generation(args));
+                        ":1\r\n".into()
+                    }
+                    "WAIT" => ":1\r\n".into(),
+                    _ => standard(args),
+                })
+            }
+        })
+        .await;
+        let port = Arc::new(AtomicU16::new(0));
+        let dropped = Arc::new(Mutex::new(Vec::new()));
+        let applied = Arc::new(AtomicUsize::new(0));
+        let old = Server::new(Duration::ZERO, {
+            let (port, dropped, applied) = (port.clone(), dropped.clone(), applied.clone());
+            let promoted = replacement.port;
+            move |args| match args[0].as_str() {
+                // The primary fails while the write is in flight and Sentinel
+                // promotes the replica. The old server stays writable afterwards.
+                "EVAL" if dropped.lock().unwrap().is_empty() => {
+                    dropped.lock().unwrap().push(generation(args));
+                    port.store(promoted, Ordering::SeqCst);
+                    None
+                }
+                "EVAL" => {
+                    applied.fetch_add(1, Ordering::SeqCst);
+                    Some(":1\r\n".into())
+                }
+                "WAIT" => Some(":1\r\n".into()),
+                _ => Some(standard(args)),
+            }
+        })
+        .await;
+        port.store(old.port, Ordering::SeqCst);
+        let sentinel = sentinel(port.clone(), Duration::ZERO).await;
+        let mut store =
+            RedisStore::with_sentinel(nodes(&sentinel), RedisPoolConfig::new(1)).unwrap();
+        if confirmed {
+            store = store
+                .with_replication(RedisReplicationConfig {
+                    replicas: 1.try_into().unwrap(),
+                    timeout_ms: 50.try_into().unwrap(),
+                    fail_on_timeout: true,
+                    on_timeout: |_| {},
+                })
+                .unwrap();
+        }
+        let user = "sentinel-failover-user";
+        let mut builds = 0;
+        let applied_on_promoted = store
+            .commit_confirmed_rebuilt(|| {
+                builds += 1;
+                Transaction::new()
+                    .persist(&keys::account::login_generation(user), &builds)
+                    .map(|transaction| transaction.delete(&keys::account::login_known(user)))
+            })
+            .await
+            .unwrap();
+        assert!(applied_on_promoted, "confirmed: {confirmed}");
+        assert_eq!(builds, 2, "confirmed: {confirmed}");
+        // The lost attempt carried the first generation; the retry built a new
+        // one and sent it only to the rediscovered primary.
+        assert_eq!(*dropped.lock().unwrap(), [encoded(1)]);
+        assert_eq!(*received.lock().unwrap(), [encoded(2)]);
+        assert_eq!(applied.load(Ordering::SeqCst), 0, "confirmed: {confirmed}");
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while old.active.load(Ordering::SeqCst) != 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("a socket to the old primary is still open");
+    }
 }

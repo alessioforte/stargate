@@ -569,7 +569,8 @@ Super-admins list pending rows with `GET /admin/store-cleanup` and bypass backof
 `POST /admin/store-cleanup/{id}/retry`. Payloads stay private. Guide: `docs/store-cleanup.md`.
 
 `commit_confirmed_rebuilt` is explicit caller consent for one dropped-socket retry on
-standalone Redis. Its constructor rebuilds the atomic transaction and optional WAIT
+standalone or Sentinel Redis; with Sentinel the retry opens its socket through discovery,
+so it reaches the rediscovered primary, never the old one. Its constructor rebuilds the atomic transaction and optional WAIT
 pipeline for every attempt. `login_generation::invalidate` generates a fresh nonce in
 that constructor: a retry cannot restore a value observed before another revocation.
 Conditional transactions are rejected; counters, CAS and arbitrary partial pipelines
