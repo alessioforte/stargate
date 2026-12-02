@@ -78,6 +78,7 @@ sentinel down-after-milliseconds sessions 1000
 sentinel failover-timeout sessions 5000
 sentinel parallel-syncs sessions 2
 requirepass sentinel-password
+logfile /tmp/sentinel.log
 """
             # Sentinel rewrites this file after a promotion; keep it writable.
             _run(["docker", "run", "-d", "--name", self.nodes[port], "--network",
@@ -113,6 +114,23 @@ requirepass sentinel-password
         return certificates | {"REDIS_MODE": "sentinel", "REDIS_USERNAME": "stargate", "REDIS_PASSWORD": "data-password",
                 "REDIS_SENTINEL_URLS": ",".join(f"{scheme}://127.0.0.1:{port}" for port in self.sentinel_ports),
                 "REDIS_SENTINEL_MASTER": "sessions", "REDIS_SENTINEL_PASSWORD": "sentinel-password"}
+
+    def diagnostics(self):
+        """Sentinel state and recent events, for a failure message."""
+        lines = [f"topology: {self.topology()}"]
+        for port in self.sentinel_ports:
+            info = self.cli(port, "INFO", "sentinel")
+            tilt = [line for line in info.splitlines() if line.startswith("sentinel_tilt")]
+            replicas = self.cli(port, "--json", "SENTINEL", "replicas", "sessions")
+            try:
+                replicas = [(r["port"], r["flags"], r["role-reported"], r["master-port"])
+                            for r in json.loads(replicas)]
+            except ValueError:
+                pass
+            log = _run(["docker", "exec", self.nodes[port], "tail", "-n", "30", "/tmp/sentinel.log"],
+                       check=False).stdout
+            lines += [f"sentinel {port}: {' '.join(tilt)} replicas={replicas}", log]
+        return "\n".join(lines)
 
     def owner(self, key):
         reply = json.loads(self.cli(self.sentinel_ports[0], "--json", "SENTINEL", "get-master-addr-by-name", "sessions"))

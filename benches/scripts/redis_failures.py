@@ -1585,8 +1585,13 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
 
         # The old master returns as a replica of the promoted one.
         heal(cluster, victim)
-        wait_until(lambda: (victim, "replica", replica, False) in cluster.topology(), 30,
-                   "the old master did not rejoin as a replica")
+        try:
+            wait_until(lambda: (victim, "replica", replica, False) in cluster.topology(), 30,
+                       "the old master did not rejoin as a replica")
+        except AssertionError as error:
+            if isinstance(cluster, RedisSentinel):
+                raise AssertionError(f"{error}\n{cluster.diagnostics()}") from None
+            raise
         if isinstance(cluster, RedisSentinel):
             cluster.forbid_old_writes(victim)
         wait_until(settled(server, token), 5, "the rejoined replica disturbed the traffic")
