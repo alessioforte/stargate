@@ -40,6 +40,7 @@ const OAUTH_LOGIN_ERRORS = new Set([
   "server_error",
   "social_cancelled",
   "social_email_unverified",
+  "social_email_invalid",
   "social_account_not_provisioned",
   "social_domain_not_allowed",
   "social_failed",

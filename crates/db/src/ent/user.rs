@@ -41,7 +41,11 @@ pub fn nickname_is_valid(nickname: &str, email: &str) -> bool {
 
 /// Whether a display name (`given_name` or `family_name`) may be stored:
 /// control characters would break mail headers, log lines, and rendered
-/// names, and U+2028/U+2029 render as line breaks.
+/// names, U+2028/U+2029 render as line breaks, and the invisible characters
+/// that reorder or hide text would let a name display as something else. The
+/// joiners (U+200C, U+200D) and the direction marks (U+200E, U+200F, U+061C)
+/// are part of real scripts (Persian, Indic, emoji, right-to-left text) and
+/// stay allowed.
 pub fn display_name_is_valid(name: &str) -> bool {
     !name.chars().any(is_forbidden_name_char)
 }
@@ -57,7 +61,17 @@ pub fn clean_display_name(name: &str) -> Option<String> {
 }
 
 fn is_forbidden_name_char(ch: char) -> bool {
-    ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}')
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{2028}'
+                | '\u{2029}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{200B}'
+                | '\u{2060}'
+                | '\u{FEFF}'
+        )
 }
 
 #[cfg(test)]
@@ -116,6 +130,33 @@ mod identity_tests {
         }
         for name in ["Ada Lovelace", "Gracía", "O'Brien-Smith", ""] {
             assert!(display_name_is_valid(name), "{name:?}");
+        }
+    }
+
+    /// The invisible characters that reorder or hide rendered text. They are
+    /// the bidirectional embeddings and overrides (U+202A–U+202E), the
+    /// bidirectional isolates (U+2066–U+2069), the zero-width space, the word
+    /// joiner, and the byte-order mark.
+    const INVISIBLE_ORDER_CHARS: [char; 12] = [
+        '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
+        '\u{2068}', '\u{2069}', '\u{200B}', '\u{2060}', '\u{FEFF}',
+    ];
+
+    #[test]
+    fn display_names_reject_invisible_order_characters() {
+        for ch in INVISIBLE_ORDER_CHARS {
+            let name = format!("Ada{ch}Lovelace");
+            assert!(!display_name_is_valid(&name), "{ch:?}");
+            assert_eq!(clean_display_name(&name).as_deref(), Some("AdaLovelace"));
+        }
+    }
+
+    #[test]
+    fn display_names_keep_joiners_and_direction_marks() {
+        for ch in ['\u{200C}', '\u{200D}', '\u{200E}', '\u{200F}', '\u{061C}'] {
+            let name = format!("Ada{ch}Lovelace");
+            assert!(display_name_is_valid(&name), "{ch:?}");
+            assert_eq!(clean_display_name(&name).as_deref(), Some(name.as_str()));
         }
     }
 

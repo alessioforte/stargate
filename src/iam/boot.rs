@@ -56,7 +56,7 @@ pub async fn bootstrap_instance(
             );
             ensure!(
                 name.as_deref().is_none_or(db::ent::display_name_is_valid),
-                "name must not contain control characters or line separators"
+                "name must not contain control characters, line separators, or invisible formatting characters"
             );
             let nickname = nickname.unwrap_or_else(|| email.clone());
             if !db::ent::nickname_is_valid(&nickname, &email) {
@@ -306,6 +306,12 @@ mod bootstrap_tests {
 
             let error = attempt("admin@example.com", Some("Admin\r\nUser")).await;
             assert!(error.to_string().contains("control characters"), "{error}");
+
+            let error = attempt("admin@example.com", Some("Admin\u{202E}User")).await;
+            assert!(
+                error.to_string().contains("invisible formatting"),
+                "{error}"
+            );
 
             assert!(!super_admin_exists().await.unwrap());
             assert!(

@@ -97,6 +97,7 @@
     "server_error": "Si è verificato un errore. Riprova più tardi.",
     "social_cancelled": "L'accesso è stato annullato.",
     "social_email_unverified": "Il tuo account presso questo provider non ha un indirizzo email verificato. Verificalo presso il provider e riprova.",
+    "social_email_invalid": "Il tuo account presso questo provider ha un indirizzo email che Stargate non può usare. Usa un altro provider o contatta un amministratore.",
     "social_account_not_provisioned": "Nessun account usa questo indirizzo email. Chiedi a un amministratore di invitarti.",
     "social_domain_not_allowed": "Non è possibile creare account per questo dominio email.",
     "social_failed": "L'accesso con questo provider non è riuscito. Riprova."
