@@ -10,7 +10,10 @@ use super::delivery::{issue_email_challenge, send_email_otp, spawn_email_otp_del
 use super::policy::{
     ensure_method_allowed, ensure_passwordless_session_allowed, mfa_policy_for_user,
 };
-use super::rate::check_and_record_otp_request;
+use super::rate::{
+    check_and_record_login_mfa_request, check_and_record_passwordless_otp_request,
+    check_and_record_step_up_request,
+};
 use super::types::{
     LoginMfaRequiredResponse, MfaMethodsResponse, MfaVerificationResponse, OtpChallengeResponse,
     OtpMethod, PendingMfaLogin, StoredOtpChallenge, VerifiedChallenge, VerifiedPendingLogin,
@@ -27,7 +30,7 @@ pub(crate) async fn start_passwordless_email_otp(
     client: &str,
 ) -> Result<OtpChallengeResponse, ErrorResponse> {
     let email = normalize_email(raw_email)?;
-    check_and_record_otp_request(
+    check_and_record_passwordless_otp_request(
         client,
         &format!("passwordless:{}", email.to_ascii_lowercase()),
     )
@@ -139,7 +142,6 @@ pub(crate) async fn login_mfa_required(user: &db::ent::User) -> Result<bool, Err
 
 pub(crate) async fn maybe_start_login_mfa(
     user: &db::ent::User,
-    client: &str,
     auth_time: usize,
     requested_org_id: Option<&str>,
     generation: &crate::iam::auth::login_generation::LoginGeneration,
@@ -154,7 +156,7 @@ pub(crate) async fn maybe_start_login_mfa(
         ErrorResponse::new(ErrorCode::MfaUnavailable)
     })?;
     ensure_method_allowed(&policy, method)?;
-    check_and_record_otp_request(client, &format!("mfa-login:{}", user.id)).await?;
+    check_and_record_login_mfa_request(&user.id).await?;
 
     match method {
         OtpMethod::Email => start_email_login_mfa(
@@ -282,7 +284,6 @@ pub(crate) async fn list_mfa_methods(
 
 pub(crate) async fn start_mfa_challenge(
     token: Option<String>,
-    client: &str,
     method: OtpMethod,
     purpose: Option<&str>,
 ) -> Result<OtpChallengeResponse, ErrorResponse> {
@@ -290,7 +291,7 @@ pub(crate) async fn start_mfa_challenge(
     let purpose = normalize_purpose(purpose, DEFAULT_MFA_PURPOSE)?;
     let policy = mfa_policy_for_user(&auth.user).await?;
     ensure_method_allowed(&policy, method)?;
-    check_and_record_otp_request(client, &format!("mfa:{}:{}", auth.user.id, purpose)).await?;
+    check_and_record_step_up_request(&auth.user.id).await?;
 
     match method {
         OtpMethod::Email => {

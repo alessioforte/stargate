@@ -61,9 +61,9 @@ impl Ipv6Prefix {
 
 /// What per-address limits count for one client: the IPv4 address, or the
 /// IPv6 address truncated to its listener's prefix. Ingress buckets, the
-/// password login guard, OTP throttles and the gateway limits of anonymous or
-/// `ip_fallback` requests key on it; logs, audit, the internal context, load
-/// balancing and source-IP matchers keep the exact [`ClientIp`].
+/// password login guard, passwordless OTP throttles and the gateway limits of
+/// anonymous or `ip_fallback` requests key on it; logs, audit, the internal
+/// context, load balancing and source-IP matchers keep the exact [`ClientIp`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClientNetwork {
     Address(IpAddr),

@@ -6,7 +6,9 @@ mod keys;
 
 pub use claims::Claims;
 pub use claims::issuer_from_env;
-pub use config::{JwtConfig, JwtValidationError};
+pub use config::{
+    DEVICE_COOKIE_TTL_SECS, DeviceCookie, DeviceEntry, JwtConfig, JwtValidationError,
+};
 pub use jsonwebtoken::Algorithm;
 pub use jsonwebtoken::errors::{Error as JwtError, ErrorKind as JwtErrorKind};
 pub use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, Jwk, JwkSet, PublicKeyUse};

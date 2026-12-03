@@ -152,8 +152,8 @@ async fn mfa_races(hash: &str) {
     {
         let user = create_user_with_password_hash(hash).await;
         let ip = format!("2001:db8:20:{number}::1");
-        let (_, _, generation) =
-            verify_login_password(&client_network(&ip), &user.email, OLD_PASSWORD)
+        let (_, _, generation, _) =
+            verify_login_password(&client_network(&ip), None, &user.email, OLD_PASSWORD)
                 .await
                 .unwrap();
         let now = chrono::Utc::now().timestamp() as u64;

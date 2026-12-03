@@ -258,9 +258,10 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   admin limits, login guards, OTP, source-IP matchers, audit, and internal-context
   signing all read it from there. IPv4-mapped peers and forwarded addresses
   (`::ffff:a.b.c.d`) are read as IPv4. Per-address limits (ingress, login guard
-  and its recognition, OTP throttles, anonymous and `ip_fallback` gateway limits)
-  count `RequestExt::get_client_network`: the IPv4 address or the IPv6 block of
-  the listener's `Ipv6Prefix` (`2001:db8:1:2::/64`, the address at 128).
+  and its recognition, passwordless OTP throttles, anonymous and `ip_fallback`
+  gateway limits) count `RequestExt::get_client_network`: the IPv4 address or the
+  IPv6 block of the listener's `Ipv6Prefix` (`2001:db8:1:2::/64`, the address at
+  128).
   `web::request::RequestExt::is_https` decides HTTPS per request through
   `tls::request_https(listener_tls)`: the receiving listener's TLS or the public base
   URL scheme (read once). It drives the `Secure` cookie attribute, HSTS, the request's
@@ -270,12 +271,15 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   the CORS layer also admits the Console's `CONSOLE_PUBLIC_URL` origin, and only
   that origin, on `/oauth/token`, `/oauth/revoke`, `GET /i18n/{locale}`, and
   `GET`/`PUT /account/profile`),
-  security and retry headers, the session cookie
+  security and retry headers, the session and device cookies
   (`cookies.rs`), base and auth-app URLs (`links.rs`), limit headers and `429` answers
   (`limits.rs`), message envelopes.
   `cookies::session_cookie_name(secure)` is the shared session-cookie name
-  (`__Host-jwt` over HTTPS, `jwt` over plain HTTP). Reading, creation, clearing,
-  and upstream sanitization take it from there; forwarding strips both names.
+  (`__Host-jwt` over HTTPS, `jwt` over plain HTTP) and
+  `cookies::device_cookie_name(secure)` the device one
+  (`__Host-stargate_device` / `stargate_device`). Reading, creation, clearing,
+  and upstream sanitization take them from there; forwarding strips every
+  Stargate cookie (`cookies::is_server_cookie`).
 - `api/middleware/`: IAM limits (`rate_limit.rs`, see "API Overview") and the feature
   gate (`features.rs`).
 - `conf/features.rs`: capabilities an operator can switch off, read and validated once at
@@ -381,7 +385,8 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    internal-context sanitization and signing. Each router's WebSocket limits
    bound messages and frames on both sockets. On IAM hosts (every host without
    `IAM_HOSTS`), upstream `Set-Cookie` for the `jwt` or `__Host-jwt` session
-   cookie is dropped (names matched case-insensitively).
+   cookie or the `stargate_device` or `__Host-stargate_device` device cookie is
+   dropped (names matched case-insensitively).
 
 Modules: `snap/` (snapshot lifecycle: `config.rs` database documents, seed, preparation and saves,
 `runtime.rs` preparation/publication, `reload.rs` text activation, `body.rs` pinning during streaming),
@@ -414,8 +419,8 @@ limits:
   ingress:
     strategy: gcra
     params:
-      max_burst: 100
-      replenish_1_per: 100ms
+      max_burst: 600
+      replenish_1_per: 5ms
 ```
 
 Top-level objects: `ingress` (mandatory per-client, per-plane admission), `limits` (named
@@ -463,7 +468,8 @@ and `http.{upstreams,services,middlewares,policies,routers}`.
   it bounds connection establishment and the total probe request. HTTP probes
   use HTTP/2 prior knowledge and TLS ALPN `h2` when HTTP/1 is disabled.
   `forward_credentials` defaults to false, removing Authorization, API keys,
-  the `jwt` and `__Host-jwt` session cookies and token query parameters before
+  the `jwt` and `__Host-jwt` session cookies, the `stargate_device` and
+  `__Host-stargate_device` device cookies, and token query parameters before
   dispatch. Other cookies use tolerant byte-based removal unless internal
   context requires strict parsing.
   Malformed query parameter names are retained without internal context; with
@@ -736,7 +742,9 @@ same claim, while the gateway and policy seeds stay read-only.
 An optional `traefik.rateLimit` middleware precedes every IngressRoute, including
 admin and gRPC routes. Its in-memory IP buckets survive Redis outages independently
 of Stargate. Allowances multiply with Traefik replicas and router instances; depth defaults to the
-admin allow-list's IP strategy. The production overlay enables the backstop.
+admin allow-list's IP strategy. The production overlay enables the backstop at
+400/s, burst 1200: twice Stargate's ingress allowance, because one router can carry
+more than one plane.
 
 An optional Traefik IP allow-list protects the identity host's `/admin` and
 `/stargate` prefixes. Its route takes priority over gRPC, and the public identity
@@ -915,6 +923,10 @@ Signing keys (`src/iam/auth/jwt_keyring.rs`, `crates/jwt/src/keyring.rs`):
   rejected. `JWT_ALGORITHM` mismatch with the active key fails startup.
 - Rotation: generate next key + restart (published), wait JWKS cache, set `JWT_KID`
   - restart, remove the old dir after `JWT_REFRESH_EXP`. HMAC (`HS*`) is single-key.
+  Removing the old key also retires the device cookies it signed: those browsers
+  return to the shared login limits until their next completed login. To keep
+  that exemption, keep the old public key for the device cookie lifetime
+  (30 days); the private key may go after `JWT_REFRESH_EXP`.
 - ID tokens: `JWT_ID_TOKEN_KID` names an RS256 key (loaded with its private key,
   `JwtConfig::with_id_token_key`) that signs only ID tokens; discovery advertises
   `id_token_algorithm()`. Works with an EC or HMAC active key. Without it a non-RS256
@@ -1040,7 +1052,11 @@ OTP state keys follow the schema in `docs/redis-keys.md`: passwordless and
 pending-login challenges under `{otp:<challenge_id>}`, the authenticated challenge
 under `{u:<user_id>}:mfa:<challenge_id>`, the step-up marker under
 `{s:<sid>}:mfa:<purpose>`, and request throttling under `{ip:<net>}:otp-request`
-and `{otp:<subject hash>}:requests:<net>` (`<net>`: the client network).
+and `{otp:<subject hash>}:requests:<net>` for passwordless login and under
+`{u:<user_id>}:otp-request` for login MFA and step-up (`<net>`: the client
+network). MFA codes share one budget per user across networks: 10 codes every
+5 minutes, charged by both flows. Passwordless codes keep 30 per client network
+and 5 per subject and network.
 
 Delivery: `smtp::Smtp` on `spawn_blocking`; the passwordless challenge
 (`{otp:<id>}:passwordless`) and its delivery are backgrounded against
@@ -1525,16 +1541,30 @@ flood never spends a client's sign-in allowance. Authenticated
 the console or other keys behind the same IP. `ingress.on_store_error` governs both IAM checks: store errors/timeouts pass
 without allowance headers by default; `deny` returns `503 iam.limiter_unavailable`
 with `Retry-After: 10`. Invalid limit configuration remains `500`.
-Password verification reserves an attempt atomically in each of three buckets
+Password verification reserves an attempt atomically in each applicable bucket
 (`iam/auth/login_guard.rs`): per client network, per account and network, and per
 account across networks. A valid password refunds its own reservations. The
 account-wide bucket uses bounded progressive backoff. A completed password login
 (JSON, OAuth form or MFA completion) recognizes the server-resolved account/network
 pair for 30 days, so a rotated IPv6 privacy address in the same /64 stays
-recognized. This skips only the account-wide pause. The per-network and
-account/network limits always apply. A password reset or expired-password
-completion, and any revocation of every session, deletes the account's recognized
-networks, so none stays exempt from the account-wide pause.
+recognized. This skips only the account-wide pause; for an attempt without a
+valid device cookie, the per-network and account/network limits still apply.
+A password reset or expired-password completion, and any revocation of every
+session, deletes the account's recognized networks, so none stays exempt from
+the account-wide pause.
+
+A browser that already completed a password login for the account presents a
+signed device cookie (`iam/auth/device_cookie.rs`, `web::cookies`): a JWT of up
+to eight `{ user, browser, login generation }` entries, renewed at the same
+point and for the same 30 days, `HttpOnly`, `SameSite=Strict`, and `__Host-` on
+HTTPS. Its attempts charge only the browser's own fixed window
+(`{dev:<device_id>}:login-attempts`, five failures every five minutes) instead
+of the network budget and the account pause, so colleagues behind one address
+do not block each other. Once that window is spent the browser takes the shared
+limits until the window ends. A missing, expired, unsigned, foreign-account or
+superseded-generation cookie follows the shared limits, with no different
+answer. The gateway strips the device cookie from upstream requests and, on IAM
+hosts, from upstream `Set-Cookie` responses, exactly like the session cookie.
 See "Password login guard" in `docs/config-v1.md` for defaults and retry behavior.
 OTP flows have their own throttles.
 
@@ -1736,6 +1766,13 @@ a new reusable primitive.
 - Request ID: ULID per request, `x-request-id`, also in audit events.
 - ACE decision caches are version-aware and invalidated on policy change.
 - GeoIP (MaxMind GeoLite2-City) is available but not a v1 route matcher.
+- The ingress allowance (code default `LimitSpec::ingress_default`; a `gate` test
+  keeps the quickstart and chart seeds equal to it; doc examples match) is burst 600,
+  `replenish_1_per: 5ms` (200/s) per client network and plane: a flood defense
+  sized for an office of 500 people behind one address, not a per-user share,
+  which the subject limits provide. Password attempts and passwordless codes keep
+  fixed per-network limits. Calculation and recomputation: `docs/sizing.md`,
+  "Per-network limits".
 - `stargate.limits.store_errors` counts traffic limit failures by bounded `stargate.point`
   and `stargate.outcome` attributes. Each point logs warn on degradation (at most once per 60s)
   and a paired info on successful recovery; the window persists across reloads.

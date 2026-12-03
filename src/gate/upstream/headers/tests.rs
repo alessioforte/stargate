@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn session_set_cookie_removal_keeps_other_cookies() {
+fn server_set_cookie_removal_keeps_other_cookies() {
     let mut headers = HeaderMap::new();
     for value in [
         "jwt=session-token; Path=/; HttpOnly",
@@ -9,6 +9,9 @@ fn session_set_cookie_removal_keeps_other_cookies() {
         "jwt=; Max-Age=0; Path=/",
         "jwt; Path=/",
         "JWT=planted; Path=/",
+        "stargate_device=planted; Path=/",
+        "STARGATE_DEVICE=planted; Path=/",
+        "__Host-stargate_device=planted; Path=/; Secure",
         "notjwt=2; Path=/",
         "sidebar=jwt; Path=/",
         "__Host-jwt=planted; Path=/; Secure",
@@ -18,7 +21,7 @@ fn session_set_cookie_removal_keeps_other_cookies() {
         headers.append(http::header::SET_COOKIE, value.parse().unwrap());
     }
 
-    strip_session_cookies(&mut headers);
+    strip_server_set_cookies(&mut headers);
 
     let retained = headers
         .get_all(http::header::SET_COOKIE)
@@ -37,7 +40,7 @@ fn session_set_cookie_removal_keeps_other_cookies() {
 }
 
 #[test]
-fn session_set_cookie_removal_leaves_clean_headers_untouched() {
+fn server_set_cookie_removal_leaves_clean_headers_untouched() {
     let mut headers = HeaderMap::new();
     headers.append(http::header::SET_COOKIE, "app=1; Path=/".parse().unwrap());
     headers.append(
@@ -45,7 +48,7 @@ fn session_set_cookie_removal_leaves_clean_headers_untouched() {
         "jwtish=2; Path=/".parse().unwrap(),
     );
 
-    strip_session_cookies(&mut headers);
+    strip_server_set_cookies(&mut headers);
 
     assert_eq!(headers.get_all(http::header::SET_COOKIE).iter().count(), 2);
 }
@@ -331,7 +334,7 @@ fn any_ambiguous_cookie_omits_the_whole_cookie_header() {
 }
 
 #[test]
-fn external_credentials_preserve_non_session_cookie_bytes() {
+fn external_credentials_preserve_unrelated_cookie_bytes() {
     let cases: &[(&[u8], Option<&[u8]>)] = &[
         (
             br#"consent=a,b; prefs={"x":1}; jwt=t; sid=1"#,
@@ -363,11 +366,15 @@ fn external_credentials_preserve_non_session_cookie_bytes() {
 }
 
 #[test]
-fn external_credentials_strip_session_only_cookie_fields_independently() {
+fn external_credentials_strip_server_cookie_fields_independently() {
     let mut headers = HeaderMap::new();
     headers.append(COOKIE, HeaderValue::from_static("consent=a,b; jwt=t"));
     headers.append(COOKIE, HeaderValue::from_static("jwt=other"));
     headers.append(COOKIE, HeaderValue::from_static("__Host-jwt=secure"));
+    headers.append(
+        COOKIE,
+        HeaderValue::from_static("stargate_device=device; __Host-stargate_device=x"),
+    );
     headers.append(COOKIE, HeaderValue::from_static("flag; prefs={\"x\":1}"));
 
     strip_credentials(&mut headers);

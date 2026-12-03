@@ -164,8 +164,8 @@ limits:
   ingress:
     strategy: gcra
     params:
-      max_burst: 100
-      replenish_1_per: 100ms
+      max_burst: 600
+      replenish_1_per: 5ms
   default:
     strategy: gcra
     params:
@@ -216,10 +216,11 @@ positive, representable duration. Every request gets one shared traffic store
 budget. Ingress, admin-principal, rate and quota checks spend from that budget
 through connection acquisition and Redis responses. An exhausted check follows
 its own `on_store_error` policy immediately. Time spent on other request work
-does not consume the budget. Generated configs and the Helm defaults use
-burst 100 with one request replenished every `100ms` (10/s); tune these values
-for the traffic one plane receives from a client network (NAT, VPN, office
-egress).
+does not consume the budget. The code default, the Helm chart, the quickstart
+and the examples here use burst 600 with one request replenished every `5ms`
+(200/s), sized for an office of 500 people behind one address;
+[Cluster sizing](sizing.md#per-network-limits) shows the calculation and how to
+redo it for a larger office.
 
 Gateway requests first acquire process admission, then consume the gateway
 plane's ingress allowance of the client network, before credential
@@ -250,6 +251,24 @@ authentication and selected resource policies still enforce their own limits
 and `quota_cost`. Ingress allowances persist through reloads of the same named
 limit because generations share limiter state; each request pins its ingress
 binding and deadline with its runtime snapshot.
+
+Ingress is a flood defense: it cannot tell apart the users behind one address.
+Sharing capacity among them is the job of the limits that run after
+authentication: the `default` limit and `rate_limit`/`quota` policies count each
+authenticated subject or organization separately. A request without an
+authenticated subject is counted by its client network there too, so an
+anonymous route used by a whole office needs a `rate_limit` policy sized like
+ingress rather than a per-user `default`. Three fixed limits do not depend on
+this document: password attempts (20 failures per network in five minutes, see
+the [password login guard](#password-login-guard)), passwordless sign-in codes
+(30 requests per network in five minutes), and login MFA and step-up codes (10
+requests per user in five minutes, across networks and shared by the two flows;
+they do not consume the 30 passwordless codes per network, which only
+passwordless sign-in charges). See
+[Cluster sizing](sizing.md#limits-that-do-not-depend-on-the-configuration). A
+password attempt from a browser with a valid device cookie for the account
+counts towards neither the 20 per-network failures nor the account/network
+counter; without a valid cookie both apply as before.
 
 Ingress denial returns `429 gateway.ingress_rate_limit_exceeded` with integer
 seconds in `Retry-After` and `X-RateLimit-Scope: ingress`.
@@ -336,8 +355,10 @@ selected limit, select an existing replacement before saving.
 
 ## Password login guard
 
-The JSON login and the hosted OAuth password form share the same guard. Before
-Argon2 runs, each request reserves one attempt in every applicable bucket.
+The JSON login and the hosted OAuth password form share the same guard; the
+login MFA completion finishes the pending password login under the same
+generation fence and records the completed login. Before
+Argon2 runs, each password check reserves one attempt in every applicable bucket.
 A wrong password keeps its reservations. A correct password or a verification
 error such as hash-worker overload refunds that request's reservations.
 A denied request refunds any reservations it had already made. Outstanding
@@ -382,11 +403,39 @@ expired-password completion or revocation of every session deletes the
 account's recognized networks, so an attacker's network loses the exemption
 and returns to the account-wide pause.
 
+### Device cookies
+
+A browser that completed a password login for an account proves it with a signed
+device cookie (OWASP, "Slow Down Online Guessing Attacks with Device Cookies").
+The same three flows set it at the same point where they record recognition, and
+each completed login renews it for 30 days. It is a JWT with one
+`{ user, browser, login generation }` entry per account signed in from that
+browser, at most eight entries; older accounts leave it. The login generation is
+the value that a password reset or full revocation advances, so both retire every
+cookie of the account. The cookie carries no readable personal data: identifiers
+are opaque and the generation is a random value.
+
+The cookie is `HttpOnly`, `SameSite=Strict`, scoped to `Path=/`, and, over HTTPS,
+`Secure` with the `__Host-` prefix (`__Host-stargate_device`; plain HTTP uses
+`stargate_device`). The gateway strips both names from upstream requests, and on
+IAM hosts it drops upstream `Set-Cookie` for them like the session cookie.
+
+An attempt whose cookie has a valid entry for the account charges only that
+browser's fixed window: five failures in a five-minute window that starts with
+the first reservation. It does not charge the per-network bucket or the
+account-wide pause, so colleagues behind one address do not block each other
+while password spraying from the same network still meets the network limit.
+Once the browser's window is spent, its attempts use the shared limits until
+the window ends. A missing, expired, unsigned, foreign-account or
+superseded-generation cookie follows the shared limits, and every case answers
+the same.
+
 A sustained distributed attack can repeatedly take the next account-wide
 attempt and delay sign-in from a new network. Recognition lets returning users
-on the same network complete their login during that pause. A shared address,
-or another host in the same IPv6 /64, also shares recognition for this account
-until its deadline.
+on the same network complete their login during that pause; the device cookie
+lets a known browser do the same from any network. A shared address, or another
+host in the same IPv6 /64, also shares recognition for this account until its
+deadline.
 
 Rejections leave the charged attempts and their deadlines in place, so
 repeated requests during a pause do not extend it. The JSON API returns
@@ -433,8 +482,8 @@ limits:
   ingress:
     strategy: gcra
     params:
-      max_burst: 100
-      replenish_1_per: 100ms
+      max_burst: 600
+      replenish_1_per: 5ms
 mtls:
   ca_cert_path: /etc/stargate/upstream-ca.pem
   client_cert_path: /etc/stargate/client-chain.pem
@@ -496,10 +545,11 @@ default 8 MiB, and `websocket.max_frame_bytes`, default 1 MiB); a peer exceeding
 them closes the relay instead of making the gateway buffer the message.
 
 On IAM hosts (every host while `IAM_HOSTS` is unset), Stargate owns the origin of
-its session cookie. Gateway responses from upstreams on those hosts drop every
-`Set-Cookie` for the `jwt` or `__Host-jwt` session cookie (names matched
-case-insensitively), so an upstream cannot plant, replace, or delete the
-session. Other cookies pass through unchanged.
+its cookies. Gateway responses from upstreams on those hosts drop every
+`Set-Cookie` for the `jwt` or `__Host-jwt` session cookie and the
+`stargate_device` or `__Host-stargate_device` device cookie (names matched
+case-insensitively), so an upstream cannot plant, replace, or delete them.
+Other cookies pass through unchanged.
 
 ### Forwarded request headers
 
@@ -755,10 +805,11 @@ http:
 
 Upstreams default to `forward_credentials: false`. Before HTTP dispatch or a
 WebSocket handshake, Stargate removes `Authorization`, `x-api-key`, the `jwt`
-and `__Host-jwt` session cookies, and the `token`, `access_token`, and `jwt`
-query parameters, including percent-encoded parameter names. Without internal
-context, cookie removal tolerates application values such as JSON or
-comma-separated consent values: only `jwt=` and `__Host-jwt=` items are removed,
+and `__Host-jwt` session cookies, the `stargate_device` and
+`__Host-stargate_device` device cookies, and the `token`, `access_token`, and
+`jwt` query parameters, including percent-encoded parameter names. Without
+internal context, cookie removal tolerates application values such as JSON or
+comma-separated consent values: only those four cookie names are removed,
 preserving other cookie bytes and items without `=`. Internal-context dispatch
 keeps its strict cookie parsing.
 Malformed percent encoding in a query parameter name is retained unchanged
@@ -1755,8 +1806,8 @@ limits:
   ingress:
     strategy: gcra
     params:
-      max_burst: 100
-      replenish_1_per: 100ms
+      max_burst: 600
+      replenish_1_per: 5ms
   default:
     strategy: gcra
     params:

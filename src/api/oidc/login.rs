@@ -48,6 +48,7 @@ pub async fn post_login(req: Request) -> Response {
     let client = req.get_client_network();
     let secure = req.is_https();
     let interaction = req.get_cookie_value(INTERACTION_COOKIE);
+    let device = req.get_cookie_value(crate::web::cookies::device_cookie_name(secure));
     let form = Form::<LoginForm>::from_request(req, &())
         .await
         .ok()
@@ -77,13 +78,14 @@ pub async fn post_login(req: Request) -> Response {
     });
     let username = form.username.as_deref().unwrap_or_default();
     let password = form.password.as_deref().unwrap_or_default();
-    let (user, generation) = match verify_login_password(&client, username, password).await {
-        Ok((user, _, generation)) => (user, generation),
-        Err(error) if error.code == ErrorCode::AuthStateUnavailable => {
-            return error.into_response();
-        }
-        Err(error) => return back_to_login(page(), login_error_code(&error)),
-    };
+    let (user, generation, devices) =
+        match verify_login_password(&client, device.as_deref(), username, password).await {
+            Ok((user, _, generation, devices)) => (user, generation, devices),
+            Err(error) if error.code == ErrorCode::AuthStateUnavailable => {
+                return error.into_response();
+            }
+            Err(error) => return back_to_login(page(), login_error_code(&error)),
+        };
 
     match needs_hosted_step(&user).await {
         Ok(false) => {}
@@ -98,9 +100,12 @@ pub async fn post_login(req: Request) -> Response {
         auth_time,
         None,
         password,
-        &client,
+        crate::iam::sess::issuance::PasswordLogin {
+            client: &client,
+            generation: &generation,
+            devices: &devices,
+        },
         secure,
-        &generation,
     )
     .await
     {

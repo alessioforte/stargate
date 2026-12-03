@@ -5,6 +5,7 @@ use crate::api::account::refresh_token::put_refresh_token;
 use crate::err::ErrorCode;
 use crate::iam::{auth::jwt::jwt_config, oidc::refresh, pwd, sess::registry};
 use axum::body::Body;
+use axum::response::Response;
 use db::ent::{
     CredentialType, OrganizationMembershipMutation, Profile, TrustedAuditActor,
     TrustedAuditContext, TrustedAuditRequest, User,
@@ -22,6 +23,19 @@ fn request(uri: &str, body: Value) -> Request<Body> {
         .header(CONTENT_TYPE, "application/json")
         .body(Body::from(serde_json::to_vec(&body).unwrap()))
         .unwrap()
+}
+
+/// The device cookie a password login set, if any.
+fn device_cookie(response: &Response) -> Option<String> {
+    response
+        .headers()
+        .get_all(http::header::SET_COOKIE)
+        .iter()
+        .find_map(|value| {
+            let value = value.to_str().ok()?;
+            let token = value.strip_prefix("stargate_device=")?;
+            Some(token.split(';').next().unwrap_or_default().to_string())
+        })
 }
 
 fn admin_context() -> TrustedAuditContext {
@@ -513,7 +527,7 @@ async fn assert_parallel_password_limit(distributed: bool) {
             } else {
                 &user.nickname
             };
-            verify_login_password(&ip, login, "wrong-password")
+            verify_login_password(&ip, None, login, "wrong-password")
                 .await
                 .unwrap_err()
         }
@@ -556,14 +570,14 @@ async fn assert_success_refunds_only_its_attempt() {
     let ip = "2001:db8:3::1";
     for _ in 0..6 {
         assert!(
-            verify_login_password(ip, &user.email, PASSWORD)
+            verify_login_password(ip, None, &user.email, PASSWORD)
                 .await
                 .is_ok()
         );
     }
     for _ in 0..2 {
         assert_eq!(
-            verify_login_password(ip, &user.email, "wrong-password")
+            verify_login_password(ip, None, &user.email, "wrong-password")
                 .await
                 .unwrap_err()
                 .code,
@@ -571,13 +585,13 @@ async fn assert_success_refunds_only_its_attempt() {
         );
     }
     assert!(
-        verify_login_password(ip, &user.email, PASSWORD)
+        verify_login_password(ip, None, &user.email, PASSWORD)
             .await
             .is_ok()
     );
     for _ in 0..3 {
         assert_eq!(
-            verify_login_password(ip, &user.email, "wrong-password")
+            verify_login_password(ip, None, &user.email, "wrong-password")
                 .await
                 .unwrap_err()
                 .code,
@@ -585,7 +599,7 @@ async fn assert_success_refunds_only_its_attempt() {
         );
     }
     assert_eq!(
-        verify_login_password(ip, &user.email, PASSWORD)
+        verify_login_password(ip, None, &user.email, PASSWORD)
             .await
             .unwrap_err()
             .code,
@@ -702,7 +716,7 @@ async fn completed_password_login_suite() {
     );
     assert_remembered(&user, &json_client, false).await;
     // Verification alone cannot recognize an address before the rest of the flow.
-    verify_login_password(json_ip, &user.email, PASSWORD)
+    verify_login_password(json_ip, None, &user.email, PASSWORD)
         .await
         .unwrap();
     assert_remembered(&user, &json_client, false).await;
@@ -713,13 +727,11 @@ async fn completed_password_login_suite() {
             .is_err()
     );
     assert_remembered(&user, &json_client, false).await;
-    assert_eq!(
-        post_login(login_request(json_ip, "/account/login", credentials))
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
+    let json_response = post_login(login_request(json_ip, "/account/login", credentials))
+        .await
+        .unwrap();
+    assert_eq!(json_response.status(), StatusCode::OK);
+    let json_cookie = device_cookie(&json_response).expect("the JSON login sets a device cookie");
     assert_remembered(&user, &json_client, true).await;
 
     let form_ip = "2001:db8:bbbb:2::1";
@@ -748,13 +760,17 @@ async fn completed_password_login_suite() {
             .unwrap()
             .ends_with(&interaction)
     );
+    assert!(
+        device_cookie(&response).is_some(),
+        "the OAuth form login sets a device cookie"
+    );
     assert_remembered(&user, &client_network(form_ip), true).await;
 
     // Seed a delivered challenge so the real completion endpoint can be tested
     // without SMTP. The password was checked from this address before parking.
     let mfa_ip = "2001:db8:bbbb:3::1";
     let mfa_client = client_network(mfa_ip);
-    verify_login_password(&mfa_client, &user.email, PASSWORD)
+    verify_login_password(&mfa_client, None, &user.email, PASSWORD)
         .await
         .unwrap();
     assert_remembered(&user, &mfa_client, false).await;
@@ -803,19 +819,20 @@ async fn completed_password_login_suite() {
         .is_err()
     );
     assert_remembered(&user, &mfa_client, false).await;
-    assert_eq!(
-        verify(
-            axum::extract::Path(challenge_id),
-            login_request(
-                mfa_ip,
-                "/account/login/mfa/challenges/test",
-                json!({"code": issued.code})
-            ),
-        )
-        .await
-        .unwrap()
-        .status(),
-        StatusCode::OK
+    let mfa_response = verify(
+        axum::extract::Path(challenge_id),
+        login_request(
+            mfa_ip,
+            "/account/login/mfa/challenges/test",
+            json!({"code": issued.code}),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(mfa_response.status(), StatusCode::OK);
+    assert!(
+        device_cookie(&mfa_response).is_some(),
+        "MFA completion sets a device cookie"
     );
     assert_remembered(&user, &mfa_client, true).await;
 
@@ -825,6 +842,7 @@ async fn completed_password_login_suite() {
         assert_eq!(
             verify_login_password(
                 &format!("2001:db8:cccc::{index}"),
+                None,
                 &user.nickname,
                 "wrong-password",
             )
@@ -834,9 +852,16 @@ async fn completed_password_login_suite() {
             ErrorCode::AuthInvalidCredentials
         );
     }
+    // The browser that already completed a login keeps its own allowance
+    // during the account pause.
+    assert!(
+        verify_login_password(&json_client, Some(&json_cookie), &user.email, PASSWORD)
+            .await
+            .is_ok()
+    );
     let fresh_ip = "2001:db8:cccc::100";
     assert_eq!(
-        verify_login_password(&client_network(fresh_ip), &user.email, PASSWORD)
+        verify_login_password(&client_network(fresh_ip), None, &user.email, PASSWORD)
             .await
             .unwrap_err()
             .code,
@@ -863,7 +888,7 @@ async fn completed_password_login_suite() {
         .await
         .unwrap();
     assert_eq!(
-        verify_login_password(&json_client, &user.email, PASSWORD)
+        verify_login_password(&json_client, None, &user.email, PASSWORD)
             .await
             .unwrap_err()
             .code,
@@ -885,7 +910,7 @@ async fn forgotten_after_credential_change(user: &User) {
     login_guard::remember_for_test(&user.id, &client).await;
     login_guard::seed_account_backoff(&user.id).await;
     assert!(
-        verify_login_password(&client, &user.email, PASSWORD)
+        verify_login_password(&client, None, &user.email, PASSWORD)
             .await
             .is_ok()
     );
@@ -909,7 +934,7 @@ async fn forgotten_after_credential_change(user: &User) {
     .unwrap();
     assert_remembered(user, &client, false).await;
     assert_eq!(
-        verify_login_password(&client, &user.email, PASSWORD)
+        verify_login_password(&client, None, &user.email, PASSWORD)
             .await
             .unwrap_err()
             .code,
@@ -936,14 +961,14 @@ async fn forgotten_after_credential_change(user: &User) {
 
     login_guard::seed_account_backoff(&user.id).await;
     assert!(
-        verify_login_password(&client, &user.email, PASSWORD)
+        verify_login_password(&client, None, &user.email, PASSWORD)
             .await
             .is_ok()
     );
     assert!(registry::revoke_all_sessions(&user.id).await.unwrap() > 0);
     assert_remembered(user, &client, false).await;
     assert_eq!(
-        verify_login_password(&client, &user.email, PASSWORD)
+        verify_login_password(&client, None, &user.email, PASSWORD)
             .await
             .unwrap_err()
             .code,
@@ -990,4 +1015,5 @@ async fn completed_password_logins_remember_server_addresses() {
     }
 }
 
+mod device_cookies;
 mod password_concurrency;

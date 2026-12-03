@@ -350,13 +350,14 @@ The configuration has two structural states and no rollout `mode`:
 For a configured internal dispatch, Stargate:
 
 - Removes all `authorization`, `proxy-authorization`, and `x-api-key` values.
-- Removes the exact Stargate `jwt` and `__Host-jwt` cookies while preserving
-  well-formed unrelated cookies.
+- Removes the exact Stargate `jwt`, `__Host-jwt`, `stargate_device` and
+  `__Host-stargate_device` cookies while preserving well-formed unrelated
+  cookies.
 - Removes query pairs whose percent-decoded key is exactly `token`,
   `access_token`, or `jwt`; other query pairs retain their order and encoded
   spelling.
 - Fails closed or omits the whole ambiguous cookie header when it cannot safely
-  prove that the `jwt` entry was removed.
+  prove that a Stargate cookie entry was removed.
 
 Request-header transformations run before the final internal egress sanitizer,
 so they cannot reintroduce a stripped credential or override a gateway-owned

@@ -8,7 +8,7 @@ use crate::gate::{
     response::strip_internal_context_response,
     upstream::{
         headers::{
-            UpstreamHeaders, apply_forwarded_headers, strip_credentials, strip_session_cookies,
+            UpstreamHeaders, apply_forwarded_headers, strip_credentials, strip_server_set_cookies,
         },
         uri::{QueryMode, sanitize_auth_uri},
     },
@@ -106,7 +106,7 @@ pub async fn handler(
     let mut upstream_headers = parts.headers;
     strip_response_hop_by_hop_headers(&mut upstream_headers);
     if ingress.iam_host {
-        strip_session_cookies(&mut upstream_headers);
+        strip_server_set_cookies(&mut upstream_headers);
     }
     strip_internal_context_response(&mut upstream_headers);
 

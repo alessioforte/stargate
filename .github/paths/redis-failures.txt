@@ -11,6 +11,7 @@ benches/scripts/redis_fixtures.py
 benches/scripts/test_benchmark_request_paths.py
 benches/scripts/test_redis_cluster.py
 benches/scripts/test_redis_sentinel.py
+benches/scripts/test_redis_failures.py
 benches/scripts/test_redis_prefix.py
 crates/lim/**
 crates/store/**

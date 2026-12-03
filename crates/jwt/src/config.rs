@@ -5,7 +5,8 @@ use jsonwebtoken::Algorithm;
 
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Header, Validation, decode, decode_header, encode};
-use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use std::{error::Error, fmt};
 
 const TOKEN_TYPE_BEARER: &str = "bearer";
@@ -13,9 +14,38 @@ const TOKEN_TYPE_REFRESH: &str = "refresh";
 const TOKEN_TYPE_PASSWORD_RESET: &str = "pwd_reset";
 const TOKEN_TYPE_SIGNUP: &str = "signup";
 const TOKEN_TYPE_SIGNUP_VERIFICATION: &str = "signup_verification";
+const TOKEN_TYPE_DEVICE_COOKIE: &str = "device_cookie";
 const TOKEN_TYPE_ID_TOKEN: &str = "id_token";
 /// JOSE `typ` of Back-Channel Logout tokens (OIDC Back-Channel Logout 1.0 §2.4).
 const LOGOUT_TOKEN_HEADER_TYPE: &str = "logout+jwt";
+
+/// How long a device cookie lives: a completed password login outlives the
+/// access token it issued, and every later completed login renews it.
+pub const DEVICE_COOKIE_TTL_SECS: i64 = 30 * 24 * 60 * 60;
+
+/// One account a browser completed a password login for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceEntry {
+    pub user_id: String,
+    /// Opaque per-account browser identifier, stable across logins.
+    pub device_id: String,
+    /// The account's login generation when this entry was issued: a password
+    /// change or full revocation replaces it and retires the entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<String>,
+}
+
+/// Claims of the device cookie carried by a browser that signed in with a
+/// password before (OWASP, "Slow Down Online Guessing Attacks with Device
+/// Cookies"). It is not a credential: only the login guard reads it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceCookie {
+    pub iat: i64,
+    pub iss: String,
+    pub exp: i64,
+    pub typ: String,
+    pub devices: Vec<DeviceEntry>,
+}
 
 /// JWT configuration: signing and verification keys plus token lifetimes.
 pub struct JwtConfig {
@@ -196,13 +226,21 @@ impl JwtConfig {
         token: &str,
         validate_exp: bool,
     ) -> Result<Claims, jsonwebtoken::errors::Error> {
+        self.decode_typed(token, validate_exp)
+    }
+
+    fn decode_typed<T: DeserializeOwned>(
+        &self,
+        token: &str,
+        validate_exp: bool,
+    ) -> Result<T, jsonwebtoken::errors::Error> {
         let key = self.verification_key(token)?;
         // The algorithm comes from the key, never from the token header.
         let mut validation = Validation::new(key.algorithm);
         validation.validate_aud = false;
         validation.validate_exp = validate_exp;
         validation.set_issuer(&[self.issuer.as_str()]);
-        Ok(decode::<Claims>(token, &key.decoding, &validation)?.claims)
+        Ok(decode::<T>(token, &key.decoding, &validation)?.claims)
     }
 
     fn timed_claims(&self, mut claims: Claims, token_type: &str, ttl: Duration) -> Claims {
@@ -255,6 +293,23 @@ impl JwtConfig {
     ) -> Result<String, jsonwebtoken::errors::Error> {
         let claims = self.timed_claims(claims, TOKEN_TYPE_SIGNUP, Duration::hours(1));
         self.generate_token(&claims)
+    }
+
+    /// Sign the device entries a browser presented: the cookie renews the
+    /// thirty-day deadline and replaces the entries it carries.
+    pub fn generate_device_cookie(
+        &self,
+        devices: Vec<DeviceEntry>,
+    ) -> Result<String, jsonwebtoken::errors::Error> {
+        let now = chrono::Utc::now();
+        let claims = DeviceCookie {
+            iat: now.timestamp(),
+            iss: self.issuer.clone(),
+            exp: (now + Duration::seconds(DEVICE_COOKIE_TTL_SECS)).timestamp(),
+            typ: TOKEN_TYPE_DEVICE_COOKIE.to_string(),
+            devices,
+        };
+        Self::sign(self.active(), &claims)
     }
 
     pub fn generate_oauth_access_token(
@@ -371,6 +426,21 @@ impl JwtConfig {
         Self::require_non_empty_claim(claims.sub_id.as_deref(), "sub_id")?;
         Self::require_non_empty_claim(claims.email.as_deref(), "email")?;
         Ok(claims)
+    }
+
+    /// Validate a device cookie. The signature, issuer and expiry are enforced
+    /// like any other token; callers compare each entry with their own state.
+    pub fn validate_device_cookie(&self, token: &str) -> Result<DeviceCookie, JwtValidationError> {
+        let cookie: DeviceCookie = self
+            .decode_typed(token, true)
+            .map_err(JwtValidationError::from)?;
+        if cookie.typ != TOKEN_TYPE_DEVICE_COOKIE {
+            return Err(JwtValidationError::InvalidType {
+                expected: TOKEN_TYPE_DEVICE_COOKIE,
+                actual: Some(cookie.typ),
+            });
+        }
+        Ok(cookie)
     }
 
     pub fn validate_oauth_access_token(
@@ -750,6 +820,41 @@ mod tests {
         )
         .unwrap();
         assert!(config.validate_id_token_hint(&other).is_err());
+    }
+
+    #[test]
+    fn device_cookie_carries_its_entries_and_rejects_other_purposes() {
+        let config = hmac_config("device-test");
+        let entries = vec![
+            DeviceEntry {
+                user_id: "01JZ00000000000000000000U1".to_string(),
+                device_id: "01JZ00000000000000000000D1".to_string(),
+                generation: Some("8f14e45fceea167a5a36dedd4bea2543".to_string()),
+            },
+            DeviceEntry {
+                user_id: "01JZ00000000000000000000U2".to_string(),
+                device_id: "01JZ00000000000000000000D2".to_string(),
+                generation: None,
+            },
+        ];
+        let token = config.generate_device_cookie(entries.clone()).unwrap();
+        let cookie = config.validate_device_cookie(&token).unwrap();
+
+        assert_eq!(cookie.devices, entries);
+        assert_eq!(cookie.exp - cookie.iat, DEVICE_COOKIE_TTL_SECS);
+        assert_eq!(cookie.iss, crate::claims::issuer_from_env());
+
+        // Each purpose is mutually exclusive (RFC 8725 §3.12).
+        let session = config
+            .generate_session_access_token(
+                Claims::default()
+                    .subject("alice@example.com".to_string())
+                    .sid("sid-1".to_string()),
+            )
+            .unwrap();
+        assert!(config.validate_device_cookie(&session).is_err());
+        assert!(config.validate_session_access_token(&token).is_err());
+        assert!(config.validate_token(&token).is_err());
     }
 
     #[test]

@@ -1,10 +1,15 @@
 //! Password attempt throttles. Every bucket that names a source counts the
 //! client network (`srv::client_ip::ClientNetwork`): the IPv4 address or the
 //! IPv6 block of the listener's prefix, so rotating addresses inside one
-//! subscriber's /64 never opens fresh buckets. Recognition after a completed
-//! login follows the same unit: it lifts only the account-wide pause, while the
-//! network and account/network limits keep counting every attempt.
+//! subscriber's /64 never opens fresh buckets. A browser that already
+//! completed a login for the account proves it with a device cookie
+//! ([`super::device_cookie`]): its failures then charge only its own bucket, so
+//! colleagues behind one network do not block each other. Recognition after a
+//! completed login follows the network unit: it lifts only the account-wide
+//! pause, while the network and account/network limits keep counting every
+//! attempt without a device cookie.
 
+use super::device_cookie::Devices;
 use crate::data::store::use_store;
 use crate::web::request::UNKNOWN_CLIENT;
 use serde::{Deserialize, Serialize};
@@ -38,6 +43,8 @@ enum Policy {
 
 pub(crate) struct LoginThrottle {
     buckets: [Bucket; 3],
+    /// The account's browser bucket, present with a valid device cookie.
+    device: Option<Bucket>,
     known: Option<KnownAddress>,
 }
 
@@ -52,11 +59,17 @@ pub(crate) enum Admission<T> {
 pub(crate) struct LoginAttempt<'a>(Vec<Reservation<'a>>);
 
 impl LoginThrottle {
-    pub(crate) fn for_user(client: &str, user_id: &str) -> Self {
+    pub(crate) fn for_user(client: &str, user_id: &str, device: Option<&Devices>) -> Self {
         let mut throttle = Self::new(client, |ip| store::keys::account::login_user(user_id, ip));
         throttle.known = Some(KnownAddress {
             key: store::keys::account::login_known(user_id),
             field: client.to_string(),
+        });
+        throttle.device = device.filter(|device| device.known()).map(|device| Bucket {
+            key: store::keys::account::login_device(device.id()),
+            policy: Policy::FixedWindow {
+                limit: MAX_SUBJECT_IP_ATTEMPTS,
+            },
         });
         throttle
     }
@@ -70,6 +83,7 @@ impl LoginThrottle {
     fn new(client: &str, subject_key: impl Fn(Option<&str>) -> String) -> Self {
         Self {
             known: None,
+            device: None,
             buckets: [
                 Bucket {
                     key: store::keys::account::login_ip(client),
@@ -93,6 +107,16 @@ impl LoginThrottle {
 
     pub(crate) async fn reserve(&self) -> StoreResult<Admission<LoginAttempt<'_>>> {
         let store = use_store();
+        // A known browser charges only its own bucket. Once that window is
+        // exhausted it takes the shared limits until the window ends.
+        if let Some(device) = &self.device {
+            match device.reserve(store).await? {
+                Admission::Allowed(reservation) => {
+                    return Ok(Admission::Allowed(LoginAttempt(vec![reservation])));
+                }
+                Admission::Limited { .. } => {}
+            }
+        }
         let known_ip = match &self.known {
             Some(known) => store
                 .hget::<i64>(&known.key, &known.field)
@@ -125,14 +149,24 @@ impl LoginThrottle {
     }
 }
 
+/// A confirmed password login.
+#[must_use]
+pub(crate) struct Confirmation {
+    /// The renewed device cookie; `None` when signing it failed, which never
+    /// fails the login.
+    pub(crate) device_cookie: Option<String>,
+}
+
 /// Confirm a password login after indexing its session. The comparison and
 /// recognition share the user's slot with full revocation, so an old login
-/// can never restore an address that revocation forgot.
+/// can never restore an address that revocation forgot. On confirmation the
+/// device cookie is renewed.
 pub(crate) async fn record_success(
     user_id: &str,
     client: &str,
     generation: &super::login_generation::LoginGeneration,
-) -> StoreResult<bool> {
+    devices: &Devices,
+) -> StoreResult<Option<Confirmation>> {
     #[cfg(test)]
     crate::iam::sess::test_support::pause_at(
         crate::iam::sess::test_support::Stage::LoginConfirmation,
@@ -148,7 +182,12 @@ pub(crate) async fn record_success(
             KNOWN_IP_TTL_SECS,
         )?;
     }
-    use_store().commit(&transaction).await
+    if !use_store().commit(&transaction).await? {
+        return Ok(None);
+    }
+    Ok(Some(Confirmation {
+        device_cookie: devices.renewed(user_id, generation),
+    }))
 }
 
 #[cfg(test)]
@@ -156,7 +195,13 @@ pub(crate) async fn remember_for_test(user_id: &str, client: &str) {
     let generation = super::login_generation::LoginGeneration::read(user_id)
         .await
         .unwrap();
-    assert!(record_success(user_id, client, &generation).await.unwrap());
+    let devices = Devices::read(None, user_id, &generation);
+    assert!(
+        record_success(user_id, client, &generation, &devices)
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
 
 /// Seeds the account-wide bucket at its longest pause so a test does not wait
@@ -352,7 +397,7 @@ mod tests {
         let store = use_store();
         let user_id = ulid::Ulid::generate().to_string();
         let known_ip = "2001:db8:aaaa::/64";
-        let throttle = LoginThrottle::for_user(known_ip, &user_id);
+        let throttle = LoginThrottle::for_user(known_ip, &user_id, None);
         // Seed the account at maximum backoff so the assertions have a stable
         // 30-second pause, independently of Argon2 speed or scheduler load.
         seed_account_backoff(&user_id).await;
@@ -379,7 +424,7 @@ mod tests {
         };
         attempt.refund().await;
 
-        let new_ip = LoginThrottle::for_user("2001:db8:bbbb::/64", &user_id);
+        let new_ip = LoginThrottle::for_user("2001:db8:bbbb::/64", &user_id, None);
         assert!(matches!(
             new_ip.reserve().await.unwrap(),
             Admission::Limited { .. }
@@ -415,7 +460,7 @@ mod tests {
         // still consume its address-wide budget.
         let other_user = ulid::Ulid::generate().to_string();
         remember_for_test(&other_user, known_ip).await;
-        let other_pair = LoginThrottle::for_user(known_ip, &other_user);
+        let other_pair = LoginThrottle::for_user(known_ip, &other_user, None);
         for index in 0..MAX_IP_ATTEMPTS - MAX_SUBJECT_IP_ATTEMPTS {
             let identifier = format!("spray-{index}");
             let throttle = LoginThrottle::for_identifier(known_ip, &identifier);
@@ -427,6 +472,59 @@ mod tests {
         assert!(
             matches!(other_pair.reserve().await.unwrap(), Admission::Limited { retry_after } if retry_after > MAX_BACKOFF_SECS)
         );
+    }
+
+    #[tokio::test]
+    #[cfg_attr(feature = "redis", ignore = "requires the disposable Redis fixture")]
+    async fn a_device_bucket_replaces_the_shared_counters_until_it_is_exhausted() {
+        #[cfg(feature = "redis")]
+        crate::data::store::init().await.unwrap();
+
+        let user_id = ulid::Ulid::generate().to_string();
+        let generation = super::super::login_generation::LoginGeneration::read(&user_id)
+            .await
+            .unwrap();
+        // A browser that signed in before carries a cookie for the account.
+        let token = Devices::read(None, &user_id, &generation)
+            .renewed(&user_id, &generation)
+            .unwrap();
+        let device = Devices::read(Some(&token), &user_id, &generation);
+        assert!(device.known());
+        let network = "2001:db8:ee::/64";
+        // The office has spent its whole budget and the account is paused
+        // across networks.
+        seed_account_backoff(&user_id).await;
+        for index in 0..MAX_IP_ATTEMPTS {
+            let other = LoginThrottle::for_identifier(network, &format!("spray-{index}"));
+            assert!(matches!(
+                other.reserve().await.unwrap(),
+                Admission::Allowed(_)
+            ));
+        }
+
+        let browser = LoginThrottle::for_user(network, &user_id, Some(&device));
+        assert!(matches!(
+            browser.reserve().await.unwrap(),
+            Admission::Allowed(_)
+        ));
+        for _ in 1..MAX_SUBJECT_IP_ATTEMPTS {
+            assert!(matches!(
+                browser.reserve().await.unwrap(),
+                Admission::Allowed(_)
+            ));
+        }
+        // Its own window is spent: the shared limits apply again.
+        assert!(matches!(
+            browser.reserve().await.unwrap(),
+            Admission::Limited { .. }
+        ));
+
+        // A browser without the cookie is limited straight away.
+        let anonymous = LoginThrottle::for_user(network, &user_id, None);
+        assert!(matches!(
+            anonymous.reserve().await.unwrap(),
+            Admission::Limited { .. }
+        ));
     }
 
     #[test]

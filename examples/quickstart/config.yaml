@@ -7,8 +7,10 @@
 # Reference: docs/config-v1.md
 schema: stargate/v1
 
-# Pre-authentication admission: every client IP is checked against this limit
-# before credentials are verified or routes are matched.
+# Pre-authentication flood defense: each client network (IPv4 address or IPv6
+# /64) has one bucket per plane (gateway, identity, admin), checked before
+# credentials are verified or routes are matched. 200 requests/s with a burst of
+# 600 hold an office of 500 people behind one address (docs/sizing.md).
 ingress:
   limit: ingress
   timeout: 250ms
@@ -17,8 +19,8 @@ limits:
   ingress:
     strategy: gcra
     params:
-      max_burst: 100
-      replenish_1_per: 100ms
+      max_burst: 600
+      replenish_1_per: 5ms
   # Required: applied to every route without its own rate_limit policy.
   default:
     strategy: gcra
