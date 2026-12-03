@@ -134,7 +134,9 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   `IAM_HOSTS`, validated once at startup), and feature toggles (`features.rs`, below).
   Tests of process-wide state rerun one test of the binary through
   `conf::child_test::run`, which starts the child in its own empty working directory
-  (never the parent's `.stargate`, so no shared JWT keyring).
+  (never the parent's `.stargate`, so no shared JWT keyring) and fails unless the child
+  reports exactly one test, so a mistyped test path cannot pass on a child that ran
+  nothing.
 - `ctx/`: request metadata and ingress headers (`request.rs`), lazy GeoIP; signed-context
   drafts (`propagation.rs`) and audit/authorization projections (`adapters.rs`).
   `ctx/sign/`: internal-context signer runtime, `settings.rs`, `material.rs` key/JWKS
