@@ -20,10 +20,23 @@ impl From<Subject> for PublishedSubject {
 }
 
 pub(crate) async fn read(sid: &str) -> Result<Option<Subject>, StoreError> {
-    match use_store()
-        .get::<PublishedSubject>(&store::keys::session::subject(sid))
-        .await
-    {
+    read_unless_revoked(sid, None).await
+}
+
+pub(crate) async fn read_unless_revoked(
+    sid: &str,
+    revoked_key: Option<&str>,
+) -> Result<Option<Subject>, StoreError> {
+    let key = store::keys::session::subject(sid);
+    let result = match revoked_key {
+        Some(revoked) => {
+            use_store()
+                .get_unless::<PublishedSubject>(&key, revoked)
+                .await
+        }
+        None => use_store().get::<PublishedSubject>(&key).await,
+    };
+    match result {
         Ok(value) => Ok(value.map(|published| published.subject)),
         // An unreadable subject cannot authorize a session. Transport failures
         // still reach callers as store errors.

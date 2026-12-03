@@ -57,6 +57,38 @@ async fn prefixed_state_and_explicit_stream() -> Result<(), Box<dyn std::error::
         Some("second")
     );
 
+    let guarded = key(&tag, "revoked");
+    store.set(&value, &"subject", Some(60)).await?;
+    assert_eq!(
+        store
+            .get_unless::<String>(&value, &guarded)
+            .await?
+            .as_deref(),
+        Some("subject")
+    );
+    store
+        .commit(&store::Transaction::new().set(&guarded, &true, 60)?)
+        .await?;
+    assert!(
+        store
+            .get_unless::<String>(&value, &guarded)
+            .await?
+            .is_none()
+    );
+    store.delete(&guarded).await?;
+    assert!(
+        store
+            .get_unless::<String>(&value, &guarded)
+            .await?
+            .is_some()
+    );
+    assert!(matches!(
+        store
+            .get_unless::<String>(&value, &keys::scoped("other-slot", "guard"))
+            .await,
+        Err(store::StoreError::InvalidInput(_))
+    ));
+
     let hash = key(&tag, "hash");
     assert!(store.hset(&hash, "field", &42, Some(60)).await?);
     assert_eq!(store.hget::<i32>(&hash, "field").await?, Some(42));

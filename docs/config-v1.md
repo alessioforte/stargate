@@ -1288,6 +1288,20 @@ The OAuth client must be registered for that audience and request it during
 authorization. OAuth client-credentials tokens are not user identities and
 are not accepted by this strategy.
 
+Routing precedes credential verification. A router with no policies treats the
+request as anonymous and performs no credential verification, even when it carries
+a token or API key. Its upstream context and default limit bucket are anonymous.
+Auth, access-control, rate-limit and quota policies all use identity, so attaching
+any of them enables verification. An unmatched request returns `404` directly.
+
+Gateway verification reads revocation and the current subject together from the
+store; identities are not cached locally. A completed token revocation or logout
+therefore applies to the next verification. Only the OAuth client's enabled flag
+and registered audiences are cached, for at most five seconds from the SQL read's
+start. Admin client changes invalidate that cache immediately on the receiving
+replica; other replicas observe them within five seconds. Provider client reads
+and client secrets are not cached.
+
 The gateway reads the `token`, `access_token`, and `jwt` query parameters only
 when a router's attached `auth` policy sets `allow_query_token: true`; without
 it they are not credentials. Query credentials travel in logs, referrers, and

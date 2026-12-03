@@ -246,7 +246,7 @@ issues one round trip.
 
 The Redis CI job runs this workload in a short configuration with
 `--check-round-trips`: a path above the caps recorded above (2 anonymous and
-rate limit, 3 API key, quota and durable quota, 4 session, 6 OAuth) fails the
+rate limit, 3 API key, quota, durable quota and session, 4 OAuth) fails the
 job. Only the round-trip counts are gated; latency in CI is not.
 
 The paths compose: every request pays the ingress admission check and the
@@ -257,9 +257,10 @@ subject rate check (two round trips, both GCRA scripts), and then:
   and the cache `SET`; the warmup resolves it, so the row is the steady state.
 - `session` adds the revocation `EXISTS` on the token `jti` and the subject
   `GET`.
-- `oauth` adds the revocation `EXISTS`, the session directory `EXISTS` and
-  `HGET`, and the subject `GET`, plus a PostgreSQL client lookup that is not a
-  Redis round trip. It is the most expensive path per request.
+- The recorded `oauth` baseline used the revocation `EXISTS`, the session
+  directory `EXISTS` and `HGET`, and the subject `GET`, plus a PostgreSQL
+  client lookup that was not a Redis round trip. Current sessions have no
+  global directory; OAuth checks a session record and its current subject.
 - `rate_limit` selects a named bucket for the existing subject rate check
   instead of the default one. It adds no round trip; only the bucket differs.
 - `quota` adds the quota tracker script (`EVALSHA`, `GET`, `SET`, `INCRBY`,
@@ -269,6 +270,15 @@ subject rate check (two round trips, both GCRA scripts), and then:
   path, because a long quota needs an authenticated subject. Its balance lives
   in PostgreSQL and is reserved in batches, so it adds no Redis round trip.
   CI enforces a cap of 3 Redis round trips. The latency threshold is pending.
+
+Current gateway authentication matches the router before verifying credentials.
+Routes without policies use anonymous state even when credentials are present.
+Native session and OAuth verification combine revocation and subject retrieval
+in one script under the session hash tag; OAuth also reads the session record.
+The gateway caches only OAuth client enabled/audience metadata for five seconds,
+invalidated locally after admin changes. Identity, revocation and session state
+are read afresh for every verification. The tables above are historical results;
+these implementation changes do not replace their recorded latency measurements.
 
 `durable_quota` reference measurements were recorded 2026-11-23 from `837a78a`
 with the same machine, images and workload (macOS 27.2.1, Rust 1.99.1, median

@@ -531,6 +531,33 @@ impl Store for MemoryStore {
         self.get_if_not_expired(key)
     }
 
+    async fn get_unless<T: DeserializeValue>(
+        &self,
+        key: &str,
+        absent_key: &str,
+    ) -> StoreResult<Option<T>> {
+        check_fault(key)?;
+        check_fault(absent_key)?;
+        if key.trim().is_empty()
+            || absent_key.trim().is_empty()
+            || crate::keys::slot(key) != crate::keys::slot(absent_key)
+        {
+            return Err(StoreError::InvalidInput(
+                "Read keys must share a nonempty hash tag".into(),
+            ));
+        }
+        let _reading = self
+            .transactions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.stats.exists_checks.fetch_add(1, Ordering::Relaxed);
+        if self.key_exists_unexpired(absent_key) {
+            return Ok(None);
+        }
+        self.stats.gets.fetch_add(1, Ordering::Relaxed);
+        self.get_if_not_expired(key)
+    }
+
     async fn take<T: DeserializeValue>(&self, key: &str) -> StoreResult<Option<T>> {
         check_fault(key)?;
         if key.trim().is_empty() {
@@ -1905,6 +1932,92 @@ mod tests {
     use crate::store::Store;
 
     #[tokio::test]
+    async fn guarded_reads_observe_revocation_and_expiry_and_reject_cross_slot() {
+        let store = MemoryStore::new();
+        let key = crate::keys::session::subject("session");
+        let guard = crate::keys::session::revoked_jti("token", Some("session"));
+        assert!(
+            store
+                .get_unless::<String>(&key, &guard)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        store
+            .commit(&Transaction::new().set(&key, &"alice", 60).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .get_unless::<String>(&key, &guard)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("alice")
+        );
+        // Existence, not the guard value's type or content, blocks the read.
+        store
+            .commit(
+                &Transaction::new()
+                    .hset(&guard, "revoked", &false, 60)
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            store
+                .get_unless::<String>(&key, &guard)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        store
+            .commit(&Transaction::new().delete(&guard))
+            .await
+            .unwrap();
+        assert!(
+            store
+                .get_unless::<String>(&key, &guard)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(matches!(
+            store
+                .get_unless::<String>(&key, &crate::keys::session::subject("other"))
+                .await,
+            Err(StoreError::InvalidInput(_))
+        ));
+        assert!(store.get_unless::<String>("", "").await.is_err());
+        // An expired guard ceases to block a live value.
+        store.data.insert(
+            guard.clone(),
+            StoreValue::Simple(
+                Arc::from([0xc3]),
+                Some(Utc::now() - chrono::Duration::seconds(1)),
+            ),
+        );
+        assert!(
+            store
+                .get_unless::<String>(&key, &guard)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        store
+            .commit(&Transaction::new().delete(&key))
+            .await
+            .unwrap();
+        assert!(
+            store
+                .get_unless::<String>(&key, &guard)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
     async fn test_huge_ttl_saturates_instead_of_panicking() {
         let store = MemoryStore::new();
         store.set("k", &"v", Some(u64::MAX)).await.unwrap();
@@ -2156,9 +2269,15 @@ mod tests {
                 .await
                 .unwrap()
         );
-        let revoked = crate::keys::session::revoked_jti("jti-1");
+        let revoked = crate::keys::session::revoked_jti("jti-1", None);
         store.set(&revoked, &true, Some(60)).await.unwrap();
         assert_eq!(store.get::<bool>(&revoked).await.unwrap(), Some(true));
+        let session_revoked = crate::keys::session::revoked_jti("jti-2", Some("session"));
+        store
+            .commit(&Transaction::new().set(&session_revoked, &true, 60).unwrap())
+            .await
+            .unwrap();
+        assert!(store.exists(&session_revoked).await.unwrap());
         // Callers answer a full store like an unavailable Redis.
         assert!(StoreError::Full.is_unavailable());
 
