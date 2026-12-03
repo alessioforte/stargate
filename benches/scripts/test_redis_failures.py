@@ -79,6 +79,27 @@ class SentinelRecoveryTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "first traffic check recovered too late"):
             bench.recovery_by_endpoint(load, 10)
 
+    def test_rejoin_follows_a_second_sentinel_promotion(self):
+        cluster = Mock(spec=bench.RedisSentinel)
+        cluster.owner.return_value = 3333
+        cluster.topology.return_value = [
+            (1111, "replica", 3333, False),
+            (2222, "replica", 3333, False),
+            (3333, "master", None, False),
+        ]
+        self.assertTrue(bench.old_primary_rejoined(cluster, 1111, 2222))
+        cluster.owner.assert_called_once_with(bench.FAILOVER_KEY)
+        # A stale parent or an old server still claiming primary is not a rejoin.
+        for entry in [(1111, "replica", 2222, False), (1111, "master", None, False)]:
+            cluster.topology.return_value = [entry]
+            self.assertFalse(bench.old_primary_rejoined(cluster, 1111, 2222))
+
+    def test_cluster_rejoin_keeps_the_promoted_slot_owner(self):
+        cluster = Mock(spec=bench.RedisCluster)
+        cluster.topology.return_value = [(1111, "replica", 2222, False)]
+        self.assertTrue(bench.old_primary_rejoined(cluster, 1111, 2222))
+        cluster.owner.assert_not_called()
+
     def test_announcement_parser_reads_the_full_address(self):
         reader = io.BytesIO(b"*2\r\n$9\r\n127.0.0.1\r\n$4\r\n6379\r\n")
         self.assertEqual(bench.SentinelPromotion.reply(reader), [b"127.0.0.1", b"6379"])

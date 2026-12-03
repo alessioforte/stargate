@@ -1532,6 +1532,13 @@ def wait_promotion(cluster, replica, timeout=30):
     raise AssertionError("the replica was not promoted")
 
 
+def old_primary_rejoined(cluster, victim, promoted):
+    # Sentinel may elect another primary before the old one rejoins. Compare
+    # its replication parent with the current authority, not a past promotion.
+    primary = cluster.owner(FAILOVER_KEY) if isinstance(cluster, RedisSentinel) else promoted
+    return (victim, "replica", primary, False) in cluster.topology()
+
+
 def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
     cluster = topology(
         ctx.args.redis_image, f"{ctx.args.container_prefix}-{secrets.token_hex(3)}"
@@ -1616,10 +1623,10 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         status, _, _, _ = request(server.url("/oauth/token"), "POST", form=credentials[2])
         require(status == 200, f"OAuth refresh did not recover: {status}")
 
-        # The old master returns as a replica of the promoted one.
+        # The old master returns as a replica of the current primary.
         heal(cluster, victim)
         try:
-            wait_until(lambda: (victim, "replica", replica, False) in cluster.topology(), 30,
+            wait_until(lambda: old_primary_rejoined(cluster, victim, replica), 30,
                        "the old master did not rejoin as a replica")
         except AssertionError as error:
             if isinstance(cluster, RedisSentinel):

@@ -203,7 +203,9 @@ records both monotonic timestamps in `failover_timestamps.writes_accepted` and
 `failover_timestamps.first_announcement`, plus each Sentinel's announcement.
 `recovery_reference` identifies the clock used by `recovery_by_endpoint_ms` and
 `recovery_seconds`. `disturbance_seconds` still ends at the first accepted write.
-The returning old primary denies writes to Stargate's ACL user; the bench
-requires an empty ACL log and no Stargate connections there after recovery.
+The returning old primary must replicate from the primary currently announced
+by Sentinel, including when another election happens during its return. It
+denies writes to Stargate's ACL user; the bench requires an empty ACL log and
+no Stargate connections there after recovery.
 
 Run only these scenarios with `--scenarios sentinel-failover,sentinel-silent-failover`.
