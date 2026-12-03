@@ -28,12 +28,14 @@ bucket, so every request meets the failover.
 
 The report records recovery per endpoint when the workload can probe it
 continuously. The first successful traffic check of the process under load must
-finish within one second of Redis accepting writes, and every sampled endpoint
+finish within one second of the recovery reference, and every sampled endpoint
 must recover within five seconds, including the IAM and gateway ingress checks
 of a second process (`iam_ingress_deny`, `gateway_ingress_deny`) that receives
 only those probes. In the cluster scenarios Redis accepts writes when the
 promoted replica answers a direct `SET` for the failed slots. The local relay
-resumes traffic at a known time for the partition test.
+resumes traffic at a known time for the partition test. Sentinel scenarios use
+the first Sentinel announcement of the new primary as the recovery reference;
+the report also records when that primary first accepted a direct write.
 Outage latency checks allow 40ms for HTTP processing and scheduler jitter. The
 Rust test checks the exact traffic budget against Tokio's clock.
 
@@ -93,7 +95,8 @@ exceeds its Redis round-trip cap (`docs/gateway-performance.md`).
 
 `disturbance_seconds` measures the time the induced failure was active.
 `recovery_by_endpoint_ms` measures the first successful response per endpoint
-after Redis accepts writes. `unexpected` is zero in a passing run. `errors`
+after the recovery reference (writes accepted, or the first Sentinel
+announcement). `unexpected` is zero in a passing run. `errors`
 counts failed responses and transport failures during the fault, including
 expected `503` responses. The assertions include requests started far enough
 inside the fault to complete within their budget. For cluster failover, security
@@ -192,7 +195,14 @@ The default run also includes `sentinel-failover` and
 processes. Sentinel and Redis have separate authentication. The same load,
 budget, fail-closed security-state, session retention and confirmed-logout
 checks used for Cluster run against the production Sentinel pool. Recovery is
-measured from the first successful direct write on the promoted replica.
+measured from the first Sentinel announcement of the promoted primary, the first
+time a conforming client can discover it. The thresholds remain one second for
+the first traffic check and five seconds for every endpoint. One persistent
+connection per Sentinel polls every 10ms, independently of Stargate. The JSON
+records both monotonic timestamps in `failover_timestamps.writes_accepted` and
+`failover_timestamps.first_announcement`, plus each Sentinel's announcement.
+`recovery_reference` identifies the clock used by `recovery_by_endpoint_ms` and
+`recovery_seconds`. `disturbance_seconds` still ends at the first accepted write.
 The returning old primary denies writes to Stargate's ACL user; the bench
 requires an empty ACL log and no Stargate connections there after recovery.
 

@@ -4,6 +4,10 @@ All six processes share a network namespace with ports reachable at the same
 addresses from the host and containers, including on Docker Desktop.
 """
 import json
+import socket
+import ssl
+import threading
+import time
 import subprocess
 import tempfile
 from pathlib import Path
@@ -168,3 +172,98 @@ logfile /tmp/sentinel.log
         RedisCluster.remove(self)
         if self.certificates:
             self.certificates.cleanup()
+
+
+class SentinelPromotion:
+    """Observe the first announcement through one persistent socket per Sentinel."""
+
+    def __init__(self, cluster, primary):
+        self.primary = primary
+        self.seen = {}
+        self.errors = {}
+        self.lock = threading.Lock()
+        self.announced = threading.Event()
+        self.stopped = threading.Event()
+        self.connections = []
+        self.readers = []
+        self.threads = []
+        try:
+            for port in cluster.sentinel_ports:
+                sock = socket.create_connection(("127.0.0.1", port), timeout=1)
+                self.connections.append(sock)
+                if cluster.tls:
+                    context = ssl.create_default_context(cafile=f"{cluster.certificates.name}/sentinel-ca.crt")
+                    sock = context.wrap_socket(sock, server_hostname="127.0.0.1")
+                    self.connections[-1] = sock
+                reader = sock.makefile("rb")
+                self.readers.append(reader)
+                self.command(sock, reader, "AUTH", "sentinel-password")
+                thread = threading.Thread(target=self.watch, args=(port, sock, reader), daemon=True)
+                self.threads.append(thread)
+                thread.start()
+        except BaseException:
+            self.close()
+            raise
+
+    @staticmethod
+    def reply(reader):
+        line = reader.readline()
+        kind, value = line[:1], line[1:-2]
+        if kind == b"+":
+            return value
+        if kind == b"$":
+            length = int(value)
+            if length == -1:
+                return None
+            data = reader.read(length + 2)
+            if len(data) != length + 2 or not data.endswith(b"\r\n"):
+                raise OSError("truncated Sentinel reply")
+            return data[:-2]
+        if kind == b"*":
+            return [SentinelPromotion.reply(reader) for _ in range(int(value))]
+        raise OSError(f"unexpected Sentinel reply: {line!r}")
+
+    @classmethod
+    def command(cls, sock, reader, *args):
+        parts = [arg.encode() for arg in args]
+        sock.sendall(f"*{len(parts)}\r\n".encode() + b"".join(
+            f"${len(part)}\r\n".encode() + part + b"\r\n" for part in parts))
+        return cls.reply(reader)
+
+    def watch(self, port, sock, reader):
+        try:
+            with reader:
+                while not self.stopped.is_set():
+                    address = self.command(sock, reader, "SENTINEL", "get-master-addr-by-name", "sessions")
+                    if address and int(address[1]) == self.primary:
+                        with self.lock:
+                            self.seen[port] = time.monotonic()
+                        self.announced.set()
+                        return
+                    self.stopped.wait(0.01)
+        except (OSError, ValueError) as error:
+            with self.lock:
+                self.errors[port] = str(error)
+
+    def snapshot(self):
+        with self.lock:
+            return dict(self.seen)
+
+    def wait(self, timeout=20):
+        if not self.announced.wait(timeout):
+            raise AssertionError(f"Sentinels did not announce the promoted primary: {self.errors}")
+        return min(self.snapshot().values())
+
+    def close(self):
+        self.stopped.set()
+        for sock in self.connections:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        for thread in self.threads:
+            thread.join(timeout=2)
+        for reader in self.readers:
+            reader.close()
+        for sock in self.connections:
+            sock.close()

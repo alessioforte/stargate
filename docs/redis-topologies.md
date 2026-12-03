@@ -116,8 +116,11 @@ Stargate follows the [Sentinel client specification](https://redis.io/docs/lates
 every socket opening resolves `SENTINEL get-master-addr-by-name`, tries the last
 responsive Sentinel first, and verifies the discovered server with `ROLE` before
 sending application commands. An unreachable Sentinel or an unknown service
-moves discovery to the next seed. A stale replica is rejected and discovery
-repeats after a short wait. The Redis user needs `ROLE` in addition to the
+moves discovery to the next seed. While opening a primary, Stargate polls the
+Sentinels independently about every 50ms and abandons that opening if another
+address is announced. A failed address is tried only once per discovery pass,
+even when several Sentinels announce it. A stale replica is rejected and
+discovery repeats after a short wait. The Redis user needs `ROLE` in addition to the
 [store ACL](redis-keys.md#acl); the Sentinel user needs connection setup commands
 (`AUTH` / `HELLO`, `CLIENT SETINFO`) and `SENTINEL get-master-addr-by-name`.
 
@@ -137,8 +140,13 @@ follow `on_store_error` and security state fails closed with `503`, as for the
 other topologies. The [failure bench](redis-failure-bench.md) includes primary
 crash and silent-primary scenarios on one primary, two replicas and three
 Sentinels. Both verify session retention, confirmed logout, traffic budgets,
-recovery after the new primary accepts writes, and that Stargate leaves no
-connections or write attempts on the returning old primary.
+recovery after the first Sentinel announcement of the new primary, and that
+Stargate leaves no connections or write attempts on the returning old primary.
+Sentinel can announce a promotion later than the new primary starts accepting
+writes. The bench records both instants and measures Sentinel recovery from
+the first announcement: the first traffic check within one second, and every
+endpoint within five seconds. Standalone and Cluster use the first accepted
+write as their reference.
 
 ## Connection timeouts and budgets
 

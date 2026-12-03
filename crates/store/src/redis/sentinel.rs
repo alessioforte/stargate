@@ -3,7 +3,9 @@
 
 use super::link::{Connector, Link};
 use super::pool::RedisPoolConfig;
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use redis::{AsyncConnectionConfig, ConnectionAddr, RedisError, RedisResult, Value};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -89,10 +91,11 @@ impl Sentinel {
             let mut last_error = unavailable("Redis Sentinel is unreachable");
             let mut stale_role = false;
             let mut unknown = 0;
+            let mut attempted = HashSet::new();
             for offset in 0..self.nodes.sentinels.len() {
-                let index = (preferred + offset) % self.nodes.sentinels.len();
+                let mut index = (preferred + offset) % self.nodes.sentinels.len();
                 let address = self.address(index).await;
-                let address = match address {
+                let mut address = match address {
                     Ok(Some(address)) => address,
                     Ok(None) => {
                         unknown += 1;
@@ -103,61 +106,53 @@ impl Sentinel {
                         continue;
                     }
                 };
-                // Step 1: try the last responsive Sentinel first next time.
-                self.state.lock().expect("Sentinel topology lock").preferred = index;
-                let primary = self.primary(&address)?;
-                let link = match Connector::open_server(&primary, config.clone(), true).await {
-                    Ok(link) => link,
-                    Err(error) => {
-                        last_error = error;
-                        continue;
-                    }
-                };
-                // Step 3: never send application work to a stale replica.
-                let role = link
-                    .send(async |connection| {
-                        redis::cmd("ROLE")
-                            .query_async::<Vec<Value>>(connection)
-                            .await
-                    })
-                    .await;
-                match role {
-                    Ok(role) if role.first() == Some(&Value::BulkString(b"master".to_vec())) => {}
-                    Ok(_) => {
+                // Do not spend another connect timeout on the same failed address
+                // just because several Sentinels still announce it.
+                while attempted.insert(address.clone()) {
+                    self.state.lock().expect("Sentinel topology lock").preferred = index;
+                    let link = tokio::select! {
+                        result = self.open_primary(&address, config.clone()) => match result {
+                            Ok(Some(link)) => link,
+                            Ok(None) => {
+                                stale_role = true;
+                                break;
+                            }
+                            Err(error) => {
+                                last_error = error;
+                                break;
+                            }
+                        },
+                        (next_index, next_address) = self.changed_address(&attempted) => {
+                            index = next_index;
+                            address = next_address;
+                            continue;
+                        }
+                    };
+                    // Connection pools: close every old socket, including WAIT.
+                    // Closing wakes in-flight waiters; their outcome is unknown, so
+                    // generic commands are never resent after a lost reply.
+                    let mut state = self.state.lock().expect("Sentinel topology lock");
+                    if state.generation != generation && state.primary.as_ref() != Some(&address) {
                         link.close();
-                        stale_role = true;
-                        continue;
+                        continue 'discovery;
                     }
-                    Err(error) => {
-                        link.close();
-                        last_error = error;
-                        continue;
+                    if state
+                        .primary
+                        .as_ref()
+                        .is_some_and(|current| current != &address)
+                    {
+                        for old in state.links.drain(..).filter_map(|link| link.upgrade()) {
+                            old.close();
+                        }
                     }
-                }
-                // Connection pools: close every old socket, including WAIT.
-                // Closing wakes in-flight waiters; their outcome is unknown, so
-                // generic commands are never resent after a lost reply.
-                let mut state = self.state.lock().expect("Sentinel topology lock");
-                if state.generation != generation && state.primary.as_ref() != Some(&address) {
-                    link.close();
-                    continue 'discovery;
-                }
-                if state
-                    .primary
-                    .as_ref()
-                    .is_some_and(|current| current != &address)
-                {
-                    for old in state.links.drain(..).filter_map(|link| link.upgrade()) {
-                        old.close();
+                    if state.primary.as_ref() != Some(&address) {
+                        state.generation += 1;
                     }
+                    state.primary = Some(address);
+                    state.links.retain(|link| link.strong_count() > 0);
+                    state.links.push(Arc::downgrade(&link));
+                    return Ok(link);
                 }
-                if state.primary.as_ref() != Some(&address) {
-                    state.generation += 1;
-                }
-                state.primary = Some(address);
-                state.links.retain(|link| link.strong_count() > 0);
-                state.links.push(Arc::downgrade(&link));
-                return Ok(link);
             }
             if unknown == self.nodes.sentinels.len() {
                 return Err(unavailable("Redis Sentinels do not know the service name"));
@@ -168,6 +163,50 @@ impl Sentinel {
             // Step 3: let Sentinels converge, then resolve from the start.
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+    }
+
+    async fn open_primary(
+        &self,
+        address: &(String, u16),
+        config: AsyncConnectionConfig,
+    ) -> RedisResult<Option<Arc<Link>>> {
+        let primary = self.primary(address)?;
+        let link = Connector::open_server(&primary, config, true).await?;
+        // Sentinel client spec, step 3: never send work to a stale replica.
+        let role = link
+            .send(async |connection| {
+                redis::cmd("ROLE")
+                    .query_async::<Vec<Value>>(connection)
+                    .await
+            })
+            .await;
+        match role {
+            Ok(role) if role.first() == Some(&Value::BulkString(b"master".to_vec())) => {
+                Ok(Some(link))
+            }
+            result => {
+                link.close();
+                result.map(|_| None)
+            }
+        }
+    }
+
+    async fn changed_address(&self, attempted: &HashSet<(String, u16)>) -> (usize, (String, u16)) {
+        // A frozen primary may accept TCP but never answer HELLO. Each seed
+        // polls independently so a silent one cannot delay another's announcement.
+        let mut queries: FuturesUnordered<_> = (0..self.nodes.sentinels.len())
+            .map(|index| async move {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    if let Ok(Some(address)) = self.address(index).await
+                        && !attempted.contains(&address)
+                    {
+                        return (index, address);
+                    }
+                }
+            })
+            .collect();
+        queries.next().await.expect("nonempty Sentinel seed list")
     }
 
     async fn address(&self, index: usize) -> RedisResult<Option<(String, u16)>> {

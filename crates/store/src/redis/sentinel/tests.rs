@@ -108,6 +108,70 @@ fn nodes(sentinel: &Server) -> RedisSentinelNodes {
 }
 
 #[tokio::test]
+async fn an_announcement_abandons_a_frozen_primary_before_the_connect_timeout() {
+    let hello = Arc::new(tokio::sync::Notify::new());
+    let frozen = Server::new(Duration::ZERO, {
+        let hello = hello.clone();
+        move |args| {
+            if args[0] == "HELLO" {
+                hello.notify_one();
+            }
+            Some(String::new())
+        }
+    })
+    .await;
+    let replacement = Server::new(Duration::ZERO, |args| Some(standard(args))).await;
+    let old_port = Arc::new(AtomicU16::new(frozen.port));
+    let stale = sentinel(old_port.clone(), Duration::ZERO).await;
+    let announced_port = Arc::new(AtomicU16::new(frozen.port));
+    let updated = sentinel(announced_port.clone(), Duration::ZERO).await;
+    let silent_seed = Server::new(Duration::ZERO, |_| Some(String::new())).await;
+    // One seed keeps the old address, another is silent, and the last learns
+    // about the promotion after TCP and HELLO reached the frozen primary.
+    let mut nodes = nodes(&stale);
+    nodes.sentinels.push(silent_seed.client());
+    nodes.sentinels.push(updated.client());
+    let config = RedisPoolConfig::new(1).with_connection_timeout(Some(Duration::from_secs(2)));
+    let pool = RedisPool::sentinel(nodes, config).unwrap();
+    let opening =
+        tokio::spawn(async move { redis::cmd("PING").query_async::<()>(&mut pool.get()).await });
+    tokio::time::timeout(Duration::from_secs(1), hello.notified())
+        .await
+        .unwrap();
+    announced_port.store(replacement.port, Ordering::SeqCst);
+    tokio::time::timeout(Duration::from_millis(500), opening)
+        .await
+        .expect("a new announcement must interrupt the two-second handshake")
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_discovery_pass_does_not_retry_the_same_failed_address() {
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let failed = Server::new(Duration::ZERO, {
+        let attempts = attempts.clone();
+        move |_| {
+            attempts.fetch_add(1, Ordering::SeqCst);
+            None
+        }
+    })
+    .await;
+    let first = sentinel(Arc::new(AtomicU16::new(failed.port)), Duration::ZERO).await;
+    let second = sentinel(Arc::new(AtomicU16::new(failed.port)), Duration::ZERO).await;
+    let mut nodes = nodes(&first);
+    nodes.sentinels.push(second.client());
+    let pool = RedisPool::sentinel(nodes, RedisPoolConfig::new(1)).unwrap();
+    assert!(
+        redis::cmd("PING")
+            .query_async::<()>(&mut pool.get())
+            .await
+            .is_err()
+    );
+    assert_eq!(attempts.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn connect_timeout_covers_sentinel_and_discovered_primary_handshakes() {
     let slow = Duration::from_millis(100);
     for slow_sentinel in [true, false] {

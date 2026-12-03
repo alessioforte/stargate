@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from pathlib import Path
 
 from redis_cluster_fixture import RedisCluster
-from redis_sentinel_fixture import RedisSentinel
+from redis_sentinel_fixture import RedisSentinel, SentinelPromotion
 from redis_fixtures import write_transactional_templates
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -691,7 +691,7 @@ def recovery_by_endpoint(load, since, endpoints=None):
             sample["done"] for sample in samples
             if sample["name"] == endpoint and sample["at"] >= since and healthy_sample(sample)
         ]
-        require(healthy, f"{endpoint}: no successful sample after Redis accepted writes")
+        require(healthy, f"{endpoint}: no successful sample after the recovery reference")
         times[endpoint] = round((min(healthy) - since) * 1000)
     traffic = [times[name] for name in ("public", "deny") if name in times]
     if traffic:
@@ -1578,6 +1578,10 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         held.start()
         require(upstream.started.wait(timeout=3), "request never reached upstream")
 
+        observer = None
+        if isinstance(cluster, RedisSentinel):
+            observer = SentinelPromotion(cluster, replica)
+            ctx.callback(observer.close)
         fault(cluster, victim)
         fault_start = time.monotonic()
         upstream.release.set()
@@ -1588,6 +1592,7 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         status, headers, _, _ = request(server.url("/bench/public"), client_ip=isolated_ip)
         require(status == 200 and "x-quota-remaining" not in headers, "failed-open request charged quota")
         promoted = wait_promotion(cluster, replica)
+        recovery_reference = observer.wait() if observer else promoted
         for current in (server, deny):
             require(request(current.url("/readyz"))[0] == 200, "readiness followed Redis")
         wait_until(settled(server, token), 5, "limits and sessions did not recover after the promotion")
@@ -1606,7 +1611,7 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         for endpoint, path in (("iam_ingress_deny", "/account/features"),
                                ("gateway_ingress_deny", "/bench/public")):
             wait_until(lambda: request(deny.url(path))[0] == 200, 5, f"{endpoint} did not recover")
-            deny_recovery[endpoint] = round((time.monotonic() - promoted) * 1000)
+            deny_recovery[endpoint] = round((time.monotonic() - recovery_reference) * 1000)
             require(deny_recovery[endpoint] <= 5000, f"{endpoint} recovery exceeded 5s")
         status, _, _, _ = request(server.url("/oauth/token"), "POST", form=credentials[2])
         require(status == 200, f"OAuth refresh did not recover: {status}")
@@ -1651,9 +1656,16 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         "unexpected": unexpected,
         "errors": count_errors(disturbed),
         "disturbance_seconds": round(promoted - fault_start, 2),
-        "recovery_seconds": round(recovered - promoted, 2),
+        "recovery_seconds": round(recovered - recovery_reference, 2),
         "final": "healthy, old master rejoined as a replica",
-        "recovery_by_endpoint_ms": recovery_by_endpoint(load, promoted) | deny_recovery,
+        "recovery_by_endpoint_ms": recovery_by_endpoint(load, recovery_reference) | deny_recovery,
+        "recovery_reference": "first_sentinel_announcement" if observer else "writes_accepted",
+        "failover_timestamps": {
+            "fault": fault_start,
+            "writes_accepted": promoted,
+            "first_announcement": recovery_reference if observer else None,
+            "sentinel_announcements": observer.snapshot() if observer else {},
+        },
     }
 
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for the failover sampling boundaries."""
 
+import io
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -68,6 +69,21 @@ class FailoverWindowsTest(unittest.TestCase):
             "'503': 1", "123: None",
         ):
             self.assertIn(expected, message)
+
+
+class SentinelRecoveryTest(unittest.TestCase):
+    def test_recovery_thresholds_start_at_the_announcement(self):
+        samples = [sample("public", 11.05, 11.1), sample("profile", 11.1, 11.2)]
+        load = SimpleNamespace(endpoints=("public", "profile"), snapshot=lambda: samples)
+        self.assertEqual(bench.recovery_by_endpoint(load, 11), {"public": 100, "profile": 200})
+        with self.assertRaisesRegex(AssertionError, "first traffic check recovered too late"):
+            bench.recovery_by_endpoint(load, 10)
+
+    def test_announcement_parser_reads_the_full_address(self):
+        reader = io.BytesIO(b"*2\r\n$9\r\n127.0.0.1\r\n$4\r\n6379\r\n")
+        self.assertEqual(bench.SentinelPromotion.reply(reader), [b"127.0.0.1", b"6379"])
+        with self.assertRaises(OSError):
+            bench.SentinelPromotion.reply(io.BytesIO(b"*2\r\n$9\r\n127.0"))
 
 
 if __name__ == "__main__":

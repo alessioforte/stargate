@@ -4,6 +4,7 @@ and again with verified TLS and distinct private roots on both connections.
 Build the cluster profile and test binary first. Requires Docker and openssl.
 """
 import argparse
+from contextlib import closing
 import os
 import secrets
 import subprocess
@@ -12,7 +13,7 @@ import time
 from pathlib import Path
 
 from redis_fixtures import write_transactional_templates
-from redis_sentinel_fixture import RedisSentinel
+from redis_sentinel_fixture import RedisSentinel, SentinelPromotion
 from test_redis_cluster import CONFIG, cargo, run
 
 
@@ -39,6 +40,12 @@ def main():
         for tls in (False, True):
             fixture = RedisSentinel(args.redis_image, f'{args.container_prefix}-{int(tls)}', tls=tls)
             try:
+                with closing(SentinelPromotion(fixture, fixture.data_ports[0])) as observer:
+                    observer.wait(timeout=2)
+                    deadline = time.monotonic() + 2
+                    while len(observer.snapshot()) != 3 and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                    assert len(observer.snapshot()) == 3, observer.errors
                 with tempfile.TemporaryDirectory(prefix='redis-sentinel-test-') as directory:
                     write_transactional_templates(Path(directory))
                     (Path(directory) / 'config.yaml').write_text(CONFIG)

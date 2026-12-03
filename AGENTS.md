@@ -167,6 +167,9 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   slot. `sentinel` resolves `REDIS_SENTINEL_MASTER` through the comma-separated
   `REDIS_SENTINEL_URLS`, verifies `ROLE` and closes every old-primary socket
   when discovery changes primary. Reconnection and `READONLY` resolve again.
+  While a primary opens, each Sentinel is polled about every 50 ms; another
+  announced address cancels that opening. A failed address is tried only once
+  per discovery pass.
   Sentinel authentication (`REDIS_SENTINEL_USERNAME` / `_PASSWORD`) and TLS
   (`REDIS_SENTINEL_CA_FILE`, verified `rediss://`) are separate from Redis.
   In Sentinel mode `REDIS_URL` supplies Redis database/credentials/TLS, with
