@@ -243,6 +243,11 @@ pub mod account {
         scoped(&format!("u:{user_id}"), "login-known")
     }
 
+    /// Password attempts from one browser that completed a login (a device cookie).
+    pub fn login_device(device_id: &str) -> String {
+        scoped(&format!("dev:{device_id}"), "login-attempts")
+    }
+
     /// Password attempts for an unknown identifier, across all addresses or from one address.
     pub fn login_identifier(identifier: &str, client_ip: Option<&str>) -> String {
         login_attempts(&format!("id:{}", digest(identifier)), client_ip)
@@ -368,6 +373,7 @@ mod tests {
             account::login_user("01JZ00000000000000000000U1", Some("203.0.113.1")),
             account::login_user("01JZ00000000000000000000U1", None),
             account::login_known("01JZ00000000000000000000U1"),
+            account::login_device("01JZ00000000000000000000D1"),
             account::login_identifier("alice@example.com", Some("203.0.113.1")),
             account::login_identifier("alice@example.com", None),
             limits::ingress("gateway", "203.0.113.1"),

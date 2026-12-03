@@ -171,6 +171,7 @@ http:
                     'concurrent_password_attempts_respect_login_limits',
                     'concurrent_callbacks_consume_social_state_once',
                     'known_addresses_bypass_only_account_backoff',
+                    'device_cookies_keep_colleagues_apart',
                     'completed_password_logins_remember_server_addresses',
                     'password_logins_cannot_outlive_concurrent_reset_or_revocation',
                     'an_exhausted_passwordless_subject_budget_keeps_its_rate_limit_answer',

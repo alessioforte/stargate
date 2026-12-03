@@ -11,6 +11,8 @@ pub struct IssuedSession {
     pub org_id: Option<String>,
     /// How long the access token lives, in seconds.
     pub access_ttl_secs: i64,
+    /// The renewed device cookie of a completed password login, ready to set.
+    pub device_cookie: Option<String>,
 }
 
 /// Sign `user` in: a new session authenticated at `auth_time` with the
@@ -24,30 +26,30 @@ pub async fn start_user_session(
     start_session(user, auth_time, requested_org_id, amr, None).await
 }
 
+/// What a password login adds to a session: the source network it recognizes
+/// and the device cookie it renews.
+pub(crate) struct PasswordLogin<'a> {
+    pub(crate) client: &'a str,
+    pub(crate) generation: &'a crate::iam::auth::login_generation::LoginGeneration,
+    pub(crate) devices: &'a crate::iam::auth::device_cookie::Devices,
+}
+
 pub(crate) async fn start_password_session(
     user: db::ent::User,
     auth_time: usize,
     requested_org_id: Option<&str>,
     amr: Vec<String>,
-    client: &str,
-    generation: &crate::iam::auth::login_generation::LoginGeneration,
+    login: PasswordLogin<'_>,
 ) -> Result<IssuedSession, ErrorResponse> {
-    start_session(
-        user,
-        auth_time,
-        requested_org_id,
-        amr,
-        Some((client, generation)),
-    )
-    .await
+    start_session(user, auth_time, requested_org_id, amr, Some(login)).await
 }
 
-async fn start_session(
+async fn start_session<'a>(
     user: db::ent::User,
     auth_time: usize,
     requested_org_id: Option<&str>,
     amr: Vec<String>,
-    password_login: Option<(&str, &crate::iam::auth::login_generation::LoginGeneration)>,
+    password_login: Option<PasswordLogin<'a>>,
 ) -> Result<IssuedSession, ErrorResponse> {
     let org = registry::resolve_org_context(&user, requested_org_id).await?;
 
@@ -106,31 +108,31 @@ async fn start_session(
         if let Err(revoke_error) = registry::revoke_session(&sid).await {
             tracing::error!(sid, %revoke_error, "Failed to revoke an unconfirmed session");
         }
-        if let Some((_, generation)) = password_login {
-            generation.check(&user.id).await?;
+        if let Some(login) = &password_login {
+            login.generation.check(&user.id).await?;
         }
         return Err(error);
     }
 
-    if let Some((client, generation)) = password_login {
-        let confirmed = crate::iam::auth::login_guard::record_success(&user.id, client, generation)
-            .await
-            .map_err(ErrorResponse::from)
-            .and_then(|current| {
-                if current {
-                    Ok(())
-                } else {
-                    Err(ErrorResponse::new(
-                        crate::err::ErrorCode::AuthInvalidCredentials,
-                    ))
-                }
-            });
-        if let Err(error) = confirmed {
+    let mut device_cookie = None;
+    if let Some(login) = password_login {
+        let confirmation = crate::iam::auth::login_guard::record_success(
+            &user.id,
+            login.client,
+            login.generation,
+            login.devices,
+        )
+        .await
+        .map_err(ErrorResponse::from)?;
+        let Some(confirmation) = confirmation else {
             if let Err(revoke_error) = registry::revoke_session(&sid).await {
                 tracing::error!(sid, %revoke_error, "Failed to revoke an unconfirmed password session");
             }
-            return Err(error);
-        }
+            return Err(ErrorResponse::new(
+                crate::err::ErrorCode::AuthInvalidCredentials,
+            ));
+        };
+        device_cookie = confirmation.device_cookie;
     }
 
     Ok(IssuedSession {
@@ -138,5 +140,6 @@ async fn start_session(
         refresh_token: tokens.refresh_token,
         org_id,
         access_ttl_secs: cttl,
+        device_cookie,
     })
 }

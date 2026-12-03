@@ -760,6 +760,10 @@ Rotate with one `helm upgrade` per step; every replica loads the same keys:
 3. After the longest token lifetime (`JWT_REFRESH_EXP`, default one day),
    remove the old entry from `jwt.keys` and delete its Secret.
 
+Removing the key also retires the device cookies it signed: those browsers
+return to the shared login limits until their next completed login. To keep the
+exemption, keep only its `public.pem` for the device cookie lifetime, 30 days.
+
 Each Secret holds one key and is never edited, so every key change alters the
 pod template and rolls out. A retired key's Secret may keep only `public.pem`.
 
@@ -780,8 +784,10 @@ kubectl -n identity rollout restart deploy/stargate
 
 Then set `jwt.activeKid: stargate-2026-11`, upgrade, and after
 `JWT_REFRESH_EXP` remove `.stargate/jwks/keys/stargate-current` in the pod and
-restart. `jwt.keys` is cluster-only: a Secret mounted inside the PVC would
-leave an empty key directory behind once removed.
+restart. The device-cookie rule above applies to the retired edge key too: leave
+its `public.pem` for 30 days if the exemption must survive. `jwt.keys` is
+cluster-only: a Secret mounted inside the PVC would leave an empty key directory
+behind once removed.
 
 ## Gateway configuration
 
