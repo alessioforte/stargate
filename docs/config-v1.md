@@ -258,10 +258,13 @@ authentication: the `default` limit and `rate_limit`/`quota` policies count each
 authenticated subject or organization separately. A request without an
 authenticated subject is counted by its client network there too, so an
 anonymous route used by a whole office needs a `rate_limit` policy sized like
-ingress rather than a per-user `default`. Two per-network limits do not depend
-on this document: password attempts (20 failures per network in five minutes,
-see the [password login guard](#password-login-guard)) and passwordless sign-in
-codes (30 requests per network in five minutes); see
+ingress rather than a per-user `default`. Three fixed limits do not depend on
+this document: password attempts (20 failures per network in five minutes, see
+the [password login guard](#password-login-guard)), passwordless sign-in codes
+(30 requests per network in five minutes), and login MFA and step-up codes (10
+requests per user in five minutes, across networks and shared by the two flows;
+they do not consume the 30 passwordless codes per network, which only
+passwordless sign-in charges). See
 [Cluster sizing](sizing.md#limits-that-do-not-depend-on-the-configuration).
 
 Ingress denial returns `429 gateway.ingress_rate_limit_exceeded` with integer

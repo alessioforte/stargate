@@ -57,8 +57,9 @@ IPv4-mapped address (`::ffff:203.0.113.7`) counts as its IPv4 form.
 | `{otp:<challenge>}:login` | MFA challenge of a pending login | OTP TTL |
 | `{u:<user_id>}:mfa:<challenge>` | Authenticated MFA challenge | OTP TTL |
 | `{s:<sid>}:mfa:<purpose>` | Step-up marker verified in a session | step-up TTL |
-| `{ip:<net>}:otp-request` | OTP requests from one client network | 5 min |
-| `{otp:<subject hash>}:requests:<net>` | OTP requests for one subject and client network | 5 min |
+| `{u:<user_id>}:otp-request` | MFA code requests of one user (login MFA and step-up, across networks) | 5 min |
+| `{ip:<net>}:otp-request` | Passwordless OTP requests from one client network | 5 min |
+| `{otp:<subject hash>}:requests:<net>` | Passwordless OTP requests for one subject and client network | 5 min |
 | `{em:<email hash>}:password-reset` | Pending password reset of an address | 1 h |
 | `{v:<sid>}:verification` | Pending email verification request | 1 h |
 | `{em:<email hash>}:verification-lookup` | Address → verification request id | 1 h |

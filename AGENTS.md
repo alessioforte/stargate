@@ -252,9 +252,10 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   admin limits, login guards, OTP, source-IP matchers, audit, and internal-context
   signing all read it from there. IPv4-mapped peers and forwarded addresses
   (`::ffff:a.b.c.d`) are read as IPv4. Per-address limits (ingress, login guard
-  and its recognition, OTP throttles, anonymous and `ip_fallback` gateway limits)
-  count `RequestExt::get_client_network`: the IPv4 address or the IPv6 block of
-  the listener's `Ipv6Prefix` (`2001:db8:1:2::/64`, the address at 128).
+  and its recognition, passwordless OTP throttles, anonymous and `ip_fallback`
+  gateway limits) count `RequestExt::get_client_network`: the IPv4 address or the
+  IPv6 block of the listener's `Ipv6Prefix` (`2001:db8:1:2::/64`, the address at
+  128).
   `web::request::RequestExt::is_https` decides HTTPS per request through
   `tls::request_https(listener_tls)`: the receiving listener's TLS or the public base
   URL scheme (read once). It drives the `Secure` cookie attribute, HSTS, the request's
@@ -1035,7 +1036,11 @@ OTP state keys follow the schema in `docs/redis-keys.md`: passwordless and
 pending-login challenges under `{otp:<challenge_id>}`, the authenticated challenge
 under `{u:<user_id>}:mfa:<challenge_id>`, the step-up marker under
 `{s:<sid>}:mfa:<purpose>`, and request throttling under `{ip:<net>}:otp-request`
-and `{otp:<subject hash>}:requests:<net>` (`<net>`: the client network).
+and `{otp:<subject hash>}:requests:<net>` for passwordless login and under
+`{u:<user_id>}:otp-request` for login MFA and step-up (`<net>`: the client
+network). MFA codes share one budget per user across networks: 10 codes every
+5 minutes, charged by both flows. Passwordless codes keep 30 per client network
+and 5 per subject and network.
 
 Delivery: `smtp::Smtp` on `spawn_blocking`; the passwordless challenge
 (`{otp:<id>}:passwordless`) and its delivery are backgrounded against
