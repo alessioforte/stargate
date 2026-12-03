@@ -245,7 +245,7 @@ commands are `EVALSHA`, `TIME`, `HGET`, `HSET` and `EXPIRE`; the client still
 issues one round trip.
 
 The Redis CI job runs this workload in a short configuration with
-`--check-round-trips`: a path above the caps recorded above (2 anonymous and
+`--check-round-trips`: a path above the current caps (2 anonymous and
 rate limit, 3 API key, quota, durable quota and session, 4 OAuth) fails the
 job. Only the round-trip counts are gated; latency in CI is not.
 

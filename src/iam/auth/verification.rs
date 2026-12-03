@@ -110,7 +110,7 @@ async fn verify_oauth_claims(
     ) else {
         return Ok(None);
     };
-    if sid.is_empty() || claims.sub != user_id {
+    if sid.is_empty() || user_id.is_empty() || claims.sub != user_id {
         return Ok(None);
     }
 
@@ -172,6 +172,16 @@ mod tests {
     use super::*;
     use crate::iam::auth::subject::SubjectType;
     use crate::iam::sess::subjects::PublishedSubject;
+
+    #[tokio::test]
+    async fn oauth_identity_requires_a_nonempty_owner_before_loading_state() {
+        let mut claims = jwt::Claims::default()
+            .sub_id(String::new())
+            .sid("session".into());
+        claims.azp = Some("app".into());
+        claims.auth_time = Some(1);
+        assert!(verify_oauth_claims(claims).await.unwrap().is_none());
+    }
 
     #[test]
     fn revocation_and_logout_take_effect_on_the_next_verification() {
