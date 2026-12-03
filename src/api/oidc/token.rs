@@ -235,6 +235,7 @@ fn issue_user_token_response(
 
     let grant = RedeemedGrant {
         access_jti: Some(access_jti),
+        access_sid: sid.map(str::to_owned),
         access_exp: Some(access_exp),
         refresh_family_id: refresh_token
             .as_deref()
@@ -385,6 +386,7 @@ async fn revoke_replayed_code_grant(grant: Option<RedeemedGrant>) -> OAuthResult
         (Some(jti), Some(exp)) => {
             let claims = jwt::Claims {
                 jti: Some(jti),
+                sid: grant.access_sid,
                 exp,
                 ..Default::default()
             };

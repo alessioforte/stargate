@@ -108,6 +108,8 @@ absent, with a single Lua script in the session's slot. The OAuth path also read
 the live session record. There is no local identity cache: revocation and logout
 are effective on the next verification. A token without a session keeps its own
 `{j:<jti>}:revoked` key. Every replica must use the same revocation-key layout.
+Redeemed authorization-code records retain the access token's session ID, so a
+code replay writes the revocation marker in the same slot that verification reads.
 
 The [password login guard](config-v1.md#password-login-guard) reserves each
 bucket with a single-key atomic update. The source and account keys can occupy
