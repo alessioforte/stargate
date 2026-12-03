@@ -50,9 +50,11 @@ The `replicated-logout` scenario also requires the Rust toolchain: it compiles
 and runs a test from the `store` crate, completing compilation before starting
 its Redis containers or pausing a replica.
 `--scenarios` selects a subset, `--unsupported-redis-image` changes the fixture
-used for the capability rejection test, and `--output` writes the JSON report. Containers are disposable, bind to localhost
-only and are removed on exit. The script exits non-zero at the first scenario
-whose behavior does not match.
+used for the capability rejection test, and `--output` writes the JSON report.
+Containers are disposable and bind to localhost only. Each scenario stops its Stargate processes and load workers and removes
+its Redis containers, including when an assertion fails. PostgreSQL is shared
+across scenarios and removed when the bench exits. The script exits non-zero
+at the first scenario whose behavior does not match.
 
 The project's other Redis suites are `benches/scripts/test_redis_prefix.py`,
 which verifies the key schema prefix, the production ACL and the
@@ -80,8 +82,8 @@ gh workflow run redis-failures.yml --ref main
 ```
 
 The job builds the cluster profile, runs the prefix/ACL smoke test and the 3+3
-cluster suites, then this bench with `redis:7.4-alpine` and
-`postgres:17-alpine`. It ends with a short
+cluster suites, the failure sampling self-tests, then this bench with
+`redis:7.4-alpine` and `postgres:17-alpine`. It ends with a short
 `benches/scripts/benchmark_request_paths.py` run that fails when a gateway path
 exceeds its Redis round-trip cap (`docs/gateway-performance.md`).
 
@@ -92,7 +94,14 @@ exceeds its Redis round-trip cap (`docs/gateway-performance.md`).
 after Redis accepts writes. `unexpected` is zero in a passing run. `errors`
 counts failed responses and transport failures during the fault, including
 expected `503` responses. The assertions include requests started far enough
-inside the fault to complete within their budget.
+inside the fault to complete within their budget. For cluster failover, security
+reads started during the guarded outage window remain subject to the same
+latency and status checks even if they finish after the replica is promoted.
+Public requests crossing the promotion are checked in the transition window,
+where partial allowance headers are possible. Every endpoint still needs
+samples before, during and after the fault. An empty failover window reports
+its bounds, collected and in-window sample counts, HTTP statuses and Stargate
+process exit statuses (`null`/`None` means still running).
 
 ## Recorded results
 

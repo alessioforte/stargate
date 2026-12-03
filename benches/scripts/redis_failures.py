@@ -11,6 +11,8 @@ generated credentials are never printed.
 
 import argparse
 import base64
+from collections import Counter
+from contextlib import ExitStack, closing
 import hashlib
 import http.server
 import json
@@ -217,7 +219,7 @@ def wait_until(predicate, timeout, message):
 class Containers:
     def __init__(self, prefix):
         self.prefix = prefix
-        self.ids = []
+        self.names = []
         self.networks = []
 
     def run(self, image, port, options=(), command=(), name=None):
@@ -225,11 +227,13 @@ class Containers:
         # Desktop assigns a new host port on restart and the server could not
         # reconnect. The race against another process binding it is negligible.
         host_port = free_port()
+        name = name or f"{self.prefix}-{secrets.token_hex(5)}"
+        self.names.append(name)
         result = docker(
             "run",
             "-d",
             "--name",
-            name or f"{self.prefix}-{secrets.token_hex(5)}",
+            name,
             "-p",
             f"127.0.0.1:{host_port}:{port}",
             *options,
@@ -239,13 +243,7 @@ class Containers:
         )
         require(result.returncode == 0, f"docker run {image} failed: {result.stderr}")
         cid = result.stdout.strip()
-        self.ids.append(cid)
         return cid, host_port
-
-    def remove(self, cid):
-        docker("rm", "-f", cid, check=False)
-        if cid in self.ids:
-            self.ids.remove(cid)
 
     def network(self):
         name = f"{self.prefix}-{secrets.token_hex(5)}"
@@ -254,9 +252,9 @@ class Containers:
         return name
 
     def cleanup(self):
-        for cid in reversed(self.ids):
-            docker("rm", "-f", cid, check=False)
-        self.ids.clear()
+        for name in reversed(self.names):
+            docker("rm", "-f", name, check=False)
+        self.names.clear()
         for name in self.networks:
             docker("network", "rm", name, check=False)
         self.networks.clear()
@@ -315,10 +313,14 @@ class Server:
 
     def start(self):
         self.log_handle = self.log_path.open("a")
-        self.proc = subprocess.Popen(
-            [str(BINARY)], env=self.env, cwd=str(self.directory),
-            stdout=self.log_handle, stderr=subprocess.STDOUT,
-        )
+        try:
+            self.proc = subprocess.Popen(
+                [str(BINARY)], env=self.env, cwd=str(self.directory),
+                stdout=self.log_handle, stderr=subprocess.STDOUT,
+            )
+        except BaseException:
+            self.log_handle.close()
+            raise
 
     def url(self, path):
         return self.base + path
@@ -492,6 +494,7 @@ def start_server(ctx, name, redis_url, config=CONFIG, extra_env=None):
     require(result.returncode == 0, "admin bootstrap failed: " + result.stderr)
     server = Server(directory, env, f"http://127.0.0.1:{port}", username, password)
     ctx.servers.append(server)
+    ctx.callback(server.stop)
     return server
 
 
@@ -508,7 +511,7 @@ def start_cluster(ctx, name, redis_options):
 
 
 class Load:
-    def __init__(self, base, token, credentials=None, clients=2, interval=0.1):
+    def __init__(self, ctx, base, token, credentials=None, clients=2, interval=0.1):
         self.base = base
         self.token = token
         self.credentials = credentials
@@ -521,6 +524,7 @@ class Load:
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.threads = []
+        ctx.callback(self.stop)
 
     def start(self):
         # One pool per endpoint: a session read blocking on the store timeout
@@ -740,7 +744,7 @@ def finish(
 
 def scenario_restart(ctx):
     redis, server, token, _ = start_cluster(ctx, "restart", ["--appendonly", "yes"])
-    load = Load(server.base, token)
+    load = Load(ctx, server.base, token)
     load.start()
     time.sleep(0.6)
     baseline_start = time.monotonic()
@@ -826,7 +830,7 @@ def scenario_empty(ctx):
         redis_command(redis, "EXISTS", session_key).stdout.strip() == "1",
         "session is not in the store before the restart",
     )
-    load = Load(server.base, token)
+    load = Load(ctx, server.base, token)
     load.start()
     time.sleep(0.6)
     baseline_start = time.monotonic()
@@ -916,14 +920,22 @@ class Proxy:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        wait_until(lambda: _port_open(self.port), 10, "the Redis relay did not start")
+        try:
+            wait_until(lambda: _port_open(self.port), 10, "the Redis relay did not start")
+        except BaseException:
+            self.close()
+            raise
 
     def close(self):
         if self.proc.poll() is None:
             # SIGTERM cannot be handled with the relay stopped.
             os.kill(self.proc.pid, signal.SIGCONT)
             self.proc.terminate()
-            self.proc.wait(timeout=5)
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
 
     @property
     def url(self):
@@ -1066,10 +1078,7 @@ def account_flows_recovered(server, token):
 def scenario_partition(ctx):
     redis, redis_port = ctx.containers.run(ctx.args.redis_image, 6379)
     wait_redis(redis)
-    proxy = Proxy(redis_port)
-    upstream = HeldUpstream()
-    load = None
-    try:
+    with closing(Proxy(redis_port)) as proxy, closing(HeldUpstream()) as upstream:
         account_env = {
             "SIGNUP_MODE": "open",
             "PASSWORDLESS_LOGIN_ENABLED": "true",
@@ -1092,7 +1101,7 @@ def scenario_partition(ctx):
         require(request(deny.url("/account/features"))[0] == 200, "IAM deny fixture failed healthy")
         require(request(deny.url("/bench/public"))[0] == 200, "gateway deny fixture failed healthy")
 
-        load = Load(server.base, token, credentials=credentials)
+        load = Load(ctx, server.base, token, credentials=credentials)
         load.start()
         time.sleep(0.6)
         baseline_start = time.monotonic()
@@ -1165,11 +1174,6 @@ def scenario_partition(ctx):
         require(refresh_recovery <= 5000, f"OAuth refresh recovery exceeded 5s: {refresh_recovery}ms")
         time.sleep(0.5)
         load.stop()
-    finally:
-        if load:
-            load.stop()
-        proxy.close()
-        upstream.close()
 
     before, during, disturbed, after = windows(
         load.snapshot(), baseline_start, fault_start, fault_end, recovered
@@ -1203,7 +1207,7 @@ def scenario_memory_full(ctx):
             "no",
         ],
     )
-    load = Load(server.base, token)
+    load = Load(ctx, server.base, token)
     load.start()
     time.sleep(0.6)
     baseline_start = time.monotonic()
@@ -1348,9 +1352,8 @@ def scenario_replicated_logout(ctx):
         ["--repl-diskless-sync-delay", "0"], name=primary_name,
     )
     wait_redis(primary)
-    proxy = Proxy(primary_port)
     env = {"REDIS_WAIT_REPLICAS": "1", "REDIS_WAIT_TIMEOUT_MS": "250"}
-    try:
+    with closing(Proxy(primary_port)) as proxy:
         server = start_server(ctx, "replicated", proxy.url, extra_env=env)
         server.wait_ready()
         token, refresh = server.login()
@@ -1453,8 +1456,6 @@ def scenario_replicated_logout(ctx):
         for session in sessions:
             status, _, _, _ = request(server.url("/account/profile"), token=session)
             require(status == 401, f"expected revoked session after replication shortfall, got {status}")
-    finally:
-        proxy.close()
     return scenario_summary("replicated-logout", final="logout survived promotion")
 
 
@@ -1475,6 +1476,35 @@ def promotion_sample(sample):
     if sample["name"] == "public":
         return sample["status"] == 200 and sample["latency_ms"] <= INGRESS_MS + HTTP_MARGIN_MS
     return failover_sample(sample)
+
+
+def failover_windows(samples, baseline_start, fault_start, promoted, recovered):
+    before = between(samples, baseline_start, fault_start - 0.3)
+    # A security read issued during the outage may spend its whole budget and
+    # finish after a quick promotion; only public mixes allowance headers across it.
+    during = [
+        sample for sample in between(samples, fault_start + 0.3, promoted)
+        if sample["done"] <= promoted or sample["name"] != "public"
+    ]
+    disturbed = between(samples, fault_start, recovered)
+    after = between(samples, recovered + 0.3, time.monotonic())
+    return before, during, disturbed, after
+
+
+def require_failover_samples(ctx, samples, window, endpoint, phase, start, end):
+    if any(sample["name"] == endpoint for sample in window):
+        return
+    collected = [sample for sample in samples if sample["name"] == endpoint]
+    started = between(collected, start, end)
+    statuses = dict(Counter(str(sample["status"]) for sample in started))
+    processes = {server.proc.pid: server.proc.poll() for server in ctx.servers}
+    raise AssertionError(
+        f"{endpoint} {phase}: no load samples collected; "
+        f"window=[{start:.6f}, {end:.6f}] ({end - start:.3f}s); "
+        f"endpoint samples={len(collected)}, started in window={len(started)}, "
+        f"completed in window={sum(start <= sample['done'] <= end for sample in collected)}, "
+        f"statuses of starts={statuses}; Stargate processes (pid: exit status)={processes}"
+    )
 
 
 def sessions_on(cluster, server, master, count):
@@ -1505,10 +1535,8 @@ def scenario_cluster(ctx, name, fault, heal):
     cluster = RedisCluster(
         ctx.args.redis_image, f"{ctx.args.container_prefix}-{secrets.token_hex(3)}"
     )
-    ctx.clusters.append(cluster)
-    upstream = HeldUpstream()
-    load = None
-    try:
+    ctx.callback(cluster.remove)
+    with closing(HeldUpstream()) as upstream:
         env = {"REDIS_MODE": "cluster", "REDIS_WAIT_REPLICAS": "1"}
         server = start_server(ctx, name, cluster.seeds(), config=upstream.config(), extra_env=env)
         server.wait_ready()
@@ -1534,7 +1562,7 @@ def scenario_cluster(ctx, name, fault, heal):
             f"203.0.113.{n}" for n in range(1, 100)
             if cluster.owner(f"stargate:v1:{{ip:203.0.113.{n}}}:ingress:gateway") == victim
         )
-        load = Load(server.base, token, credentials=credentials)
+        load = Load(ctx, server.base, token, credentials=credentials)
         load.start()
         time.sleep(0.6)
         baseline_start = time.monotonic()
@@ -1586,24 +1614,19 @@ def scenario_cluster(ctx, name, fault, heal):
                    "the old master did not rejoin as a replica")
         wait_until(settled(server, token), 5, "the rejoined replica disturbed the traffic")
         time.sleep(0.5)
-    finally:
-        if load:
-            load.stop()
-        upstream.close()
+    load.stop()
 
-    server.stop()
     samples = load.snapshot()
-    before = between(samples, baseline_start, fault_start - 0.3)
-    during = [
-        sample for sample in between(samples, fault_start + 0.3, promoted)
-        if sample["done"] <= promoted
-    ]
-    disturbed = between(samples, fault_start, recovered)
-    after = between(samples, recovered + 0.3, time.monotonic())
+    before, during, disturbed, after = failover_windows(
+        samples, baseline_start, fault_start, promoted, recovered,
+    )
     for endpoint in load.endpoints:
-        for label, window in (("before", before), ("during", during), ("after", after)):
-            require_samples([sample for sample in window if sample["name"] == endpoint],
-                            f"{endpoint} {label}")
+        for label, window, start, end in (
+            ("before", before, baseline_start, fault_start - 0.3),
+            ("during", during, fault_start + 0.3, promoted),
+            ("after", after, recovered + 0.3, time.monotonic()),
+        ):
+            require_failover_samples(ctx, samples, window, endpoint, label, start, end)
     unexpected = (
         expect(before, healthy_sample, f"{name} before")
         + expect(during, failover_sample, f"{name} during")
@@ -1681,6 +1704,7 @@ def scenario_durable_cleanup(ctx):
     env["PORT"] = str(port)
     peer = Server(server.directory, env, f"http://127.0.0.1:{port}", server.username, server.password)
     ctx.servers.append(peer)
+    ctx.callback(peer.stop)
     peer.wait_ready()
     docker("start", redis, check=True)
     wait_redis_writable(redis)
@@ -1716,12 +1740,13 @@ def _port_open(port):
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
-class Context:
+class Context(ExitStack):
     def __init__(self, args):
+        super().__init__()
         self.args = args
         self.containers = Containers(args.container_prefix)
         self.servers = []
-        self.clusters = []
+        self.callback(self.containers.cleanup)
         self.postgres_port = None
 
 
@@ -1757,22 +1782,17 @@ def main():
     unknown = sorted(set(selected) - scenarios.keys())
     require(not unknown, f"unknown scenarios: {', '.join(unknown)}")
 
-    ctx = Context(args)
     results = []
-    try:
+    with Context(args) as ctx:
         cid, port = ctx.containers.run(
             args.postgres_image, 5432, ["-e", "POSTGRES_HOST_AUTH_METHOD=trust"]
         )
         ctx.postgres_port = port
         wait_until(lambda: postgres_ready(cid), 60, "PostgreSQL did not become ready")
         for name in selected:
-            results.append(scenarios[name](ctx))
-    finally:
-        for server in reversed(ctx.servers):
-            server.stop()
-        for cluster in ctx.clusters:
-            cluster.remove()
-        ctx.containers.cleanup()
+            with Context(args) as scenario:
+                scenario.postgres_port = ctx.postgres_port
+                results.append(scenarios[name](scenario))
 
     print(
         f"{'scenario':<20}{'requests':>9}{'unexpected':>12}{'errors':>8}"
