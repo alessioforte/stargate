@@ -341,8 +341,8 @@ Established WebSocket frames consume no HTTP admission tokens.
 
 ### Limits that do not depend on the configuration
 
-These per-network limits are fixed in the code; neither the gateway document
-nor an environment variable changes them:
+These fixed limits are set in the code; neither the gateway document nor an
+environment variable changes them:
 
 - **Password attempts**: 20 per client network in five minutes, and 5 per
   account and network. A correct password refunds its attempt, so only failures
@@ -354,6 +354,10 @@ nor an environment variable changes them:
   minutes, and 5 per address and network, besides the 10 emails per address and
   hour. One network can start at most 30 passwordless sign-ins every five
   minutes, 360 an hour.
+- **Login MFA and step-up codes**: 10 code requests per user in five minutes,
+  across all client networks and shared by the two flows. They do not consume
+  the 30 passwordless codes per network, which only passwordless sign-in
+  charges.
 
 ### Store outage experiment
 

@@ -173,6 +173,10 @@ http:
                     'known_addresses_bypass_only_account_backoff',
                     'completed_password_logins_remember_server_addresses',
                     'password_logins_cannot_outlive_concurrent_reset_or_revocation',
+                    'an_exhausted_passwordless_subject_budget_keeps_its_rate_limit_answer',
+                    'login_and_step_up_share_one_per_user_budget_across_networks',
+                    'mfa_codes_of_different_users_ignore_the_client_network_budget',
+                    'passwordless_codes_stay_limited_per_client_network',
                 ):
                     run_cluster_test(test, env)
                 run_cluster_test('iam::cleanup::redis_tests::invalidate_retry_uses_a_fresh_generation', env)
