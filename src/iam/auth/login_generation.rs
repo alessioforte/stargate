@@ -25,6 +25,19 @@ impl LoginGeneration {
         Ok(())
     }
 
+    /// The value a device cookie carries: lowercase hex, absent before any
+    /// full revocation.
+    pub(crate) fn token(&self) -> Option<String> {
+        self.0
+            .map(|bytes| bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+
+    /// Whether `token` is this generation: a stale cookie follows the normal
+    /// limits.
+    pub(crate) fn matches_token(&self, token: Option<&str>) -> bool {
+        self.token().as_deref() == token
+    }
+
     pub(super) fn require(
         &self,
         transaction: Transaction,
@@ -52,4 +65,12 @@ pub(crate) async fn invalidate(user_id: &str) -> StoreResult<()> {
     })
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+impl LoginGeneration {
+    /// A generation without a store, for tests that only compare values.
+    pub(crate) fn synthetic(seed: u8) -> Self {
+        Self(Some([seed; 16]))
+    }
 }

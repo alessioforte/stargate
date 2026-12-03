@@ -28,11 +28,17 @@ use db::ent::CredentialType;
 pub async fn post_login(req: Request) -> Result<Response, ErrorResponse> {
     let client = req.get_client_network();
     let secure = req.is_https();
+    let device = req.get_cookie_value(crate::web::cookies::device_cookie_name(secure));
 
     let credentials = crate::web::body::json_body::<UserCredentials>(req).await?;
 
-    let (user, user_credential, generation) =
-        verify_login_password(&client, &credentials.username, &credentials.password).await?;
+    let (user, user_credential, generation, devices) = verify_login_password(
+        &client,
+        device.as_deref(),
+        &credentials.username,
+        &credentials.password,
+    )
+    .await?;
 
     let auth_time = chrono::Utc::now().timestamp() as usize;
 
@@ -53,9 +59,12 @@ pub async fn post_login(req: Request) -> Result<Response, ErrorResponse> {
         auth_time,
         credentials.org_id.as_deref(),
         vec![oidc::authentication::AMR_PASSWORD.to_string()],
-        &client,
+        crate::iam::sess::issuance::PasswordLogin {
+            client: &client,
+            generation: &generation,
+            devices: &devices,
+        },
         secure,
-        &generation,
     )
     .await
 }
@@ -63,9 +72,11 @@ pub async fn post_login(req: Request) -> Result<Response, ErrorResponse> {
 /// Check a username/password pair under the login guard: throttling,
 /// constant-time unknown-user handling, failed-attempt accounting, and a
 /// background rehash when the stored hash is outdated. Shared by the JSON
-/// login API and the OpenID Provider login page.
+/// login API and the OpenID Provider login page. `device` is the device cookie
+/// the browser presented, if any.
 pub(crate) async fn verify_login_password(
     client: &str,
+    device: Option<&str>,
     username: &str,
     password: &str,
 ) -> Result<
@@ -73,17 +84,35 @@ pub(crate) async fn verify_login_password(
         db::ent::User,
         db::ent::Credential,
         crate::iam::auth::login_generation::LoginGeneration,
+        crate::iam::auth::device_cookie::Devices,
     ),
     ErrorResponse,
 > {
     let login_identifier = username.trim();
 
-    let user = crate::data::db::get_user_by_login(login_identifier)
+    // The generation is read before the password: it fences the credential
+    // against a concurrent change and retires device entries issued before a
+    // full revocation.
+    let (user, generation) = match crate::data::db::get_user_by_login(login_identifier)
         .await
-        .map_err(ErrorResponse::internal)?;
+        .map_err(ErrorResponse::internal)?
+    {
+        Some(user) => {
+            let generation =
+                crate::iam::auth::login_generation::LoginGeneration::read(&user.id).await?;
+            (Some(user), Some(generation))
+        }
+        None => (None, None),
+    };
+    let devices = match (&user, &generation) {
+        (Some(user), Some(generation)) => Some(crate::iam::auth::device_cookie::Devices::read(
+            device, &user.id, generation,
+        )),
+        _ => None,
+    };
 
-    let throttle = match user.as_ref() {
-        Some(u) => login_guard::LoginThrottle::for_user(client, &u.id),
+    let throttle = match &user {
+        Some(u) => login_guard::LoginThrottle::for_user(client, &u.id, devices.as_ref()),
         // Identifiers match case-insensitively, so casing never opens a
         // fresh bucket for an unknown one.
         None => {
@@ -101,12 +130,6 @@ pub(crate) async fn verify_login_password(
     };
 
     let checked = async {
-        let generation = match user.as_ref() {
-            Some(user) => {
-                Some(crate::iam::auth::login_generation::LoginGeneration::read(&user.id).await?)
-            }
-            None => None,
-        };
         let credential = match user.as_ref() {
             Some(user) => crate::data::db::get_credential(&user.id, CredentialType::Password)
                 .await
@@ -119,10 +142,10 @@ pub(crate) async fn verify_login_password(
             .map(|credential| credential.value.clone())
             .unwrap_or_else(crate::iam::pwd::hash::dummy_hash);
         let check = crate::iam::pwd::hash::check_password(password.to_string(), hash).await?;
-        Ok::<_, ErrorResponse>((credential, check, generation))
+        Ok::<_, ErrorResponse>((credential, check))
     }
     .await;
-    let (credential, password_check, generation) = match checked {
+    let (credential, password_check) = match checked {
         Ok(checked) => checked,
         Err(error) => {
             attempt.refund().await;
@@ -134,6 +157,7 @@ pub(crate) async fn verify_login_password(
         return Err(ErrorResponse::new(ErrorCode::AuthInvalidCredentials));
     };
     let generation = generation.expect("a verified user has a login generation");
+    let devices = devices.expect("a verified user has device state");
     #[cfg(test)]
     crate::iam::sess::test_support::pause_at(
         crate::iam::sess::test_support::Stage::PasswordVerified,
@@ -150,7 +174,7 @@ pub(crate) async fn verify_login_password(
         );
     }
 
-    Ok((user, user_credential, generation))
+    Ok((user, user_credential, generation, devices))
 }
 
 /// Re-encode a verified password in the background when its stored hash
@@ -226,10 +250,11 @@ mod tests {
             }
             let ip = "203.0.113.248";
             for username in usernames {
-                let error = with_exhausted_budget(verify_login_password(ip, &username, "password"))
-                    .await
-                    .err()
-                    .unwrap();
+                let error =
+                    with_exhausted_budget(verify_login_password(ip, None, &username, "password"))
+                        .await
+                        .err()
+                        .unwrap();
                 assert_eq!(error.code, ErrorCode::IamOverloaded);
                 let response = error.into_response();
                 assert_eq!(response.status(), 503);

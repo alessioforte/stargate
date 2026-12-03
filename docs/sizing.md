@@ -346,10 +346,14 @@ environment variable changes them:
 
 - **Password attempts**: 20 per client network in five minutes, and 5 per
   account and network. A correct password refunds its attempt, so only failures
-  and attempts in progress count. An office reaches the network limit when more
-  than 20 passwords are mistyped in five minutes, for example 500 sign-ins in
-  five minutes with 4% of them mistyped, or one client retrying a stale
-  password. See [Password login guard](config-v1.md#password-login-guard).
+  and attempts in progress count. A browser that presents a valid device cookie
+  for the account consumes neither counter: it has its own fixed window of five
+  failures in five minutes, so colleagues behind one address do not block each
+  other. Without a valid cookie both counters apply as before. An office reaches
+  the network limit when more than 20 passwords are mistyped in five minutes,
+  for example 500 sign-ins in five minutes with 4% of them mistyped, or one
+  client retrying a stale password. See
+  [Password login guard](config-v1.md#password-login-guard).
 - **Passwordless sign-in codes**: 30 code requests per client network in five
   minutes, and 5 per address and network, besides the 10 emails per address and
   hour. One network can start at most 30 passwordless sign-ins every five

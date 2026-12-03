@@ -265,12 +265,15 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   the CORS layer also admits the Console's `CONSOLE_PUBLIC_URL` origin, and only
   that origin, on `/oauth/token`, `/oauth/revoke`, `GET /i18n/{locale}`, and
   `GET`/`PUT /account/profile`),
-  security and retry headers, the session cookie
+  security and retry headers, the session and device cookies
   (`cookies.rs`), base and auth-app URLs (`links.rs`), limit headers and `429` answers
   (`limits.rs`), message envelopes.
   `cookies::session_cookie_name(secure)` is the shared session-cookie name
-  (`__Host-jwt` over HTTPS, `jwt` over plain HTTP). Reading, creation, clearing,
-  and upstream sanitization take it from there; forwarding strips both names.
+  (`__Host-jwt` over HTTPS, `jwt` over plain HTTP) and
+  `cookies::device_cookie_name(secure)` the device one
+  (`__Host-stargate_device` / `stargate_device`). Reading, creation, clearing,
+  and upstream sanitization take them from there; forwarding strips every
+  Stargate cookie (`cookies::is_server_cookie`).
 - `api/middleware/`: IAM limits (`rate_limit.rs`, see "API Overview") and the feature
   gate (`features.rs`).
 - `conf/features.rs`: capabilities an operator can switch off, read and validated once at
@@ -376,7 +379,8 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    internal-context sanitization and signing. Each router's WebSocket limits
    bound messages and frames on both sockets. On IAM hosts (every host without
    `IAM_HOSTS`), upstream `Set-Cookie` for the `jwt` or `__Host-jwt` session
-   cookie is dropped (names matched case-insensitively).
+   cookie or the `stargate_device` or `__Host-stargate_device` device cookie is
+   dropped (names matched case-insensitively).
 
 Modules: `snap/` (snapshot lifecycle: `config.rs` database documents, seed, preparation and saves,
 `runtime.rs` preparation/publication, `reload.rs` text activation, `body.rs` pinning during streaming),
@@ -458,7 +462,8 @@ and `http.{upstreams,services,middlewares,policies,routers}`.
   it bounds connection establishment and the total probe request. HTTP probes
   use HTTP/2 prior knowledge and TLS ALPN `h2` when HTTP/1 is disabled.
   `forward_credentials` defaults to false, removing Authorization, API keys,
-  the `jwt` and `__Host-jwt` session cookies and token query parameters before
+  the `jwt` and `__Host-jwt` session cookies, the `stargate_device` and
+  `__Host-stargate_device` device cookies, and token query parameters before
   dispatch. Other cookies use tolerant byte-based removal unless internal
   context requires strict parsing.
   Malformed query parameter names are retained without internal context; with
@@ -911,6 +916,10 @@ Signing keys (`src/iam/auth/jwt_keyring.rs`, `crates/jwt/src/keyring.rs`):
   rejected. `JWT_ALGORITHM` mismatch with the active key fails startup.
 - Rotation: generate next key + restart (published), wait JWKS cache, set `JWT_KID`
   - restart, remove the old dir after `JWT_REFRESH_EXP`. HMAC (`HS*`) is single-key.
+  Removing the old key also retires the device cookies it signed: those browsers
+  return to the shared login limits until their next completed login. To keep
+  that exemption, keep the old public key for the device cookie lifetime
+  (30 days); the private key may go after `JWT_REFRESH_EXP`.
 - ID tokens: `JWT_ID_TOKEN_KID` names an RS256 key (loaded with its private key,
   `JwtConfig::with_id_token_key`) that signs only ID tokens; discovery advertises
   `id_token_algorithm()`. Works with an EC or HMAC active key. Without it a non-RS256
@@ -1523,16 +1532,30 @@ flood never spends a client's sign-in allowance. Authenticated
 the console or other keys behind the same IP. `ingress.on_store_error` governs both IAM checks: store errors/timeouts pass
 without allowance headers by default; `deny` returns `503 iam.limiter_unavailable`
 with `Retry-After: 10`. Invalid limit configuration remains `500`.
-Password verification reserves an attempt atomically in each of three buckets
+Password verification reserves an attempt atomically in each applicable bucket
 (`iam/auth/login_guard.rs`): per client network, per account and network, and per
 account across networks. A valid password refunds its own reservations. The
 account-wide bucket uses bounded progressive backoff. A completed password login
 (JSON, OAuth form or MFA completion) recognizes the server-resolved account/network
 pair for 30 days, so a rotated IPv6 privacy address in the same /64 stays
-recognized. This skips only the account-wide pause. The per-network and
-account/network limits always apply. A password reset or expired-password
-completion, and any revocation of every session, deletes the account's recognized
-networks, so none stays exempt from the account-wide pause.
+recognized. This skips only the account-wide pause; for an attempt without a
+valid device cookie, the per-network and account/network limits still apply.
+A password reset or expired-password completion, and any revocation of every
+session, deletes the account's recognized networks, so none stays exempt from
+the account-wide pause.
+
+A browser that already completed a password login for the account presents a
+signed device cookie (`iam/auth/device_cookie.rs`, `web::cookies`): a JWT of up
+to eight `{ user, browser, login generation }` entries, renewed at the same
+point and for the same 30 days, `HttpOnly`, `SameSite=Strict`, and `__Host-` on
+HTTPS. Its attempts charge only the browser's own fixed window
+(`{dev:<device_id>}:login-attempts`, five failures every five minutes) instead
+of the network budget and the account pause, so colleagues behind one address
+do not block each other. Once that window is spent the browser takes the shared
+limits until the window ends. A missing, expired, unsigned, foreign-account or
+superseded-generation cookie follows the shared limits, with no different
+answer. The gateway strips the device cookie from upstream requests and, on IAM
+hosts, from upstream `Set-Cookie` responses, exactly like the session cookie.
 See "Password login guard" in `docs/config-v1.md` for defaults and retry behavior.
 OTP flows have their own throttles.
 

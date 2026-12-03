@@ -72,6 +72,7 @@ IPv4-mapped address (`::ffff:203.0.113.7`) counts as its IPv4 form.
 | `{u:<user_id>}:login-known` | Recognized client networks of completed password logins (network → deadline) | per-field TTL, 30 days renewed on completed password login |
 | `{u:<user_id>}:login-attempts` | Account-wide password attempts and backoff timestamp | 5 min from the last reservation |
 | `{id:<identifier hash>}:login-attempts` | Password attempts and backoff for an unknown identifier across addresses | 5 min from the last reservation |
+| `{dev:<device_id>}:login-attempts` | Password attempts from one browser that completed a login (device cookie) | 5 min from the first reservation |
 | `{ip:<net>}:ingress:<plane>` | Ingress allowance of a client network on one plane (`gateway`, `identity`, `admin`) | limiter |
 | `{sub:<subject>}:rate` / `:quota` | Subject rate limit and short quota buckets (second, minute, hour) | limiter |
 | `{org:<org_id>}:rate` / `:quota` | Organization rate limit and short quota buckets | limiter |
@@ -107,9 +108,17 @@ The [password login guard](config-v1.md#password-login-guard) reserves each
 bucket with a single-key atomic update. The source and account keys can occupy
 different slots, so a later denial refunds earlier reservations for that
 request. A live `login-known` field lets that account/network pair skip the
-account-wide backoff bucket. Both network-related buckets are always enforced.
+account-wide backoff bucket. Both network-related buckets are always enforced
+for attempts without a valid device cookie.
 Deleting the `login-known` hash forgets every recognized network of the account
 in one command, with no `SCAN` or per-network index.
+
+A browser that presents a valid device cookie charges only
+`{dev:<device_id>}:login-attempts`, a fixed five-minute window of five failures;
+that key occupies its own slot and needs no other entity. A browser whose window
+is spent falls back to the shared buckets in the same request. The device cookie
+itself is signed state in the browser, not a store key, and the login generation
+it carries retires it after a password reset or full revocation.
 
 Password login reads `login-generation` before loading its SQL credential and
 checks it again after Argon2. Pending MFA carries that value. After indexing and

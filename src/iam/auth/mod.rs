@@ -1,3 +1,4 @@
+pub(crate) mod device_cookie;
 pub mod identity;
 pub mod jwt;
 pub(crate) mod jwt_keyring;

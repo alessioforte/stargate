@@ -1,6 +1,6 @@
 use crate::conf::hosts::IamHost;
 use crate::ctx::{INTERNAL_CONTEXT_HEADER, REQUEST_ID_HEADER};
-use crate::web::cookies::{is_session_cookie, is_session_set_cookie};
+use crate::web::cookies::{is_server_cookie, is_server_set_cookie};
 use ::http::{HeaderMap, HeaderName, HeaderValue};
 use gate::graph::HeaderValueNode;
 use http::header::{AUTHORIZATION, COOKIE, PROXY_AUTHORIZATION, SET_COOKIE};
@@ -13,8 +13,8 @@ pub(in crate::gate) struct UpstreamHeaders {
     pub(in crate::gate) peer: Option<IpAddr>,
     pub(in crate::gate) original_host: Option<HeaderValue>,
     pub(in crate::gate) listener_tls: bool,
-    /// The request is on an IAM host, where the session cookie belongs to
-    /// Stargate and an upstream may not set it.
+    /// The request is on an IAM host, where the session and device cookies
+    /// belong to Stargate and an upstream may not set them.
     pub(in crate::gate) iam_host: bool,
 }
 
@@ -139,7 +139,7 @@ pub(in crate::gate) fn strip_credentials(headers: &mut HeaderMap) {
                         .position(|byte| *byte == b'=')
                         .map(|end| &item[..end])
                         .and_then(|name| std::str::from_utf8(name).ok());
-                    !name.is_some_and(is_session_cookie)
+                    !name.is_some_and(is_server_cookie)
                 })
                 .collect::<Vec<_>>()
                 .join(b"; ".as_slice());
@@ -206,7 +206,7 @@ fn sanitize_cookie_field(value: &HeaderValue) -> CookieField {
         if !valid_cookie_name(name) || !valid_cookie_value(value) {
             return CookieField::Ambiguous;
         }
-        if !is_session_cookie(name) {
+        if !is_server_cookie(name) {
             retained.push(pair);
         }
     }
@@ -259,18 +259,18 @@ fn is_cookie_octet(byte: u8) -> bool {
     matches!(byte, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e)
 }
 
-/// Removes every `Set-Cookie` for Stargate's session cookie. On an IAM host an
-/// upstream response shares the origin that carries the session, so it must not
-/// overwrite, delete, or plant it.
-pub(in crate::gate) fn strip_session_cookies(headers: &mut HeaderMap) {
+/// Removes every `Set-Cookie` for Stargate's own cookies (the session and the
+/// device cookie). On an IAM host an upstream response shares the origin that
+/// carries them, so it must not overwrite, delete, or plant them.
+pub(in crate::gate) fn strip_server_set_cookies(headers: &mut HeaderMap) {
     let values = headers.get_all(SET_COOKIE);
-    if !values.iter().any(sets_session_cookie) {
+    if !values.iter().any(sets_server_cookie) {
         return;
     }
     let retained = headers
         .get_all(SET_COOKIE)
         .iter()
-        .filter(|value| !sets_session_cookie(value))
+        .filter(|value| !sets_server_cookie(value))
         .cloned()
         .collect::<Vec<_>>();
     headers.remove(SET_COOKIE);
@@ -279,7 +279,7 @@ pub(in crate::gate) fn strip_session_cookies(headers: &mut HeaderMap) {
     }
 }
 
-fn sets_session_cookie(value: &HeaderValue) -> bool {
+fn sets_server_cookie(value: &HeaderValue) -> bool {
     let name = value
         .as_bytes()
         .split(|byte| *byte == b'=')
@@ -288,7 +288,7 @@ fn sets_session_cookie(value: &HeaderValue) -> bool {
         .split(|byte| *byte == b';')
         .next()
         .unwrap_or_default();
-    std::str::from_utf8(name.trim_ascii()).is_ok_and(is_session_set_cookie)
+    std::str::from_utf8(name.trim_ascii()).is_ok_and(is_server_set_cookie)
 }
 
 #[cfg(test)]
