@@ -408,8 +408,8 @@ limits:
   ingress:
     strategy: gcra
     params:
-      max_burst: 100
-      replenish_1_per: 100ms
+      max_burst: 600
+      replenish_1_per: 5ms
 ```
 
 Top-level objects: `ingress` (mandatory per-client, per-plane admission), `limits` (named
@@ -729,7 +729,9 @@ same claim, while the gateway and policy seeds stay read-only.
 An optional `traefik.rateLimit` middleware precedes every IngressRoute, including
 admin and gRPC routes. Its in-memory IP buckets survive Redis outages independently
 of Stargate. Allowances multiply with Traefik replicas and router instances; depth defaults to the
-admin allow-list's IP strategy. The production overlay enables the backstop.
+admin allow-list's IP strategy. The production overlay enables the backstop at
+400/s, burst 1200: twice Stargate's ingress allowance, because one router can carry
+more than one plane.
 
 An optional Traefik IP allow-list protects the identity host's `/admin` and
 `/stargate` prefixes. Its route takes priority over gRPC, and the public identity
@@ -1727,6 +1729,13 @@ a new reusable primitive.
 - Request ID: ULID per request, `x-request-id`, also in audit events.
 - ACE decision caches are version-aware and invalidated on policy change.
 - GeoIP (MaxMind GeoLite2-City) is available but not a v1 route matcher.
+- The ingress allowance (code default `LimitSpec::ingress_default`; a `gate` test
+  keeps the quickstart and chart seeds equal to it; doc examples match) is burst 600,
+  `replenish_1_per: 5ms` (200/s) per client network and plane: a flood defense
+  sized for an office of 500 people behind one address, not a per-user share,
+  which the subject limits provide. Password attempts and passwordless codes keep
+  fixed per-network limits. Calculation and recomputation: `docs/sizing.md`,
+  "Per-network limits".
 - `stargate.limits.store_errors` counts traffic limit failures by bounded `stargate.point`
   and `stargate.outcome` attributes. Each point logs warn on degradation (at most once per 60s)
   and a paired info on successful recovery; the window persists across reloads.

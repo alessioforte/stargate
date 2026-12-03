@@ -45,12 +45,12 @@ podDisruptionBudget:
   maxUnavailable: 1
 
 traefik:
-  # Independent per-IP safety net, above the example's Stargate ingress limit.
+  # Independent per-IP safety net, twice the example's Stargate ingress limit.
   rateLimit:
     enabled: true
-    average: 20
+    average: 400
     period: 1s
-    burst: 200
+    burst: 1200
   # Admin API and Console only from operator networks (VPN, office egress).
   adminAllowList:
     enabled: true
