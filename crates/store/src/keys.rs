@@ -181,17 +181,23 @@ pub mod otp {
         scoped(&format!("s:{sid}"), &format!("mfa:{purpose}"))
     }
 
-    /// OTP requests from one client address.
+    /// Passwordless OTP requests from one client network.
     pub fn request_ip(client_ip: &str) -> String {
         scoped(&format!("ip:{client_ip}"), "otp-request")
     }
 
-    /// OTP requests for one subject (user, email, identifier) from an address.
+    /// Passwordless OTP requests for one subject (the address requesting the
+    /// code) from one client network.
     pub fn request_subject(subject: &str, client_ip: &str) -> String {
         scoped(
             &format!("otp:{}", digest(subject)),
             &format!("requests:{client_ip}"),
         )
+    }
+
+    /// MFA code requests of one user, across client networks.
+    pub fn request_user(user_id: &str) -> String {
+        scoped(&format!("u:{user_id}"), "otp-request")
     }
 }
 
@@ -242,6 +248,11 @@ pub mod account {
     /// Recognized client networks of completed password logins, as a network → deadline hash.
     pub fn login_known(user_id: &str) -> String {
         scoped(&format!("u:{user_id}"), "login-known")
+    }
+
+    /// Password attempts from one browser that completed a login (a device cookie).
+    pub fn login_device(device_id: &str) -> String {
+        scoped(&format!("dev:{device_id}"), "login-attempts")
     }
 
     /// Password attempts for an unknown identifier, across all addresses or from one address.
@@ -374,6 +385,7 @@ mod tests {
             otp::verified(sid, "admin"),
             otp::request_ip("203.0.113.1"),
             otp::request_subject("alice@example.com", "203.0.113.1"),
+            otp::request_user("01JZ00000000000000000000U1"),
             account::password_reset("alice@example.com"),
             account::email_verification(sid),
             account::email_verification_lookup("alice@example.com"),
@@ -383,6 +395,7 @@ mod tests {
             account::login_user("01JZ00000000000000000000U1", Some("203.0.113.1")),
             account::login_user("01JZ00000000000000000000U1", None),
             account::login_known("01JZ00000000000000000000U1"),
+            account::login_device("01JZ00000000000000000000D1"),
             account::login_identifier("alice@example.com", Some("203.0.113.1")),
             account::login_identifier("alice@example.com", None),
             limits::ingress("gateway", "203.0.113.1"),
@@ -420,6 +433,10 @@ mod tests {
             tag(&account::login_user(user, None))
         );
         assert_eq!(
+            tag(&otp::request_user(user)),
+            tag(&otp::challenge(user, "challenge"))
+        );
+        assert_eq!(
             tag(&limits::subject_rate(user)),
             tag(&limits::subject_quota(user))
         );
@@ -451,6 +468,10 @@ mod tests {
             "stargate:v1:{s:01JZ00000000000000000000AA}:subject"
         );
         assert_eq!(api_key::subject("abc"), "stargate:v1:{k:abc}:subject");
+        assert_eq!(
+            otp::request_user("01JZ00000000000000000000U1"),
+            "stargate:v1:{u:01JZ00000000000000000000U1}:otp-request"
+        );
         assert_eq!(oauth::authorization_code("abc"), "stargate:v1:{c:abc}:code");
         assert_eq!(
             limits::ingress("gateway", "203.0.113.8"),

@@ -18,7 +18,7 @@ export function createEmptyGatewayConfig(): JsonRecord {
       },
       ingress: {
         strategy: "gcra",
-        params: { max_burst: 100, replenish_1_per: "100ms" },
+        params: { max_burst: 600, replenish_1_per: "5ms" },
       },
     },
     http: {

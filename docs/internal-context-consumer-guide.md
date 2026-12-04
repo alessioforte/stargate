@@ -265,8 +265,9 @@ deployed boundary:
   key still works, then fails closed on an expired cache plus refresh failure.
 
 The receiving service should also confirm that a context-enabled request has
-no `authorization`, `proxy-authorization`, `x-api-key`, Stargate `jwt` or
-`__Host-jwt` cookies, recognized authentication query token, baggage, or
+no `authorization`, `proxy-authorization`, `x-api-key`, Stargate `jwt`,
+`__Host-jwt`, `stargate_device` or `__Host-stargate_device` cookies, recognized
+authentication query token, baggage, or
 client-authored internal context. Unrelated well-formed cookies and non-auth
 query pairs must retain their intended semantics.
 

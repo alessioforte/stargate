@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Regression tests for the failover sampling boundaries."""
+
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+import redis_failures as bench
+
+
+def sample(name, at, done, status=200, **extra):
+    return {
+        "name": name, "at": at, "done": done, "status": status,
+        "latency_ms": round((done - at) * 1000),
+        "allowance": True, "quota": True, "retry_after": None,
+    } | extra
+
+
+class FailoverWindowsTest(unittest.TestCase):
+    def windows(self, samples):
+        with patch.object(bench.time, "monotonic", return_value=15):
+            return bench.failover_windows(samples, 9, 10, 10.8, 12)
+
+    def test_security_reads_completing_after_promotion_keep_their_budget_checks(self):
+        samples = [
+            sample(name, 10.4, 11.4, 503, retry_after="10")
+            for name in ("profile", "jwt", "api_key", "oauth", "userinfo")
+        ]
+        _, during, disturbed, _ = self.windows(samples)
+        self.assertEqual(during, samples)
+        self.assertEqual(disturbed, samples)
+        self.assertTrue(all(bench.failover_sample(item) for item in during))
+        slow = sample("profile", 10.4, 11.5, 503, retry_after="10")
+        self.assertIn(slow, self.windows([slow])[1])
+        self.assertFalse(bench.failover_sample(slow))
+
+    def test_public_crossing_promotion_keeps_the_transition_check(self):
+        mixed = sample("public", 10.6, 10.85, quota=False)
+        _, during, disturbed, _ = self.windows([mixed])
+        self.assertEqual(during, [])
+        self.assertEqual(disturbed, [mixed])
+        self.assertTrue(bench.promotion_sample(mixed))
+        self.assertFalse(bench.failover_sample(mixed))
+
+    def test_samples_must_start_in_the_guarded_window(self):
+        outside = [sample("profile", 10.2, 10.5), sample("profile", 10.9, 11)]
+        inside = sample("public", 10.4, 10.5)
+        self.assertEqual(self.windows(outside + [inside])[1], [inside])
+
+    def test_before_and_after_still_require_healthy_responses(self):
+        before = sample("profile", 9.5, 9.6, 401)
+        after = sample("api_key", 12.4, 12.5, 500)
+        windows = self.windows([before, after])
+        self.assertEqual(windows[0], [before])
+        self.assertEqual(windows[3], [after])
+        self.assertFalse(bench.healthy_sample(before))
+        self.assertFalse(bench.healthy_sample(after))
+
+    def test_an_empty_endpoint_window_fails_with_diagnostics(self):
+        ctx = SimpleNamespace(servers=[SimpleNamespace(proc=Mock(pid=123, poll=lambda: None))])
+        samples = [sample("profile", 10.4, 11.4, 503, retry_after="10")]
+        with self.assertRaises(AssertionError) as error:
+            bench.require_failover_samples(ctx, samples, [], "profile", "during", 10.3, 10.8)
+        message = str(error.exception)
+        for expected in (
+            "profile during: no load samples collected", "window=[10.300000, 10.800000]",
+            "endpoint samples=1", "started in window=1", "completed in window=0",
+            "'503': 1", "123: None",
+        ):
+            self.assertIn(expected, message)
+
+
+if __name__ == "__main__":
+    unittest.main()

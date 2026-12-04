@@ -45,12 +45,11 @@ pub async fn get_mfa_methods(req: Request) -> Result<Json<MfaMethodsResponse>, E
 )]
 #[axum::debug_handler]
 pub async fn post_mfa_challenge(req: Request) -> Result<Json<OtpChallengeResponse>, ErrorResponse> {
-    let client = req.get_client_network();
     let token = req.get_token();
     let body = crate::web::body::json_body::<MfaChallengeRequestBody>(req).await?;
 
     Ok(Json(
-        start_mfa_challenge(token, &client, body.method, body.purpose.as_deref()).await?,
+        start_mfa_challenge(token, body.method, body.purpose.as_deref()).await?,
     ))
 }
 

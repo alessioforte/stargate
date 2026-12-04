@@ -33,10 +33,13 @@ pub async fn put_login_mfa_challenge(
 ) -> Result<Response, ErrorResponse> {
     let client = req.get_client_network();
     let secure = req.is_https();
+    let device = req.get_cookie_value(crate::web::cookies::device_cookie_name(secure));
     let body = crate::web::body::json_body::<MfaChallengeVerifyRequestBody>(req).await?;
 
     let (user, auth_time, requested_org_id, generation) =
         complete_login_mfa(&challenge_id, &body.code).await?;
+    let devices =
+        crate::iam::auth::device_cookie::Devices::read(device.as_deref(), &user.id, &generation);
 
     // The user is now fully authenticated (password + MFA); an expired
     // password swaps the session for a change-password token.
@@ -54,22 +57,23 @@ pub async fn put_login_mfa_challenge(
         auth_time,
         requested_org_id.as_deref(),
         password_and_code,
-        &client,
+        crate::iam::sess::issuance::PasswordLogin {
+            client: &client,
+            generation: &generation,
+            devices: &devices,
+        },
         secure,
-        &generation,
     )
     .await
 }
 
 pub(crate) async fn maybe_start_login_mfa(
     user: &db::ent::User,
-    client: &str,
     auth_time: usize,
     requested_org_id: Option<&str>,
     generation: &crate::iam::auth::login_generation::LoginGeneration,
 ) -> Result<Option<Response>, ErrorResponse> {
-    let Some(body) = start_login_mfa(user, client, auth_time, requested_org_id, generation).await?
-    else {
+    let Some(body) = start_login_mfa(user, auth_time, requested_org_id, generation).await? else {
         return Ok(None);
     };
 

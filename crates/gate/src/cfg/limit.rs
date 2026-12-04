@@ -84,11 +84,14 @@ impl LimitSpec {
         }
     }
 
+    /// Flood defense for one client network on one plane, sized for an office
+    /// of 500 people behind one address: 200 requests/s, burst 600
+    /// (docs/sizing.md, "Per-network limits").
     pub(super) fn ingress_default() -> Self {
         Self {
             params: Strategy::Gcra {
-                max_burst: 100,
-                replenish_1_per: "100ms".into(),
+                max_burst: 600,
+                replenish_1_per: "5ms".into(),
             },
         }
     }

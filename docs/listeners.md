@@ -147,10 +147,10 @@ listener) sets how many leading bits count, from 48 to 128, default 64; other
 values stop startup. IPv4 clients always count by address.
 
 The prefix applies to the ingress buckets of every plane, the password login
-guard and its recognition of returning clients, the OTP request throttles, and
-the gateway rate and quota buckets of anonymous clients and of `ip_fallback`
-organization limits. Logs, spans, audit, source-IP matchers, load balancing,
-and the signed internal context keep the exact address.
+guard and its recognition of returning clients, the passwordless OTP request
+throttles, and the gateway rate and quota buckets of anonymous clients and of
+`ip_fallback` organization limits. Logs, spans, audit, source-IP matchers, load
+balancing, and the signed internal context keep the exact address.
 
 Use `128` on an internal listener: with IPv6 pod networks, many pods of a node
 share one /64, and a /64 would put unrelated internal callers in one bucket.

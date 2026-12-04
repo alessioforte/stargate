@@ -20,7 +20,7 @@ class RateLimitRendering(unittest.TestCase):
     def test_every_route_uses_the_limit_before_the_admin_allow_list(self):
         result = render({"traefik": {"rateLimit": {"enabled": True}, "apiHosts": ["one.example.com", "two.example.com"], "grpc": {"enabled": True}, "adminAllowList": {"enabled": True, "sourceRange": ["192.0.2.0/24"]}}})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("  rateLimit:\n    average: 20\n    period: \"1s\"\n    burst: 200", result.stdout)
+        self.assertIn("  rateLimit:\n    average: 400\n    period: \"1s\"\n    burst: 1200", result.stdout)
         parsed = routes(result.stdout)
         self.assertEqual(len(parsed), 5)
         for _, _, block in parsed:

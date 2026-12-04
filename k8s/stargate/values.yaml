@@ -145,12 +145,14 @@ traefik:
   apiHosts: []
   grpc:
     enabled: false
-  # Per Traefik instance and source IP; remains independent of Redis.
+  # Per Traefik instance, router and source IP; remains independent of Redis.
+  # Twice Stargate's default ingress allowance (200/s, burst 600 per plane):
+  # one router can carry more than one plane (docs/sizing.md).
   rateLimit:
     enabled: false
-    average: 20
+    average: 400
     period: 1s
-    burst: 200
+    burst: 1200
     # null inherits adminAllowList.ipStrategyDepth; 0 explicitly uses the peer.
     ipStrategyDepth: null
   adminAllowList:
@@ -303,8 +305,8 @@ gatewayConfig:
       ingress:
         strategy: gcra
         params:
-          max_burst: 100
-          replenish_1_per: 100ms
+          max_burst: 600
+          replenish_1_per: 5ms
     # Process capacities in runtime require a pod restart; deadlines can reload.
     runtime: {}
   policies: ""
