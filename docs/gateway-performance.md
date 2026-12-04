@@ -249,8 +249,8 @@ The Redis CI job runs this workload in a short configuration with
 rate limit, 3 API key, quota, durable quota and session, 4 OAuth) fails the
 job. Only the round-trip counts are gated; latency in CI is not.
 
-The paths compose: every request pays the ingress admission check and the
-subject rate check (two round trips, both GCRA scripts), and then:
+The historical paths above compose: every request pays the ingress admission
+check and the subject rate check (two round trips, both GCRA scripts), and then:
 
 - `anonymous` adds nothing: unauthenticated credentials cost no store command.
 - `api_key` adds the cached subject `GET`. A cold key adds a PostgreSQL lookup
@@ -269,7 +269,7 @@ subject rate check (two round trips, both GCRA scripts), and then:
 - `durable_quota` adds a calendar quota (one-day window) to the `api_key`
   path, because a long quota needs an authenticated subject. Its balance lives
   in PostgreSQL and is reserved in batches, so it adds no Redis round trip.
-  CI enforces a cap of 3 Redis round trips. The latency threshold is pending.
+  CI enforces a cap of 3 Redis round trips. The current p99 target is 4.9 ms.
 
 Current gateway authentication matches the router before verifying credentials.
 Routes without policies use anonymous state even when credentials are present.
@@ -277,8 +277,8 @@ Native session and OAuth verification combine revocation and subject retrieval
 in one script under the session hash tag; OAuth also reads the session record.
 The gateway caches only OAuth client enabled/audience metadata for five seconds,
 invalidated locally after admin changes. Identity, revocation and session state
-are read afresh for every verification. The tables above are historical results;
-these implementation changes do not replace their recorded latency measurements.
+are read afresh for every verification. The earlier tables retain their historical
+results; the comparison below measures the current authentication changes.
 
 `durable_quota` reference measurements were recorded 2026-11-23 from `837a78a`
 with the same machine, images and workload (macOS 27.2.1, Rust 1.99.1, median
@@ -300,6 +300,73 @@ the memory-store matrix (0.470 ms body p50 for `plain`): the Redis-backed gatewa
 is bounded by the number of store round trips a path needs, not by its own CPU
 work. Round-trip and command counts were identical across the three runs; latency
 and throughput vary between runs on a shared machine.
+
+### Authentication comparison (2026-12-04)
+
+A is `ebe1474dca83467ec0b026ffcdbf277a628b6a4d`; B is
+`48450b14ca37dc0ca846ab66ee2bab1edcc198c2`. Both release `cluster` test
+executables were built in separate target directories and frozen before the
+measurement window. Their SHA-256 hashes are:
+
+- A: `cbe076865dbca975f13c2bd3c578658065a709eb5f438723bb8729a1f91d0fb8`
+- B: `c996ab6037d35d432e43ca9bf8afec5923805719e8147d2eba25bf6c549256a5`
+
+The machine was the Apple M1 Pro above: 10 CPUs, 16 GiB, macOS 27.2.1,
+Rust 1.99.1. The workload and native Redis/PostgreSQL index digests were the
+same as the request-path fixture above: sixteen closed-loop clients, five
+seconds per path, seven paths, empty `direct_response` 200 responses. The
+frozen executables ran `gate::tests::paths::cluster_request_path_workload`
+directly, without builds during measurement.
+
+Three blocks of `(A/A, A/B/B/A)` produced eighteen executions: six A/B pairs
+and three A/A pairs in the same window. Before every execution, Docker had no
+running containers, Spotlight indexing was disabled, and the one-minute load
+was below 4 (observed range 3.609863 to 3.996582). Each execution started only
+its two disposable backend containers and removed them afterward. All
+5,006,983 requests succeeded; no execution was replaced or mixed with an
+earlier window.
+
+The latency columns are medians of the six A or B observations used in the
+comparison. Targets apply to B's median p99, not to an individual execution.
+
+| Path | A body p99, ms | B body p99, ms | p99 target, ms | Redis round trips A → B |
+| --- | ---: | ---: | ---: | ---: |
+| `anonymous` | 2.485 | 2.548 | 3.6 | 2 → 2 |
+| `api_key` | 3.279 | 3.240 | 4.7 | 3 → 3 |
+| `session` | 3.966 | 3.319 | 5.6 | 4 → 3 |
+| `oauth` | 6.944 | 3.513 | 12.0 | 5 → 4 |
+| `rate_limit` | 2.339 | 2.404 | 4.1 | 2 → 2 |
+| `quota` | 3.202 | 3.062 | 5.5 | 3 → 3 |
+| `durable_quota` | 3.611 | 3.364 | 4.9 | 3 → 3 |
+
+For each pair, the percentage difference is `100 × (B − A) / A`. The table
+below reports the median of those six differences, which can differ from
+the percentage change between the displayed latency medians. A/A noise is
+the largest absolute percentage difference among the three control pairs
+for that path and metric. Lower p99 and higher throughput are better.
+
+| Path | Median p99 Δ, % | Max A/A p99 noise, % | Median successful requests/s Δ, % | Max A/A throughput noise, % |
+| --- | ---: | ---: | ---: | ---: |
+| `anonymous` | +1.04 | 5.76 | +0.42 | 1.03 |
+| `api_key` | −3.32 | 9.48 | +0.57 | 0.87 |
+| `session` | −13.97 | 15.29 | +24.18 | 2.36 |
+| `oauth` | −49.28 | 3.44 | +103.45 | 3.18 |
+| `rate_limit` | −0.57 | 15.13 | −1.11 | 2.36 |
+| `quota` | −4.80 | 9.06 | +1.72 | 1.46 |
+| `durable_quota` | −3.96 | 9.04 | +0.00 | 1.89 |
+
+A path regresses if its median deterioration exceeds its maximum A/A noise,
+or if B is worse in all six A/B pairs, for either metric. No path met either
+condition, and every B median p99 was within its target.
+
+Session p99 was lower in all six pairs, but its median improvement alone was
+within the maximum A/A p99 noise; its throughput gain exceeded that metric's
+noise. OAuth improved beyond its A/A noise in both metrics. Session and OAuth
+each saved one Redis round trip. OAuth also avoided a client SQL read per
+request through the bounded metadata cache. The older six-round-trip OAuth
+row used a session directory that is absent from both revisions in this
+comparison; the measured A cost was five. These results do not justify adding
+an identity cache: revocation and logout remain visible at the next verification.
 
 ## Sustained bounded work
 
