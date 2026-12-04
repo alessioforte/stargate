@@ -135,6 +135,13 @@ pipelines that may have partly executed are returned as store failures and are
 never replayed automatically.
 
 Redis replication remains asynchronous and Sentinel failover requires a quorum.
+A primary isolated from Sentinels and replicas but still reachable by Stargate
+continues receiving writes until its socket is replaced or Sentinel reconfigures
+it on return. Those writes are discarded when it resynchronizes with the promoted
+primary. Configure `min-replicas-to-write` / `min-replicas-max-lag` on Redis servers
+to reject writes without healthy replicas, and set `REDIS_WAIT_REPLICAS` with
+`REDIS_WAIT_FAIL_ON_TIMEOUT=true` so unconfirmed revocations return `503`.
+
 Readiness stays independent of Redis. During discovery failures, traffic checks
 follow `on_store_error` and security state fails closed with `503`, as for the
 other topologies. The [failure bench](redis-failure-bench.md) includes primary
