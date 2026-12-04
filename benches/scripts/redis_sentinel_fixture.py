@@ -33,6 +33,7 @@ class RedisSentinel:
 
     def _start(self):
         if self.tls:
+            Path(self.certificates.name).chmod(0o755)
             for name in ("redis", "sentinel"):
                 base = Path(self.certificates.name) / name
                 _run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
