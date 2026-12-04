@@ -2,6 +2,7 @@ use super::*;
 use crate::iam::oidc::codes::{self, AuthorizationCodeRecord};
 
 const CLIENT_ID: &str = "code-replay-tests";
+const CLIENT_SECRET: &str = "code-replay-client-secret";
 
 fn oauth_request(path: &str, fields: &[(&str, &str)]) -> Request<Body> {
     let body = url::form_urlencoded::Serializer::new(String::new())
