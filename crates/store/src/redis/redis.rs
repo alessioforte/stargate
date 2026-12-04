@@ -233,6 +233,14 @@ impl RedisStore {
         Ok(Self::with_pool(RedisPool::cluster(nodes, config)?))
     }
 
+    /// Create a pool that discovers its primary through Redis Sentinel.
+    pub fn with_sentinel(
+        nodes: super::sentinel::RedisSentinelNodes,
+        config: RedisPoolConfig,
+    ) -> StoreResult<Self> {
+        Ok(Self::with_pool(RedisPool::sentinel(nodes, config)?))
+    }
+
     fn with_pool(pool: RedisPool) -> Self {
         tracing::info!(
             "Redis store created with pool of {} connection(s)",
@@ -257,7 +265,7 @@ impl RedisStore {
     }
 
     /// Set a revocation value, optionally confirming it on replicas. A
-    /// dropped standalone socket retries once: use only for revocation values
+    /// dropped standalone or Sentinel socket retries once: use only for revocation values
     /// that remain safe to overwrite, never for mutable application state.
     pub async fn set_confirmed<T: SerializeValue>(
         &self,
@@ -307,7 +315,7 @@ impl RedisStore {
     /// when enabled. The caller guarantees that each reconstruction is safe;
     /// an invalidation must generate a new value, never restore an old one.
     /// Conditional transactions are rejected before dispatch. Only a dropped
-    /// standalone socket permits one retry; errors and timeouts do not.
+    /// standalone or Sentinel socket permits one retry; errors and timeouts do not.
     pub async fn commit_confirmed_rebuilt(
         &self,
         mut build: impl FnMut() -> StoreResult<Transaction>,

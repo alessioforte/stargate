@@ -23,15 +23,19 @@ bucket, so every request meets the failover.
 | `replicated-logout` | With replica confirmation enabled, missing acknowledgments produce either an error or a warning according to settings. A successful logout stays revoked after promotion, including for the old refresh token. The first request after the endpoint switch logs out a session created before the promotion, without warm-up traffic, and confirms the deletion on the new replica. A reply-loss test then pauses that replica and drops the socket after Redis executes a deletion: both single-key and session-shaped transaction retries must report a replication shortfall rather than falsely confirm the stale replica. A subsequent logout everywhere revokes all three sessions on the promoted primary and reports the missing replica acknowledgment with `503`. |
 | `cluster-failover` | Under load, the master process is killed. Until its replica accepts writes, every request is served or fails as documented: traffic checks within the shared 250ms budget, security state with `503` and `Retry-After` within one second, never `401` or `500`. Stargate then recovers without a restart, a session replicated before the failure stays valid, a logout confirmed by the replica stays revoked, and the old master rejoins as a replica without disturbing traffic. |
 | `cluster-silent-failover` | The same, with the master paused instead: its sockets stay open and no reply arrives, as after a host or network loss. |
+| `sentinel-failover` | The same crash checks through Sentinel discovery on one primary, two replicas and three Sentinels, with separate authentication. The returning old primary rejects Stargate writes; no ACL failures or Stargate connections may remain there. |
+| `sentinel-silent-failover` | The same Sentinel checks, with the primary paused while sockets remain open. |
 
 The report records recovery per endpoint when the workload can probe it
 continuously. The first successful traffic check of the process under load must
-finish within one second of Redis accepting writes, and every sampled endpoint
+finish within one second of the recovery reference, and every sampled endpoint
 must recover within five seconds, including the IAM and gateway ingress checks
 of a second process (`iam_ingress_deny`, `gateway_ingress_deny`) that receives
 only those probes. In the cluster scenarios Redis accepts writes when the
 promoted replica answers a direct `SET` for the failed slots. The local relay
-resumes traffic at a known time for the partition test.
+resumes traffic at a known time for the partition test. Sentinel scenarios use
+the first Sentinel announcement of the new primary as the recovery reference;
+the report also records when that primary first accepted a direct write.
 Outage latency checks allow 40ms for HTTP processing and scheduler jitter. The
 Rust test checks the exact traffic budget against Tokio's clock.
 
@@ -91,7 +95,8 @@ exceeds its Redis round-trip cap (`docs/gateway-performance.md`).
 
 `disturbance_seconds` measures the time the induced failure was active.
 `recovery_by_endpoint_ms` measures the first successful response per endpoint
-after Redis accepts writes. `unexpected` is zero in a passing run. `errors`
+after the recovery reference (writes accepted, or the first Sentinel
+announcement). `unexpected` is zero in a passing run. `errors`
 counts failed responses and transport failures during the fault, including
 expected `503` responses. The assertions include requests started far enough
 inside the fault to complete within their budget. For cluster failover, security
@@ -182,3 +187,67 @@ the workers drain the queue, both cached credentials are gone and the deleted
 key cannot authenticate. PostgreSQL claim tests also hold one execution open
 and verify another worker cannot own that same row. The `recovery` Rust tests
 exercise constructor retries with a lost EVAL reply and fresh generation values.
+
+## Sentinel failover
+
+The default run also includes `sentinel-failover` and
+`sentinel-silent-failover`, using one primary, two replicas and three Sentinel
+processes. Sentinel and Redis have separate authentication. The same load,
+budget, fail-closed security-state, session retention and confirmed-logout
+checks used for Cluster run against the production Sentinel pool. Recovery is
+measured from the first Sentinel announcement of the promoted primary, the first
+time a conforming client can discover it. The thresholds remain one second for
+the first traffic check and five seconds for every endpoint. One persistent
+connection per Sentinel polls every 10ms, independently of Stargate. The JSON
+records both monotonic timestamps in `failover_timestamps.writes_accepted` and
+`failover_timestamps.first_announcement`, plus each Sentinel's announcement.
+`recovery_reference` identifies the clock used by `recovery_by_endpoint_ms` and
+`recovery_seconds`. `disturbance_seconds` still ends at the first accepted write.
+The returning old primary must replicate from the primary currently announced
+by Sentinel, including when another election happens during its return. It
+denies writes to Stargate's ACL user; the bench requires an empty ACL log and
+no Stargate connections there after recovery.
+
+Run only these scenarios with `--scenarios sentinel-failover,sentinel-silent-failover`.
+
+### Measured results
+
+On 2026-12-04, five alternating runs of each Sentinel scenario passed on an
+Apple M1 Pro (macOS 27.2.1), using the cluster debug binary. Spotlight was
+disabled, Docker was empty before each run, and the one-minute starting load
+was 3.15–3.96 (limit below 4). Native images were pinned to these index digests:
+
+- Redis: `redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe`.
+- PostgreSQL: `postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73`.
+
+The first successful traffic check finished 39–94ms after the first Sentinel
+announcement for a killed primary, and 28–163ms for a paused primary. Every
+endpoint recovered within 530ms, including the second process that receives
+only occasional ingress probes. The table gives the range over five runs,
+measured from the first announcement rather than from write acceptance.
+
+| Endpoint | Primary killed (ms) | Primary paused (ms) |
+| --- | ---: | ---: |
+| `public` | 54–121 | 28–164 |
+| `deny` | 39–94 | 77–163 |
+| `profile` | 54–93 | 68–172 |
+| `jwt` | 54–98 | 67–141 |
+| `api_key` | 54–97 | 132–172 |
+| `oauth` | 50–97 | 33–155 |
+| `userinfo` | 54–92 | 51–177 |
+| `iam_ingress_deny` | 75–104 | 465–523 |
+| `gateway_ingress_deny` | 85–114 | 481–530 |
+
+The fixture had no writable primary for 1.32–1.41s after a kill and 1.66–1.84s
+after a pause. The first Sentinel announcement followed write acceptance by
+757–874ms. Those two instants are recorded separately; the one-second and
+five-second recovery bounds apply from the announcement.
+
+The maximum observed outage latencies were 262ms for fail-open public traffic,
+259ms for deny traffic and 1012ms for security-state reads, within the shared
+250ms and 1000ms budgets plus the bench's 40ms HTTP allowance. Public traffic
+always returned 200; deny errors were the documented 503. No sample returned
+500 or a security-state 401. Confirmed logout and replicated sessions survived,
+quota and rate buckets were charged once after recovery, dispatched upstream
+requests completed, and the returning old primary had no Stargate connections
+or denied write attempts.

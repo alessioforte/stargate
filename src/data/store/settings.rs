@@ -10,6 +10,7 @@ use std::path::Path;
 enum Mode {
     Standalone,
     Cluster,
+    Sentinel,
 }
 
 impl std::str::FromStr for Mode {
@@ -19,8 +20,8 @@ impl std::str::FromStr for Mode {
         match value {
             "standalone" => Ok(Self::Standalone),
             "cluster" => Ok(Self::Cluster),
-            "sentinel" => Err("Redis Sentinel is not supported yet; use standalone or cluster"),
-            _ => Err("expected standalone or cluster"),
+            "sentinel" => Ok(Self::Sentinel),
+            _ => Err("expected standalone, cluster or sentinel"),
         }
     }
 }
@@ -28,6 +29,7 @@ impl std::str::FromStr for Mode {
 pub(super) enum Topology {
     Standalone(redis::Client),
     Cluster(store::RedisClusterNodes),
+    Sentinel(store::RedisSentinelNodes),
 }
 
 fn connection_info(
@@ -35,18 +37,34 @@ fn connection_info(
     username: Option<&str>,
     password: Option<&str>,
 ) -> Result<ConnectionInfo> {
+    connection_info_named(
+        url,
+        username,
+        password,
+        "REDIS_URL",
+        "REDIS_USERNAME/REDIS_PASSWORD",
+    )
+}
+
+fn connection_info_named(
+    url: &str,
+    username: Option<&str>,
+    password: Option<&str>,
+    url_name: &str,
+    credentials_name: &str,
+) -> Result<ConnectionInfo> {
     let info = url
         .into_connection_info()
-        .map_err(|_| anyhow::anyhow!("REDIS_URL is invalid"))?;
+        .map_err(|_| anyhow::anyhow!("{url_name} is invalid"))?;
     if matches!(info.addr(), ConnectionAddr::TcpTls { insecure: true, .. }) {
-        bail!("REDIS_URL must not disable TLS certificate verification");
+        bail!("{url_name} must not disable TLS certificate verification");
     }
     let mut redis = info.redis_settings().clone();
     if (username.is_some() || password.is_some())
         && (redis.username().is_some() || redis.password().is_some())
     {
         bail!(
-            "Redis credentials must be specified either in REDIS_URL or in REDIS_USERNAME/REDIS_PASSWORD, not both"
+            "Redis credentials must be specified either in {url_name} or in {credentials_name}, not both"
         );
     }
     if let Some(username) = username {
@@ -59,18 +77,22 @@ fn connection_info(
 }
 
 fn read_ca(path: &Path) -> Result<Vec<u8>> {
-    let pem = std::fs::read(path).context("cannot read REDIS_CA_FILE")?;
+    read_ca_named(path, "REDIS_CA_FILE")
+}
+
+fn read_ca_named(path: &Path, name: &str) -> Result<Vec<u8>> {
+    let pem = std::fs::read(path).with_context(|| format!("cannot read {name}"))?;
     let certs = CertificateDer::pem_slice_iter(&pem)
         .collect::<Result<Vec<_>, _>>()
-        .context("REDIS_CA_FILE is not a valid PEM certificate bundle")?;
+        .with_context(|| format!("{name} is not a valid PEM certificate bundle"))?;
     if certs.is_empty() {
-        bail!("REDIS_CA_FILE must contain at least one PEM certificate");
+        bail!("{name} must contain at least one PEM certificate");
     }
     let mut roots = rustls::RootCertStore::empty();
     for cert in certs {
         roots
             .add(cert)
-            .context("REDIS_CA_FILE contains an invalid certificate")?;
+            .with_context(|| format!("{name} contains an invalid certificate"))?;
     }
     Ok(pem)
 }
@@ -138,6 +160,74 @@ fn cluster_nodes(
     })
 }
 
+fn sentinel_nodes(
+    urls: &str,
+    service: String,
+    username: Option<&str>,
+    password: Option<&str>,
+    ca: Option<&Path>,
+    primary: redis::Client,
+) -> Result<store::RedisSentinelNodes> {
+    if service.trim().is_empty() {
+        bail!("REDIS_SENTINEL_MASTER must not be empty");
+    }
+    if !matches!(
+        primary.get_connection_info().addr(),
+        ConnectionAddr::Tcp(..) | ConnectionAddr::TcpTls { .. }
+    ) {
+        bail!("REDIS_URL in sentinel mode requires a TCP endpoint template");
+    }
+    let infos = urls
+        .split(',')
+        .map(|url| {
+            let info = connection_info_named(
+                url.trim(),
+                username,
+                password,
+                "REDIS_SENTINEL_URLS",
+                "REDIS_SENTINEL_USERNAME/REDIS_SENTINEL_PASSWORD",
+            )?;
+            if !matches!(
+                info.addr(),
+                ConnectionAddr::Tcp(..) | ConnectionAddr::TcpTls { .. }
+            ) {
+                bail!("REDIS_SENTINEL_URLS requires TCP endpoints");
+            }
+            if info.redis_settings().db() != 0 {
+                bail!("REDIS_SENTINEL_URLS requires database 0");
+            }
+            if ca.is_some() && !matches!(info.addr(), ConnectionAddr::TcpTls { .. }) {
+                bail!("REDIS_SENTINEL_CA_FILE requires rediss:// REDIS_SENTINEL_URLS");
+            }
+            Ok(info)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let cert = ca
+        .map(|path| read_ca_named(path, "REDIS_SENTINEL_CA_FILE"))
+        .transpose()?;
+    let sentinels = infos
+        .into_iter()
+        .map(|info| {
+            match &cert {
+                Some(cert) => redis::Client::build_with_tls(
+                    info,
+                    TlsCertificates {
+                        client_tls: None,
+                        root_cert: Some(cert.clone()),
+                    },
+                ),
+                None => redis::Client::open(info),
+            }
+            .context("cannot configure Redis Sentinel client")
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(store::RedisSentinelNodes {
+        sentinels,
+        service,
+        primary,
+    })
+}
+
 pub(super) fn topology_from_env() -> Result<Topology> {
     fn lookup(name: &str) -> Result<Option<String>> {
         match std::env::var(name) {
@@ -159,6 +249,23 @@ pub(super) fn topology_from_env() -> Result<Topology> {
     Ok(match mode {
         Mode::Standalone => Topology::Standalone(client(&url, username, password, ca)?),
         Mode::Cluster => Topology::Cluster(cluster_nodes(&url, username, password, ca)?),
+        Mode::Sentinel => {
+            let urls = lookup("REDIS_SENTINEL_URLS")?
+                .context("REDIS_SENTINEL_URLS is required in sentinel mode")?;
+            let service = lookup("REDIS_SENTINEL_MASTER")?
+                .context("REDIS_SENTINEL_MASTER is required in sentinel mode")?;
+            let sentinel_user = lookup("REDIS_SENTINEL_USERNAME")?;
+            let sentinel_password = lookup("REDIS_SENTINEL_PASSWORD")?;
+            let sentinel_ca = lookup("REDIS_SENTINEL_CA_FILE")?;
+            Topology::Sentinel(sentinel_nodes(
+                &urls,
+                service,
+                sentinel_user.as_deref(),
+                sentinel_password.as_deref(),
+                sentinel_ca.as_deref().map(Path::new),
+                client(&url, username, password, ca)?,
+            )?)
+        }
     })
 }
 
@@ -240,6 +347,79 @@ mod tests {
         .err()
         .unwrap();
         assert!(error.to_string().contains("REDIS_CA_FILE"));
+    }
+
+    #[test]
+    fn sentinel_settings_keep_authentication_and_tls_separate() {
+        let primary = client(
+            "rediss://unused:6379/2",
+            Some("data"),
+            Some("data-password"),
+            None,
+        )
+        .unwrap();
+        let nodes = sentinel_nodes(
+            "rediss://sentinel-a:26379,rediss://sentinel-b:26379",
+            "sessions".into(),
+            Some("discovery"),
+            Some("@ : /?#%"),
+            None,
+            primary.clone(),
+        )
+        .unwrap();
+        for sentinel in &nodes.sentinels {
+            assert_eq!(
+                sentinel.get_connection_info().redis_settings().username(),
+                Some("discovery")
+            );
+            assert_eq!(
+                sentinel.get_connection_info().redis_settings().password(),
+                Some("@ : /?#%")
+            );
+        }
+        assert_eq!(
+            nodes
+                .primary
+                .get_connection_info()
+                .redis_settings()
+                .username(),
+            Some("data")
+        );
+        assert_eq!(nodes.primary.get_connection_info().redis_settings().db(), 2);
+        for urls in [
+            "",
+            "redis://a,",
+            "redis://a/1",
+            "rediss://a/#insecure",
+            "redis://u:p@a",
+        ] {
+            assert!(
+                sentinel_nodes(
+                    urls,
+                    "sessions".into(),
+                    Some("user"),
+                    None,
+                    None,
+                    primary.clone()
+                )
+                .is_err(),
+                "{urls}"
+            );
+        }
+        assert!(
+            sentinel_nodes("redis://a", " ".into(), None, None, None, primary.clone()).is_err()
+        );
+        let error = sentinel_nodes(
+            "redis://a",
+            "sessions".into(),
+            None,
+            None,
+            Some(Path::new("/missing/ca.pem")),
+            primary,
+        )
+        .err()
+        .unwrap();
+        assert!(error.to_string().contains("REDIS_SENTINEL_CA_FILE"));
     }
 
     #[test]

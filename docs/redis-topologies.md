@@ -8,11 +8,11 @@ state, traffic limits and the audit stream in Redis 7.4+ or Valkey 9.0+.
 | --- | --- | --- |
 | `standalone` (default) | One endpoint | A single primary, or one stable endpoint in front of the current primary (a managed service, an operator-managed Service). |
 | `cluster` | Seed nodes, comma-separated | Redis Cluster or a Valkey cluster. |
+| `sentinel` | Redis connection template (address discovered through Sentinel) | A primary monitored by Redis Sentinel. |
 
-Any other value stops startup with an error naming `REDIS_MODE`; `sentinel` is
-not supported yet. The store, the traffic limiters and the audit relay share one
-pool in both modes. `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_CA_FILE`,
-`REDIS_KEY_PREFIX` and the time budgets below apply to both.
+Any other value stops startup with an error naming `REDIS_MODE`. The store,
+the traffic limiters and the audit relay share one pool in every mode. `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_CA_FILE`,
+`REDIS_KEY_PREFIX` and the time budgets below apply to every mode.
 
 ## Redis Cluster
 
@@ -81,12 +81,86 @@ an explicit, bounded reconnect exception for idempotent operations; see
 [Revocation retries and replica confirmation](redis-keys.md#revocation-retries-and-replica-confirmation).
 The Cluster client's routing and retry policy is unchanged.
 
+## Redis Sentinel
+
+```text
+REDIS_MODE=sentinel
+REDIS_SENTINEL_URLS=rediss://sentinel-a:26379,rediss://sentinel-b:26379,rediss://sentinel-c:26379
+REDIS_SENTINEL_MASTER=sessions
+REDIS_SENTINEL_USERNAME=discovery
+REDIS_SENTINEL_PASSWORD=sentinel-secret
+REDIS_SENTINEL_CA_FILE=/etc/stargate/sentinel-ca.pem
+REDIS_URL=rediss://unused:6379/0
+REDIS_USERNAME=stargate
+REDIS_PASSWORD=redis-secret
+REDIS_CA_FILE=/etc/stargate/redis-ca.pem
+```
+
+`REDIS_SENTINEL_URLS` and a nonempty `REDIS_SENTINEL_MASTER` are required.
+Each Sentinel URL must use database 0. Credentials can be in those URLs or in
+`REDIS_SENTINEL_USERNAME` / `REDIS_SENTINEL_PASSWORD`, never both. Sentinel
+credentials are independent of the Redis credentials. Public CA roots are used
+unless `REDIS_SENTINEL_CA_FILE` supplies a private PEM bundle; that setting
+requires every Sentinel URL to use `rediss://`. Certificate verification cannot
+be disabled on either connection.
+
+In this mode `REDIS_URL` supplies the Redis database, credentials and TLS policy;
+its host and port are replaced by the address Sentinel reports. The placeholder
+host is never contacted. Set `rediss://` to require TLS on every discovered
+primary, including after failover. Sentinel must report reachable addresses
+named in the Redis certificates (IP SANs for IP addresses). Configure Sentinel's
+hostname resolution and announcement when DNS names are needed. Redis and
+Sentinel may use different CAs and TLS modes.
+
+Stargate follows the [Sentinel client specification](https://redis.io/docs/latest/develop/reference/sentinel-clients/):
+every socket opening resolves `SENTINEL get-master-addr-by-name`, tries the last
+responsive Sentinel first, and verifies the discovered server with `ROLE` before
+sending application commands. An unreachable Sentinel or an unknown service
+moves discovery to the next seed. While opening a primary, Stargate polls the
+Sentinels independently about every 50ms and abandons that opening if another
+address is announced. A failed address is tried only once per discovery pass,
+even when several Sentinels announce it. A stale replica is rejected and
+discovery repeats after a short wait. The Redis user needs `ROLE` in addition to the
+[store ACL](redis-keys.md#acl); the Sentinel user needs connection setup commands
+(`AUTH` / `HELLO`, `CLIENT SETINFO`) and `SENTINEL get-master-addr-by-name`.
+
+A dropped, timed-out or `READONLY` socket is discarded and its replacement
+resolves through Sentinel again. Discovering a changed primary closes every
+socket to the previous primary, including the confirmation socket. `WAIT` still
+runs on the socket that wrote the revocation. Explicitly idempotent revocations
+and rebuilt confirmed transactions inherit the standalone reconnect retry; the
+replacement socket resolves through Sentinel, so a retry after a failover reaches
+the promoted primary, never the old one. Other commands with lost replies and
+pipelines that may have partly executed are returned as store failures and are
+never replayed automatically.
+
+Redis replication remains asynchronous and Sentinel failover requires a quorum.
+A primary isolated from Sentinels and replicas but still reachable by Stargate
+continues receiving writes until its socket is replaced or Sentinel reconfigures
+it on return. Those writes are discarded when it resynchronizes with the promoted
+primary. Configure `min-replicas-to-write` / `min-replicas-max-lag` on Redis servers
+to reject writes without healthy replicas, and set `REDIS_WAIT_REPLICAS` with
+`REDIS_WAIT_FAIL_ON_TIMEOUT=true` so unconfirmed revocations return `503`.
+
+Readiness stays independent of Redis. During discovery failures, traffic checks
+follow `on_store_error` and security state fails closed with `503`, as for the
+other topologies. The [failure bench](redis-failure-bench.md) includes primary
+crash and silent-primary scenarios on one primary, two replicas and three
+Sentinels. Both verify session retention, confirmed logout, traffic budgets,
+recovery after the first Sentinel announcement of the new primary, and that
+Stargate leaves no connections or write attempts on the returning old primary.
+Sentinel can announce a promotion later than the new primary starts accepting
+writes. The bench records both instants and measures Sentinel recovery from
+the first announcement: the first traffic check within one second, and every
+endpoint within five seconds. Standalone and Cluster use the first accepted
+write as their reference.
+
 ## Connection timeouts and budgets
 
 | Setting | Default | Bounds |
 | --- | --- | --- |
-| `REDIS_CONNECT_TIMEOUT_MS` | 250 | Opening one connection: TCP, TLS and authentication. In a cluster, each node connection. |
-| Response timeout | 5 s | Waiting for one reply. In a cluster it also bounds the attempts of one command. |
+| `REDIS_CONNECT_TIMEOUT_MS` | 250 | Opening one connection: TCP, TLS and authentication. Every Cluster node, Sentinel and discovered primary connection. |
+| Response timeout | 5 s | Waiting for one reply. Also bounds Cluster command retries and Sentinel discovery. |
 | `ingress.timeout` | 250 ms | All traffic checks of one request ([config](config-v1.md)). |
 | `REDIS_SECURITY_TIMEOUT_MS` | 1000 | All security-state commands of one request, ingress included. |
 
@@ -108,5 +182,5 @@ failover, a restart or a load balancer is replaced without failing a command.
 A server that stops answering without closing its sockets, after a host or
 network loss, is abandoned even when request budgets cancel every wait for its
 replies. A socket lost while a command is in flight fails that command; only
-explicitly idempotent standalone revocations and the reads in their revocation
+explicitly idempotent standalone or Sentinel revocations and the reads in their revocation
 scope get the single reconnect attempt described in the key guide.

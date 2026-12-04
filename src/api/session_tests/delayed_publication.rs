@@ -59,17 +59,27 @@ pub(super) async fn run(router: &Router, admin: (&str, &str)) {
         send(&crate::api::health::router(lifecycle), req, StatusCode::OK).await;
     };
     let (result, ()) = tokio::join!(publication, hold);
-    let error = result.unwrap_err();
-    assert!(
-        error.to_string().to_lowercase().contains("timed out"),
-        "{error}"
-    );
+    let reconnects = std::env::var("REDIS_MODE").as_deref() == Ok("sentinel");
+    if reconnects {
+        // Sentinel discards the timed-out blocked socket and resolves again;
+        // the publication completes on a fresh socket before the newer edit.
+        assert!(matches!(result.unwrap(), subjects::Publication::Updated));
+    } else {
+        let error = result.unwrap_err();
+        assert!(
+            error.to_string().to_lowercase().contains("timed out"),
+            "{error}"
+        );
+    }
 
     concurrency::set_grants(router, admin, &user, &["read"]).await;
     let tokens = [native.as_str(), oauth.as_str()];
     assert_subject(tokens, &reduced, None).await;
-    let _: usize = connection.rpush(&gate, "resume").await.unwrap();
-    delayed.ping().await.unwrap(); // Ordered after the late write on the same socket.
+    if !reconnects {
+        let _: usize = connection.rpush(&gate, "resume").await.unwrap();
+    }
+    // Ordered after the late write, or on Sentinel's replacement socket.
+    delayed.ping().await.unwrap();
     assert_subject(tokens, &reduced, None).await;
     assert_eq!(
         connection

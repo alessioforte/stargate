@@ -225,8 +225,10 @@ Use one stable endpoint for the Redis primary, such as a managed service or an
 operator-managed Service, or set `REDIS_MODE=cluster` and list Redis Cluster
 seed nodes in `REDIS_URL`, comma-separated. See
 [Redis topologies](../../docs/redis-topologies.md), which also covers
-`REDIS_CONNECT_TIMEOUT_MS` (default `250`). Stargate does not perform Sentinel
-discovery. Set `REDIS_WAIT_REPLICAS` (default `0`) to require acknowledgment
+`REDIS_CONNECT_TIMEOUT_MS` (default `250`). For Sentinel discovery, set
+`REDIS_MODE=sentinel`, `REDIS_SENTINEL_URLS` and `REDIS_SENTINEL_MASTER` in the
+runtime configuration, and provide separate Sentinel credentials and TLS roots
+through Secrets as described in that guide. Set `REDIS_WAIT_REPLICAS` (default `0`) to require acknowledgment
 from that many replicas for logout, revocations, and invalidation of a revoked
 API key's cached subject. Grant `WAIT` and `EVAL` when this is enabled.
 `REDIS_WAIT_TIMEOUT_MS` defaults to `250` and must be positive.

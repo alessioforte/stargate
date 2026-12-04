@@ -203,7 +203,7 @@ allows.
 
 ## Revocation retries and replica confirmation
 
-On standalone Redis, an idempotent revocation gets one reconnect attempt when
+On standalone and Sentinel Redis, an idempotent revocation gets one reconnect attempt when
 its socket drops, including when Redis executed the write but its reply was
 lost. This covers `set_confirmed`, `delete_confirmed` and `commit_confirmed`
 transactions containing only unconditional deletions, with or without

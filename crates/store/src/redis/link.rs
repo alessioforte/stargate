@@ -1,6 +1,7 @@
 //! Sockets to one Redis server: opened on demand, checked for the required
 //! capability, and probed before reuse once they have gone silent.
 
+use super::sentinel::Sentinel;
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
 use redis::aio::MultiplexedConnection;
@@ -30,22 +31,36 @@ pub fn incompatible_connections() -> u64 {
 /// Opens validated connections to one server.
 #[derive(Clone)]
 pub(super) struct Connector {
-    client: redis::Client,
+    source: Source,
     config: AsyncConnectionConfig,
     track_disconnects: bool,
+}
+
+#[derive(Clone)]
+enum Source {
+    Server(Arc<redis::Client>),
+    Sentinel(Arc<Sentinel>),
 }
 
 impl Connector {
     pub(super) fn new(client: redis::Client, config: AsyncConnectionConfig) -> Self {
         Self {
-            client,
+            source: Source::Server(Arc::new(client)),
             config,
             track_disconnects: false,
         }
     }
 
+    pub(super) fn sentinel(sentinel: Arc<Sentinel>, config: AsyncConnectionConfig) -> Self {
+        Self {
+            source: Source::Sentinel(sentinel),
+            config,
+            track_disconnects: true,
+        }
+    }
+
     /// Cluster connections already forward RESP3 disconnects to the cluster
-    /// client's topology worker; standalone slots track their own disconnects.
+    /// client's topology worker; other slots track their own disconnects.
     pub(super) fn with_disconnect_notifications(mut self) -> Self {
         self.track_disconnects = true;
         self
@@ -53,21 +68,40 @@ impl Connector {
 
     pub(super) fn with_response_timeout(&self, timeout: Duration) -> Self {
         Self {
-            client: self.client.clone(),
+            source: self.source.clone(),
             config: self.config.clone().set_response_timeout(Some(timeout)),
             track_disconnects: self.track_disconnects,
         }
     }
 
-    pub(super) fn db(&self) -> i64 {
-        self.client.get_connection_info().redis_settings().db()
+    fn is_sentinel(&self) -> bool {
+        matches!(&self.source, Source::Sentinel(_))
     }
 
-    /// `config` bounds TCP, TLS and authentication with its connection timeout.
-    async fn open(&self) -> RedisResult<Link> {
+    pub(super) fn db(&self) -> i64 {
+        match &self.source {
+            Source::Server(client) => client.get_connection_info().redis_settings().db(),
+            Source::Sentinel(sentinel) => sentinel.db(),
+        }
+    }
+
+    async fn open(&self) -> RedisResult<Arc<Link>> {
+        match &self.source {
+            Source::Server(client) => {
+                Self::open_server(client, self.config.clone(), self.track_disconnects).await
+            }
+            Source::Sentinel(sentinel) => sentinel.open(self.config.clone()).await,
+        }
+    }
+
+    /// `config` bounds TCP, TLS and authentication on every new socket.
+    pub(super) async fn open_server(
+        client: &redis::Client,
+        mut config: AsyncConnectionConfig,
+        track_disconnects: bool,
+    ) -> RedisResult<Arc<Link>> {
         let closed = Arc::new(AtomicBool::new(false));
-        let mut config = self.config.clone();
-        if self.track_disconnects {
+        if track_disconnects {
             let closed = closed.clone();
             config = config.set_push_sender(move |info: redis::PushInfo| {
                 if info.kind == redis::PushKind::Disconnection {
@@ -76,12 +110,11 @@ impl Connector {
                 Ok::<(), redis::aio::SendError>(())
             });
         }
-        let mut connection = self
-            .client
+        let mut connection = client
             .get_multiplexed_async_connection_with_config(&config)
             .await?;
         require_hash_field_expiry(&mut connection).await?;
-        Ok(Link::new(connection, closed))
+        Ok(Arc::new(Link::new(connection, closed)))
     }
 }
 
@@ -115,8 +148,9 @@ async fn require_hash_field_expiry(connection: &mut MultiplexedConnection) -> Re
 }
 
 /// An open socket and when it last answered.
-struct Link {
-    connection: MultiplexedConnection,
+pub(super) struct Link {
+    connection: StdMutex<Option<MultiplexedConnection>>,
+    invalidated: tokio::sync::watch::Sender<bool>,
     silence: StdMutex<Silence>,
     closed: Arc<AtomicBool>,
 }
@@ -161,7 +195,8 @@ impl Silence {
 impl Link {
     fn new(connection: MultiplexedConnection, closed: Arc<AtomicBool>) -> Self {
         Self {
-            connection,
+            connection: StdMutex::new(Some(connection)),
+            invalidated: tokio::sync::watch::channel(false).0,
             silence: StdMutex::new(Silence::at(Instant::now())),
             closed,
         }
@@ -183,12 +218,41 @@ impl Link {
         *self.silence() = Silence::at(Instant::now());
     }
 
-    /// The caller's budget may cancel the wait; the recorded send time still
-    /// marks the socket dead once the probe stays unanswered.
+    pub(super) fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.invalidated.send_replace(true);
+        self.connection
+            .lock()
+            .expect("Redis connection lock")
+            .take();
+    }
+
+    pub(super) async fn send<T>(
+        &self,
+        command: impl AsyncFnOnce(&mut MultiplexedConnection) -> RedisResult<T>,
+    ) -> RedisResult<T> {
+        let mut invalidated = self.invalidated.subscribe();
+        let mut connection = self
+            .connection
+            .lock()
+            .expect("Redis connection lock")
+            .clone()
+            .ok_or_else(disconnected)?;
+        if *invalidated.borrow() {
+            return Err(disconnected());
+        }
+        tokio::select! {
+            biased;
+            _ = invalidated.changed() => Err(disconnected()),
+            result = command(&mut connection) => result,
+        }
+    }
+
+    /// Cancellation leaves the probe timestamp for the next caller.
     async fn probe(&self) -> bool {
         self.silence().probing(Instant::now());
-        let answered = redis::cmd("PING")
-            .query_async::<()>(&mut self.connection.clone())
+        let answered = self
+            .send(async |connection| redis::cmd("PING").query_async::<()>(connection).await)
             .await
             .is_ok();
         if answered {
@@ -196,6 +260,10 @@ impl Link {
         }
         answered
     }
+}
+
+fn disconnected() -> RedisError {
+    std::io::Error::new(std::io::ErrorKind::ConnectionReset, "Redis primary changed").into()
 }
 
 /// Why a command failed, which decides whether it may be sent again.
@@ -241,10 +309,16 @@ impl Slot {
         command: impl AsyncFnOnce(&mut MultiplexedConnection) -> RedisResult<T>,
     ) -> Result<T, Failure> {
         let link = self.usable(connector).await.map_err(Failure::Unsent)?;
-        let result = command(&mut link.connection.clone()).await;
+        let result = link.send(command).await;
         match &result {
             Ok(_) => link.answered(),
-            Err(error) if error.is_connection_dropped() => self.forget(&link),
+            Err(error)
+                if error.is_connection_dropped()
+                    || (connector.is_sentinel()
+                        && (error.is_timeout() || error.code() == Some("READONLY"))) =>
+            {
+                self.forget(&link)
+            }
             Err(_) => {}
         }
         result.map_err(Failure::Unanswered)
@@ -280,9 +354,7 @@ impl Slot {
             State::Opening(opening) => opening.clone(),
             state @ State::Closed => {
                 let connector = connector.clone();
-                let opening = async move { connector.open().await.map(Arc::new) }
-                    .boxed()
-                    .shared();
+                let opening = async move { connector.open().await }.boxed().shared();
                 *state = State::Opening(opening.clone());
                 opening
             }
@@ -301,6 +373,7 @@ impl Slot {
     fn forget(&self, link: &Arc<Link>) {
         let mut state = self.state();
         if matches!(&*state, State::Open(active) if Arc::ptr_eq(active, link)) {
+            link.close();
             *state = State::Closed;
         }
     }
