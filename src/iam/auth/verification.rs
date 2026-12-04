@@ -92,11 +92,8 @@ async fn verify_session_claims(
     let Some(sid) = claims.sid.as_deref() else {
         return Ok(None);
     };
-    if crate::iam::auth::revocation::is_revoked(&claims).await? {
-        return Ok(None);
-    }
-
-    let subject = crate::iam::sess::subjects::read(sid).await?;
+    let revoked = super::revocation::key(&claims);
+    let subject = crate::iam::sess::subjects::read_unless_revoked(sid, revoked.as_deref()).await?;
     Ok(subject
         .filter(|subject| claims.sub_id.as_deref() == Some(subject.id.as_str()))
         .and_then(|subject| VerifiedIdentity::jwt(subject, sid.to_owned(), claims.auth_time)))
@@ -113,11 +110,11 @@ async fn verify_oauth_claims(
     ) else {
         return Ok(None);
     };
-    if claims.sub != user_id || crate::iam::auth::revocation::is_revoked(&claims).await? {
+    if sid.is_empty() || user_id.is_empty() || claims.sub != user_id {
         return Ok(None);
     }
 
-    let Some(client) = crate::data::db::get_oauth_client_by_client_id(client_id)
+    let Some(client) = crate::iam::oidc::client_cache::get(client_id)
         .await
         .map_err(ErrorResponse::internal)?
         .filter(|client| client.enabled)
@@ -130,8 +127,11 @@ async fn verify_oauth_claims(
         return Ok(None);
     }
 
+    let revoked = super::revocation::key(&claims);
     let Some((session, subject)) =
-        crate::iam::sess::registry::active_token_session(&claims).await?
+        crate::iam::sess::registry::load_session_unless_revoked(sid, revoked.as_deref())
+            .await?
+            .filter(|(record, _)| record.user_id == user_id)
     else {
         return Ok(None);
     };
@@ -172,6 +172,149 @@ mod tests {
     use super::*;
     use crate::iam::auth::subject::SubjectType;
     use crate::iam::sess::subjects::PublishedSubject;
+
+    #[tokio::test]
+    async fn oauth_identity_requires_a_nonempty_owner_before_loading_state() {
+        let mut claims = jwt::Claims::default()
+            .sub_id(String::new())
+            .sid("session".into());
+        claims.azp = Some("app".into());
+        claims.auth_time = Some(1);
+        assert!(verify_oauth_claims(claims).await.unwrap().is_none());
+    }
+
+    #[test]
+    fn revocation_and_logout_take_effect_on_the_next_verification() {
+        const CHILD: &str = "STARGATE_VERIFY_REVOCATION_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            let output = crate::conf::child_test::run(
+                "iam::auth::verification::tests::revocation_and_logout_take_effect_on_the_next_verification",
+                |command| {
+                    command
+                        .env(CHILD, "1")
+                        .env("JWT_ALGORITHM", "HS256")
+                        .env("JWT_SECRET", "synthetic-verification-key-with-enough-bytes");
+                },
+            );
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            use crate::iam::sess::registry::{self, NewSession};
+            use db::ent::{OAuthClient, TrustedAuditContext};
+            crate::data::db::init().await.unwrap();
+            let now = chrono::Utc::now().timestamp() as usize;
+            let sid = ulid::Ulid::generate().to_string();
+            let user = ulid::Ulid::generate().to_string();
+            registry::register_session(
+                NewSession {
+                    sid: &sid,
+                    subject: Subject::new(user.clone(), SubjectType::User, None),
+                    authenticated_at_unix: now as u64,
+                    amr: vec!["pwd".into()],
+                },
+                "refresh",
+                60,
+            )
+            .await
+            .unwrap();
+            crate::data::db::create_oauth_client(
+                OAuthClient::new(
+                    "app".into(),
+                    None,
+                    "App".into(),
+                    None,
+                    "none".into(),
+                    vec!["authorization_code".into()],
+                    vec!["code".into()],
+                    vec!["https://client.test/callback".into()],
+                    vec!["openid".into()],
+                    vec!["api".into()],
+                    serde_json::json!({}),
+                ),
+                TrustedAuditContext::admin_control_plane(
+                    db::ent::TrustedAdminActor::admin(&user),
+                    db::ent::TrustedAuditRequest::from_http(
+                        ulid::Ulid::generate().to_string(),
+                        None,
+                        None,
+                        None,
+                    ),
+                ),
+            )
+            .await
+            .unwrap();
+            registry::register_session_client(&sid, &user, "app")
+                .await
+                .unwrap();
+            let config = super::super::jwt::jwt_config();
+            let claims = jwt::Claims::default()
+                .subject(user.clone())
+                .sub_id(user.clone())
+                .sid(sid.clone());
+            let native = config
+                .generate_session_access_token(claims.clone())
+                .unwrap();
+            let mut oauth_claims = claims.clone().aud("api".into());
+            oauth_claims.azp = Some("app".into());
+            oauth_claims.auth_time = Some(now);
+            let oauth = config.generate_oauth_access_token(oauth_claims).unwrap();
+            for token in [&native, &oauth] {
+                assert!(verify_bearer(Some(token.clone())).await.unwrap().is_some());
+            }
+            // Revoking one jti does not revoke the other token of this session.
+            let native_claims = config.validate_session_access_token(&native).unwrap();
+            // Warm verification never bypasses security-state failures.
+            let guard = super::super::revocation::key(&native_claims).unwrap();
+            store::memory::faults::fail_keys_ending_with([guard]);
+            let error = verify_bearer(Some(native.clone()))
+                .await
+                .expect_err("store failure must close access");
+            assert_eq!(error.code, crate::err::ErrorCode::AuthStateUnavailable);
+            store::memory::faults::clear();
+            super::super::revocation::revoke_claims(&native_claims)
+                .await
+                .unwrap();
+            assert!(verify_bearer(Some(native)).await.unwrap().is_none());
+            assert!(verify_bearer(Some(oauth.clone())).await.unwrap().is_some());
+            let other = config
+                .generate_session_access_token(claims.clone())
+                .unwrap();
+            let oauth_claims = config.validate_oauth_access_token(&oauth, None).unwrap();
+            super::super::revocation::revoke_claims(&oauth_claims)
+                .await
+                .unwrap();
+            assert!(verify_bearer(Some(oauth)).await.unwrap().is_none());
+            assert!(verify_bearer(Some(other.clone())).await.unwrap().is_some());
+            let mut successor = oauth_claims.clone();
+            successor.jti = None;
+            let linked = config.generate_oauth_access_token(successor).unwrap();
+            assert!(verify_bearer(Some(linked.clone())).await.unwrap().is_some());
+            registry::end_session(&user, &sid).await.unwrap();
+            assert!(verify_bearer(Some(linked)).await.unwrap().is_none());
+            assert!(verify_bearer(Some(other)).await.unwrap().is_none());
+            let mut sessionless = claims;
+            sessionless.sid = None;
+            sessionless.sub_id = None;
+            sessionless.sub = "app".into();
+            sessionless.azp = Some("app".into());
+            let token = config.generate_oauth_access_token(sessionless).unwrap();
+            let decoded = config.validate_oauth_access_token(&token, None).unwrap();
+            super::super::revocation::revoke_claims(&decoded)
+                .await
+                .unwrap();
+            assert!(
+                super::super::revocation::is_revoked(&decoded)
+                    .await
+                    .unwrap()
+            );
+        });
+    }
 
     #[test]
     fn native_token_requires_the_subject_owner() {

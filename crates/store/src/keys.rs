@@ -67,8 +67,12 @@ pub(crate) fn slot(key: &str) -> &str {
 /// ends access, so it never waits for memory to free up.
 #[cfg(feature = "memory")]
 pub(crate) fn admitted_when_full(key: &str) -> bool {
-    matches!(entity(key), Some(("j", _)))
-        || (matches!(entity(key), Some(("u", _))) && key.ends_with(":login-generation"))
+    match entity(key) {
+        Some(("j", _)) => true,
+        Some(("s", _)) => key.contains("}:revoked:"),
+        Some(("u", _)) => key.ends_with(":login-generation"),
+        _ => false,
+    }
 }
 
 fn digest(value: &str) -> String {
@@ -101,8 +105,11 @@ pub mod session {
     }
 
     /// A revoked JWT `jti`, until its expiry.
-    pub fn revoked_jti(jti: &str) -> String {
-        scoped(&format!("j:{jti}"), "revoked")
+    pub fn revoked_jti(jti: &str, sid: Option<&str>) -> String {
+        match sid {
+            Some(sid) => scoped(&format!("s:{sid}"), &format!("revoked:{jti}")),
+            None => scoped(&format!("j:{jti}"), "revoked"),
+        }
     }
 }
 
@@ -326,6 +333,20 @@ mod tests {
     }
 
     #[test]
+    fn revocations_follow_the_session_slot_only_when_a_session_exists() {
+        let subject = session::subject("sid");
+        assert_eq!(
+            slot(&subject),
+            slot(&session::revoked_jti("jti", Some("sid")))
+        );
+        assert_ne!(slot(&subject), slot(&session::revoked_jti("jti", None)));
+        assert_ne!(
+            session::revoked_jti("first", Some("sid")),
+            session::revoked_jti("second", Some("sid"))
+        );
+    }
+
+    #[test]
     fn the_entity_of_a_limit_bucket_names_its_owner() {
         let bucket = format!(
             "{}:monthly",
@@ -349,7 +370,8 @@ mod tests {
             session::refresh(sid),
             session::record(sid),
             session::index("01JZ00000000000000000000U1"),
-            session::revoked_jti("jti"),
+            session::revoked_jti("jti", None),
+            session::revoked_jti("jti", Some(sid)),
             api_key::subject("hash"),
             oauth::authorization_code("hash"),
             oauth::refresh_family("family"),

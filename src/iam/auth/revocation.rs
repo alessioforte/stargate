@@ -1,9 +1,12 @@
-use crate::data::store::set_confirmed;
+use crate::data::store::commit_confirmed_rebuilt;
 use chrono::Utc;
 use store::{Store, StoreError, StoreResult};
 
-fn key(jti: &str) -> String {
-    store::keys::session::revoked_jti(jti)
+pub(crate) fn key(claims: &jwt::Claims) -> Option<String> {
+    claims
+        .jti
+        .as_deref()
+        .map(|jti| store::keys::session::revoked_jti(jti, claims.sid.as_deref()))
 }
 
 fn ttl_until_exp(exp: usize) -> Option<u64> {
@@ -13,10 +16,10 @@ fn ttl_until_exp(exp: usize) -> Option<u64> {
 }
 
 pub async fn is_revoked(claims: &jwt::Claims) -> Result<bool, StoreError> {
-    let Some(jti) = claims.jti.as_deref() else {
+    let Some(key) = key(claims) else {
         return Ok(false);
     };
-    crate::data::store::use_store().exists(&key(jti)).await
+    crate::data::store::use_store().exists(&key).await
 }
 
 /// A replication shortfall still leaves the write applied on the primary.
@@ -46,10 +49,12 @@ pub async fn revoke_claims(claims: &jwt::Claims) -> Result<(), StoreError> {
     let mut confirmations = RevocationConfirmations::default();
     let mut jti_revoked = false;
 
-    if let Some(jti) = claims.jti.as_deref()
+    if let Some(key) = key(claims)
         && let Some(ttl) = ttl_until_exp(claims.exp)
     {
-        confirmations.record(set_confirmed(&key(jti), &true, ttl).await)?;
+        confirmations.record(
+            commit_confirmed_rebuilt(|| store::Transaction::new().set(&key, &true, ttl)).await,
+        )?;
         jti_revoked = true;
     }
 

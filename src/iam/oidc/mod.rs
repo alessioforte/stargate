@@ -1,4 +1,5 @@
 pub mod backchannel_logout;
+pub(crate) mod client_cache;
 pub mod client_jwks;
 pub mod client_url;
 pub mod codes;

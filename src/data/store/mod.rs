@@ -76,22 +76,6 @@ pub(crate) async fn commit_confirmed_rebuilt(
     }
 }
 
-pub(crate) async fn set_confirmed<T: store::SerializeValue>(
-    key: &str,
-    value: &T,
-    ttl: u64,
-) -> store::StoreResult<()> {
-    #[cfg(feature = "redis")]
-    {
-        use_store().set_confirmed(key, value, ttl).await
-    }
-    #[cfg(feature = "memory")]
-    {
-        use store::Store;
-        use_store().set(key, value, Some(ttl)).await
-    }
-}
-
 /// Revocation reads and index cleanup may reconnect once after a lost reply.
 pub(crate) async fn with_revocation_retries<T>(future: impl Future<Output = T>) -> T {
     #[cfg(feature = "redis")]

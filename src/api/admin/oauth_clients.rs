@@ -805,6 +805,7 @@ pub async fn create_oauth_client(mut req: Request) -> Result<Response, ErrorResp
     let client = crate::data::db::create_oauth_client(client, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
+    crate::iam::oidc::client_cache::invalidate(&client.client_id);
     let response = CreateOAuthClientResponse {
         client: OAuthClientSchema::from(client),
         client_secret,
@@ -846,6 +847,7 @@ pub async fn update_oauth_client(mut req: Request) -> Result<Response, ErrorResp
     let updated = crate::data::db::update_oauth_client(existing, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
+    crate::iam::oidc::client_cache::invalidate(&client_id);
 
     Ok(Json(OAuthClientSchema::from(updated)).into_response())
 }
@@ -883,6 +885,7 @@ pub async fn patch_oauth_client(mut req: Request) -> Result<Response, ErrorRespo
     let updated = crate::data::db::update_oauth_client(existing, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
+    crate::iam::oidc::client_cache::invalidate(&client_id);
 
     Ok(Json(OAuthClientSchema::from(updated)).into_response())
 }
@@ -911,6 +914,7 @@ pub async fn disable_oauth_client(mut req: Request) -> Result<Response, ErrorRes
     let updated = crate::data::db::set_oauth_client_enabled(&client_id, false, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
+    crate::iam::oidc::client_cache::invalidate(&client_id);
     Ok(Json(OAuthClientSchema::from(updated)).into_response())
 }
 
@@ -938,6 +942,7 @@ pub async fn enable_oauth_client(mut req: Request) -> Result<Response, ErrorResp
     let updated = crate::data::db::set_oauth_client_enabled(&client_id, true, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
+    crate::iam::oidc::client_cache::invalidate(&client_id);
     Ok(Json(OAuthClientSchema::from(updated)).into_response())
 }
 
@@ -976,6 +981,7 @@ pub async fn rotate_oauth_client_secret(mut req: Request) -> Result<Response, Er
     )
     .await
     .map_err(ErrorResponse::internal)?;
+    crate::iam::oidc::client_cache::invalidate(&client_id);
 
     Ok(Json(RotateOAuthClientSecretResponse {
         client: OAuthClientSchema::from(updated),
@@ -1009,6 +1015,7 @@ pub async fn delete_oauth_client(mut req: Request) -> Result<Response, ErrorResp
     crate::data::db::delete_oauth_client(&client_id, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
+    crate::iam::oidc::client_cache::invalidate(&client_id);
 
     Ok(Json(MessageResponse::new(MessageCode::OAuthClientDeleted)).into_response())
 }
@@ -1016,6 +1023,76 @@ pub async fn delete_oauth_client(mut req: Request) -> Result<Response, ErrorResp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "memory")]
+    #[test]
+    fn client_mutations_invalidate_gateway_verification_metadata() {
+        const CHILD: &str = "STARGATE_CLIENT_CACHE_MUTATIONS_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            let output = crate::conf::child_test::run(
+                "api::admin::oauth_clients::tests::client_mutations_invalidate_gateway_verification_metadata",
+                |command| {
+                    command.env(CHILD, "1");
+                },
+            );
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            use axum::{Router, Extension, body::Body, routing::{post, put}};
+            use tower::ServiceExt;
+            use crate::api::admin::{authorization::AdminAuthorization, AdminAuthenticationKind};
+            use crate::iam::oidc::client_cache;
+            use db::ent::{TrustedAuditContext, TrustedAuditRequest, TrustedAdminActor};
+            crate::data::db::init().await.unwrap();
+            let ctx = TrustedAuditContext::admin_control_plane(
+                TrustedAdminActor::admin("admin"),
+                TrustedAuditRequest::from_http(ulid::Ulid::generate().to_string(), None, None, None),
+            );
+            let router = Router::new()
+                .route("/clients", post(create_oauth_client))
+                .route("/clients/{client_id}", put(update_oauth_client).patch(patch_oauth_client).delete(delete_oauth_client))
+                .route("/clients/{client_id}/disable", put(disable_oauth_client))
+                .route("/clients/{client_id}/enable", put(enable_oauth_client))
+                .route("/clients/{client_id}/rotate", put(rotate_oauth_client_secret))
+                .layer(Extension(ctx.clone()))
+                .layer(Extension(AdminAuthorization::super_admin_user("admin".into(), AdminAuthenticationKind::Session, Box::default())));
+            let send = |method: &'static str, path: &'static str, body: Value| {
+                let router = router.clone();
+                async move {
+                    let req = http::Request::builder().method(method).uri(path)
+                        .header("content-type", "application/json")
+                        .body(Body::from(body.to_string())).unwrap();
+                    let response = router.oneshot(req).await.unwrap();
+                    assert!(response.status().is_success(), "{}: {:?}", path, response);
+                }
+            };
+            assert!(client_cache::get("app").await.unwrap().is_none());
+            send("POST", "/clients", serde_json::json!({"clientId":"app", "name":"App", "grantTypes":["client_credentials"], "audiences":["one"]})).await;
+            assert_eq!(client_cache::get("app").await.unwrap().unwrap().audiences, ["one"]);
+            send("PATCH", "/clients/app", serde_json::json!({"audiences":["two"]})).await;
+            assert_eq!(client_cache::get("app").await.unwrap().unwrap().audiences, ["two"]);
+            send("PUT", "/clients/app", serde_json::json!({"name":"App", "tokenEndpointAuthMethod":"client_secret_basic", "grantTypes":["client_credentials"], "audiences":["three"]})).await;
+            assert_eq!(client_cache::get("app").await.unwrap().unwrap().audiences, ["three"]);
+            send("PUT", "/clients/app/disable", serde_json::json!({})).await;
+            assert!(!client_cache::get("app").await.unwrap().unwrap().enabled);
+            send("PUT", "/clients/app/enable", serde_json::json!({})).await;
+            assert!(client_cache::get("app").await.unwrap().unwrap().enabled);
+            // A secret rotation must also discard metadata loaded before a peer's edit.
+            let mut changed = crate::data::db::get_oauth_client_by_client_id("app").await.unwrap().unwrap();
+            changed.audiences.0 = vec!["four".into()];
+            crate::data::db::update_oauth_client(changed, ctx).await.unwrap();
+            send("PUT", "/clients/app/rotate", serde_json::json!({})).await;
+            assert_eq!(client_cache::get("app").await.unwrap().unwrap().audiences, ["four"]);
+            send("DELETE", "/clients/app", serde_json::json!({})).await;
+            assert!(client_cache::get("app").await.unwrap().is_none());
+        });
+    }
 
     fn create(payload: serde_json::Value) -> Result<NormalizedClientInput, ErrorCode> {
         let mut base = serde_json::json!({

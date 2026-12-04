@@ -323,7 +323,15 @@ async fn removing_an_attribute_referenced_limit_fails_new_requests_but_preserves
     use http_body_util::BodyExt;
     use tokio::sync::Barrier;
 
-    let gate = Arc::new(test_support::gate(config()));
+    let mut authenticated = config();
+    authenticated.http.policies.insert(
+        "auth".into(),
+        serde_json::from_value(json!({"kind":"auth", "strategies":["jwt"]})).unwrap(),
+    );
+    for router in authenticated.http.routers.values_mut() {
+        router.policies.push("auth".into());
+    }
+    let gate = Arc::new(test_support::gate(authenticated.clone()));
     let pause = IngressPause {
         pinned: Arc::new(Barrier::new(2)),
         resume: Arc::new(Barrier::new(2)),
@@ -349,7 +357,7 @@ async fn removing_an_attribute_referenced_limit_fails_new_requests_but_preserves
     old_request.extensions_mut().insert(pause.clone());
     let task = tokio::spawn(crate::gate::service(old_request));
     pause.pinned.wait().await;
-    let mut removed = config();
+    let mut removed = authenticated;
     removed.limits.shift_remove("premium");
     gate.activate(prepare_config(removed).unwrap()).unwrap();
     pause.resume.wait().await;

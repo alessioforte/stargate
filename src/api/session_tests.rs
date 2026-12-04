@@ -1,4 +1,5 @@
 use crate::web::request::RequestExt;
+mod code_replay;
 mod concurrency;
 mod console_flow;
 #[cfg(feature = "redis")]
