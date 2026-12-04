@@ -40,9 +40,11 @@ requirements for interoperating with protocol version 1.
 
 ### External client to Stargate
 
-The client and every client-authored header are untrusted. Stargate authenticates
-supported credentials, selects the active organization from verified state,
-applies its configured policies, removes any client-supplied
+The client and every client-authored header are untrusted. On a router with
+policies, Stargate verifies supported credentials and selects the active
+organization from verified state. A router without policies skips credential
+verification and uses an anonymous identity, even with valid credentials.
+Stargate applies the router's configured policies, removes any client-supplied
 `stargate-context`, and replaces any client-supplied `x-request-id` before
 gateway header routing.
 
@@ -84,9 +86,9 @@ specified below.
 | `traceparent` | Extract a valid parent and inject the active client span | Use normal W3C extraction | Telemetry only |
 | `tracestate` | Propagate only with valid trace context | Use normal W3C extraction | Telemetry only |
 | `baggage` | Do not forward to version 1 internal upstreams | Ignore for identity and authorization | None |
-| `authorization` | Use for edge authentication, then remove from every configured internal dispatch | Do not use as the internal-context trust source | Edge authentication only |
-| `x-api-key` | Use for edge authentication, then remove from every configured internal dispatch | Do not use as the internal-context trust source | Edge authentication only |
-| `cookie` entry `jwt` | Use for edge authentication, then remove from every configured internal dispatch | Do not use as the internal-context trust source | Edge authentication only |
+| `authorization` | Verify only when the router has policies; remove from every configured internal dispatch | Do not use as the internal-context trust source | Edge authentication only |
+| `x-api-key` | Verify only when the router has policies; remove from every configured internal dispatch | Do not use as the internal-context trust source | Edge authentication only |
+| `cookie` entry `jwt` | Verify only when the router has policies; remove from every configured internal dispatch | Do not use as the internal-context trust source | Edge authentication only |
 
 Stargate MUST remove `stargate-context` from upstream responses and MUST NOT
 return it to an external caller. Consumers MUST redact both the compact token
@@ -240,10 +242,23 @@ Rules:
 - Email, display name, nickname, profile fields, raw JWT claims, raw API keys,
   hashes, and arbitrary subject attributes are forbidden.
 - New actor/authentication types require a new protocol version.
-- On a public route, a request with no usable verified credential is represented
-  as anonymous. The signed anonymous context does not attest that the caller
-  supplied no malformed credential; it describes only the effective identity
-  accepted by the gateway.
+- On a router without policies, Stargate does not verify credentials and signs
+  an anonymous context even when a session cookie, bearer token or API key is
+  valid. The caller's `attrs.rate_limit` and `attrs.quota`, including billing
+  quotas, do not apply because there is no verified subject. On a router with
+  policies, a caller with no usable verified credential is also anonymous unless
+  a policy rejects the request. An anonymous context describes only the
+  effective gateway identity; it does not attest that credentials were absent
+  or invalid.
+
+An upstream's `internal_context` setting alone does not enable caller identity.
+Attach an explicit router policy when identity is needed. A `rate_limit` policy
+with `limit: default` enables verification while allowing anonymous callers;
+an `auth` policy requires an accepted identity. The mandatory ingress limit is
+always a client-network check, independent of personal limits. On a router with
+no policies the implicit default resource limit is shared by the client network
+too; it is not the caller's personal allowance. See
+[gateway policies](config-v1.md#policies) for policy and quota configuration.
 
 ## Request Binding and Facts
 
