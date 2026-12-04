@@ -209,3 +209,45 @@ denies writes to Stargate's ACL user; the bench requires an empty ACL log and
 no Stargate connections there after recovery.
 
 Run only these scenarios with `--scenarios sentinel-failover,sentinel-silent-failover`.
+
+### Measured results
+
+On 2026-12-04, five alternating runs of each Sentinel scenario passed on an
+Apple M1 Pro (macOS 27.2.1), using the cluster debug binary. Spotlight was
+disabled, Docker was empty before each run, and the one-minute starting load
+was 3.15–3.96 (limit below 4). Native images were pinned to these index digests:
+
+- Redis: `redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe`.
+- PostgreSQL: `postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73`.
+
+The first successful traffic check finished 39–94ms after the first Sentinel
+announcement for a killed primary, and 28–163ms for a paused primary. Every
+endpoint recovered within 530ms, including the second process that receives
+only occasional ingress probes. The table gives the range over five runs,
+measured from the first announcement rather than from write acceptance.
+
+| Endpoint | Primary killed (ms) | Primary paused (ms) |
+| --- | ---: | ---: |
+| `public` | 54–121 | 28–164 |
+| `deny` | 39–94 | 77–163 |
+| `profile` | 54–93 | 68–172 |
+| `jwt` | 54–98 | 67–141 |
+| `api_key` | 54–97 | 132–172 |
+| `oauth` | 50–97 | 33–155 |
+| `userinfo` | 54–92 | 51–177 |
+| `iam_ingress_deny` | 75–104 | 465–523 |
+| `gateway_ingress_deny` | 85–114 | 481–530 |
+
+The fixture had no writable primary for 1.32–1.41s after a kill and 1.66–1.84s
+after a pause. The first Sentinel announcement followed write acceptance by
+757–874ms. Those two instants are recorded separately; the one-second and
+five-second recovery bounds apply from the announcement.
+
+The maximum observed outage latencies were 262ms for fail-open public traffic,
+259ms for deny traffic and 1012ms for security-state reads, within the shared
+250ms and 1000ms budgets plus the bench's 40ms HTTP allowance. Public traffic
+always returned 200; deny errors were the documented 503. No sample returned
+500 or a security-state 401. Confirmed logout and replicated sessions survived,
+quota and rate buckets were charged once after recovery, dispatched upstream
+requests completed, and the returning old primary had no Stargate connections
+or denied write attempts.
