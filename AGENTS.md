@@ -357,12 +357,14 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    list (a WebSocket upgrade keeps `Connection: upgrade` and `Upgrade:
    websocket`). Capture the original peer and host; operator middleware may then
    supply forwarding metadata, and a client `Connection` header can no longer
-   remove it. Route matching is pure and runs before authentication only to
-   decide whether the matched router's `auth` policy accepts query tokens.
-3. Verify API key / JWT / OAuth token and capture the subject. The `token`,
-   `access_token`, and `jwt` query parameters are read only when an attached
-   `auth` policy sets `allow_query_token: true`.
-4. Match compiled v1 routers (descending `priority`, declaration order for ties).
+   remove it.
+3. Match compiled v1 routers (descending `priority`, declaration order for ties).
+   An unmatched request returns `404` without verifying credentials.
+4. Verify API key / JWT / OAuth token only when the router has policies that use
+   identity (auth, access control, rate limit or quota). Routes with no policies
+   use an anonymous identity, including for upstream context and default limits.
+   The `token`, `access_token`, and `jwt` query parameters are read only when an
+   attached `auth` policy sets `allow_query_token: true`.
 5. Apply route middlewares (path rewrite, preserve host, header transforms).
 6. Apply policies in fixed order: auth, access control, rate limit, quota.
 7. Build an execution tree that keeps each service's failover rules and mirrors;
@@ -608,7 +610,16 @@ decode as a user with the record owner's ID (`load_active_session` reads both
 concurrently; an unreadable record or subject reads as no session). Revocation
 deletes a session's state even when its record is unreadable.
 Client-credentials tokens are sessionless. OAuth refresh requires the family's
-live session. Admin endpoints list and revoke sessions, and a native refresh-token
+live session. Gateway verification combines token revocation and subject retrieval
+in one guarded store read. Session-bound revocations use `{s:<sid>}:revoked:<jti>`;
+sessionless revocations use `{j:<jti>}:revoked`. Revocations are transaction writes
+in both profiles; the in-memory guarded read shares their transaction lock.
+Identities are never cached locally, so completed revocation and logout take effect
+on the next verification. The gateway caches only OAuth client enabled/audience
+metadata (`iam/oidc/client_cache.rs`) for five seconds from the SQL read's start.
+Admin client mutations discard the local slot after commit, including in-flight
+loads; other replicas observe changes within that TTL. Provider client reads,
+secrets and first-party trust checks remain uncached. Admin endpoints list and revoke sessions, and a native refresh-token
 replay revokes the entire session.
 
 `GET /admin/sessions` returns cursor pages (`iam/sess/listing.rs`): users come
@@ -950,8 +961,9 @@ Provider state:
 - Store: `{c:<code_hash>}:code` (pending/redeemed, TTL),
   `{f:<family_id>}:refresh` (CAS rotation), `{i:<id>}:authorize`,
   `{i:<id>}:logout`, `{a:<client_id>}:assertion:<jti_hash>` (assertion replay,
-  until `exp`), and JWT `jti` revocations under `{j:<jti>}:revoked` until expiry
-  (`store::keys::oauth`).
+  until `exp`), and JWT `jti` revocations until expiry under
+  `{s:<sid>}:revoked:<jti>` for tokens with a session, `{j:<jti>}:revoked`
+  otherwise (`store::keys::session`).
 
 Client notes:
 

@@ -193,25 +193,29 @@ async fn handle_request(
     ingress::apply_ingress_limit(&runtime, &client_network, execution, usage)
         .instrument(tracing::debug_span!("gateway.ingress"))
         .await?;
-    // Route matching is pure, so it can decide query-token extraction before
-    // authentication while route-not-found still follows a credential error.
-    let matched_router = {
+    let router = {
         let _span = tracing::debug_span!("gateway.route_match").entered();
         graph
             .routers
             .iter()
             .find(|router| router_matches(router, &req))
+    }
+    .ok_or_else(|| ErrorResponse::new(ErrorCode::GatewayRouteNotFound))?;
+    // Public routes use the anonymous limit bucket even when credentials are
+    // present. Every current policy kind consumes the verified identity.
+    let (identity, commands) = if router.policies.is_empty() {
+        (VerifiedIdentity::anonymous(), 0)
+    } else {
+        let allow_query_token = super::policies::accepts_query_token(router, graph);
+        let (identity, commands) =
+            store::observe::count_commands(crate::data::store::with_security_budget(
+                ingress_started.elapsed(),
+                authentication::authenticate(authentication::auth_request(&req), allow_query_token)
+                    .instrument(tracing::debug_span!("gateway.authenticate")),
+            ))
+            .await;
+        (identity?, commands)
     };
-    let allow_query_token =
-        matched_router.is_some_and(|router| super::policies::accepts_query_token(router, graph));
-    let (identity, commands) =
-        store::observe::count_commands(crate::data::store::with_security_budget(
-            ingress_started.elapsed(),
-            authentication::authenticate(authentication::auth_request(&req), allow_query_token)
-                .instrument(tracing::debug_span!("gateway.authenticate")),
-        ))
-        .await;
-    let identity = identity?;
     let auth_kind = identity.auth_kind();
     usage.record_auth(auth_kind, commands);
     let sub = identity.subject();
@@ -225,8 +229,6 @@ async fn handle_request(
         },
     );
 
-    let router =
-        matched_router.ok_or_else(|| ErrorResponse::new(ErrorCode::GatewayRouteNotFound))?;
     if let Some(telemetry) = req.extensions().get::<telemetry::HttpRequestTelemetry>() {
         telemetry.record_gateway(&router.name, &router.service, runtime.version);
         if let Some(route) = super::routing::route_template(&router.matcher, &req) {

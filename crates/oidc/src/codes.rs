@@ -26,6 +26,7 @@ pub struct AuthorizationCodeRecord {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct RedeemedGrant {
     pub access_jti: Option<String>,
+    pub access_sid: Option<String>,
     pub access_exp: Option<usize>,
     pub refresh_family_id: Option<String>,
 }
@@ -186,6 +187,7 @@ mod tests {
         let code_hash = format!("test-{}", ulid::Ulid::generate());
         let grant = RedeemedGrant {
             access_jti: Some("jti-1".to_string()),
+            access_sid: Some("session-1".to_string()),
             access_exp: Some(1),
             refresh_family_id: None,
         };

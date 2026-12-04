@@ -45,7 +45,8 @@ IPv4-mapped address (`::ffff:203.0.113.7`) counts as its IPv4 form.
 | `{s:<sid>}:refresh` | Current native refresh-token `jti` | refresh-token TTL |
 | `{s:<sid>}:session` | Session record: owner, org, times, linked clients, `amr` | refresh-token TTL |
 | `{u:<user_id>}:sessions` | The user's session index (sid → org, expiry) | per-field TTL |
-| `{j:<jti>}:revoked` | A revoked JWT `jti` | token expiry |
+| `{s:<sid>}:revoked:<jti>` | A revoked JWT `jti` bound to this session | token expiry |
+| `{j:<jti>}:revoked` | A revoked sessionless JWT `jti` | token expiry |
 | `{k:<key hash>}:subject` | Cached API-key subject | 300 s |
 | `{c:<code hash>}:code` | Pending or redeemed authorization code | code TTL |
 | `{f:<family id>}:refresh` | Rotating OAuth refresh-token family | refresh-token TTL |
@@ -104,6 +105,14 @@ session; a usable session always has one. Listings enumerate users from SQL
 and read their indexes, one entity per command, so they work unchanged on Redis
 Cluster.
 
+Gateway verification reads the subject only while the token's revocation key is
+absent, with a single Lua script in the session's slot. The OAuth path also reads
+the live session record. There is no local identity cache: revocation and logout
+are effective on the next verification. A token without a session keeps its own
+`{j:<jti>}:revoked` key. Every replica must use the same revocation-key layout.
+Redeemed authorization-code records retain the access token's session ID, so a
+code replay writes the revocation marker in the same slot that verification reads.
+
 The [password login guard](config-v1.md#password-login-guard) reserves each
 bucket with a single-key atomic update. The source and account keys can occupy
 different slots, so a later denial refunds earlier reservations for that
@@ -161,8 +170,8 @@ Run Redis with `maxmemory` set and `maxmemory-policy noeviction`. Stargate sets
 an expiry on most security state (sessions, JWT revocations, OAuth state, counters),
 so the `volatile-*` policies can evict it as well as the `allkeys-*` ones.
 Evicting a session signs its user out. Evicting a revocation
-(`{j:<jti>}:revoked`) makes the revoked token valid again until the token's own
-expiry. Evicting a persistent `login-generation` marker can let an old, paused
+(`{s:<sid>}:revoked:<jti>` or `{j:<jti>}:revoked`) makes the revoked token valid
+again until the token's own expiry. Evicting a persistent `login-generation` marker can let an old, paused
 password login confirm after a revocation; evicting a login-guard counter resets
 a brute-force budget. Redis
 itself starts with `noeviction` and no bound (`maxmemory 0`), and many managed

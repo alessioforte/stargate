@@ -35,8 +35,8 @@ ROUND_TRIP_CAPS = {
     "api_key": 3,
     "quota": 3,
     "durable_quota": 3,
-    "session": 4,
-    "oauth": 6,
+    "session": 3,
+    "oauth": 4,
 }
 
 
