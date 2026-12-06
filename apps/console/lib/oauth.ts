@@ -97,8 +97,6 @@ interface PersistedTokens {
 
 function clearPersistedTokens() {
   window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
-  // Builds that kept the whole token response in localStorage left it here.
-  window.localStorage.removeItem(AUTH_STORAGE_KEY);
 }
 
 function readPersistedTokens(): PersistedTokens | null {
