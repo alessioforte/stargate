@@ -458,9 +458,74 @@ async fn suite() {
     revise_session(&sid, |session| session.client_ids.clear()).await;
     registry::revoke_session(&sid).await.unwrap();
     delegated::verify_subjects(&router).await;
+    logout_clears_the_session_cookie(&router).await;
     console_flow::run(&router).await;
     concurrency::run(&router, admin).await;
     session_views(&router, admin).await;
+}
+
+/// Connection facts for a request built without a server, on a listener that
+/// either terminates TLS or does not.
+fn connection(tls: bool) -> crate::srv::ConnectionInfo {
+    crate::srv::ConnectionInfo {
+        peer: "127.0.0.1:1234".parse().unwrap(),
+        listener: Arc::new(crate::srv::ListenerInfo {
+            name: "logout-test".to_string(),
+            planes: crate::api::plane::PlaneSet::ALL,
+            tls,
+            trusted_proxies: crate::srv::proxy::ProxyTrust::default(),
+            ipv6_prefix: crate::srv::client_ip::Ipv6Prefix::DEFAULT,
+        }),
+    }
+}
+
+/// Log out through `path` with a fresh session and return the answer.
+async fn logout(router: &Router, method: &str, path: &str, tls: bool) -> axum::response::Response {
+    let user = create_user().await;
+    let (sid, native, _, _) = start_session(&user, None).await;
+    revise_session(&sid, |session| session.client_ids.clear()).await;
+
+    let mut req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, bearer(&native))
+        .body(Body::empty())
+        .unwrap();
+    req.extensions_mut().insert(connection(tls));
+    let response = router.clone().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let profile = Request::get("/account/profile")
+        .header(header::AUTHORIZATION, bearer(&native))
+        .body(Body::empty())
+        .unwrap();
+    send(router, profile, StatusCode::UNAUTHORIZED).await;
+
+    response
+}
+
+/// Both logout answers drop the session cookie under the name and attributes
+/// of the request's scheme, and the revoked token stops authenticating.
+async fn logout_clears_the_session_cookie(router: &Router) {
+    for (tls, cleared) in [
+        (false, "jwt=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"),
+        (
+            true,
+            "__Host-jwt=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure",
+        ),
+    ] {
+        for (method, path) in [
+            ("DELETE", "/account/logout"),
+            ("POST", "/account/logout/all"),
+        ] {
+            let response = logout(router, method, path, tls).await;
+            assert_eq!(
+                response.headers()[header::SET_COOKIE].to_str().unwrap(),
+                cleared,
+                "{method} {path} tls={tls}"
+            );
+        }
+    }
 }
 
 /// The admin listing pages through a user's sessions, which the overview does
