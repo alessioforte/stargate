@@ -25,6 +25,8 @@ bucket, so every request meets the failover.
 | `cluster-silent-failover` | The same, with the master paused instead: its sockets stay open and no reply arrives, as after a host or network loss. |
 | `sentinel-failover` | The same crash checks through Sentinel discovery on one primary, two replicas and three Sentinels, with separate authentication. The returning old primary rejects Stargate writes; no ACL failures or Stargate connections may remain there. |
 | `sentinel-silent-failover` | The same Sentinel checks, with the primary paused while sockets remain open. |
+| `sentinel-isolated-guarded` | The old primary loses Sentinel and replication connections while Stargate can still reach it. With `min-replicas-to-write=1`, writes fail with `NOREPLICAS`. Old sockets close within the 750ms discovery bound, a logout by another Stargate process on the new primary becomes visible, and traffic recovers from the first announcement within the existing thresholds. |
+| `sentinel-isolated-writable` | The same partition without a minimum replica count: the old primary still accepts writes. Polling must leave it without relying on a socket error or rejected write. |
 
 The report records recovery per endpoint when the workload can probe it
 continuously. The first successful traffic check of the process under load must
@@ -251,3 +253,34 @@ always returned 200; deny errors were the documented 503. No sample returned
 quota and rate buckets were charged once after recovery, dispatched upstream
 requests completed, and the returning old primary had no Stargate connections
 or denied write attempts.
+
+### Reachable isolated primary
+
+The two isolated-primary scenarios partition by Redis authentication, without
+privileged containers or host firewall changes. Sentinel and replicas use the
+fixture's `default` user; Stargate uses the separate `stargate` data user.
+The fixture disables `default` on the old primary and kills that user's existing
+connections, cutting both Sentinel control and replication while preserving
+Stargate's healthy data sockets. The old primary still reports `ROLE master` and
+answers `PING`. Only the guarded variant requires a replica for writes. Restoring
+`default` heals the partition after all assertions have run.
+
+A second Stargate process shares the first process's SQL database and signing
+settings, but connects directly to the future primary. Its logout starts as soon
+as the replica accepts writes, before waiting for old socket closure, and removes
+a replicated session only on the new primary. The fixture verifies that the
+stale session still exists on the isolated old primary while the original
+Stargate process rejects it within 750ms of the first Sentinel announcement.
+It separately checks that old sockets
+close within 750ms of the first Sentinel announcement (plus the existing 40ms
+HTTP/scheduler margin). After detection it denies writes by the Stargate user
+on the old primary, checks that user's ACL log for attempted writes under
+continued load, and checks that none of its sockets reopens there. Authentication
+failures from the intentionally isolated Sentinel user do not count as Stargate
+write attempts. The load checks the usual one-second first traffic recovery and
+five-second endpoint recovery from the first announcement.
+
+Reports include `old_primary_closed_ms` and `revocation_visible_ms`, both measured
+from the first Sentinel announcement, plus `failover_timestamps.revocation_written`
+and the existing announcement and write-acceptance timestamps. These are correctness
+checks of bounded failover behavior, not throughput or p99 comparisons.

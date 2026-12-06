@@ -205,7 +205,7 @@ def request(url, method="GET", body=None, token=None, api_key=None, timeout=5,
         return None, {}, None, type(error).__name__
 
 
-def wait_until(predicate, timeout, message):
+def wait_until(predicate, timeout, message, interval=0.1):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -213,7 +213,7 @@ def wait_until(predicate, timeout, message):
                 return
         except (OSError, AssertionError):
             pass
-        time.sleep(0.1)
+        time.sleep(interval)
     raise AssertionError(message)
 
 
@@ -1760,6 +1760,87 @@ def scenario_sentinel_silent_failover(ctx):
                             lambda nodes, port: nodes.unpause(port), RedisSentinel)
 
 
+def scenario_sentinel_isolated(ctx, require_replica):
+    name = "sentinel-isolated-guarded" if require_replica else "sentinel-isolated-writable"
+    cluster = RedisSentinel(ctx.args.redis_image, f"{ctx.args.container_prefix}-{secrets.token_hex(3)}")
+    ctx.callback(cluster.remove)
+    server = start_server(ctx, name, cluster.seeds(), extra_env=cluster.environment())
+    server.wait_ready()
+    kept, _ = server.login()
+    server.create_admin_key(kept)
+    credentials = server.gateway_credentials(kept)
+    revoked, _ = server.login()
+    victim = cluster.owner(FAILOVER_KEY)
+    replica = cluster.replica_of(victim)
+    subject = f"stargate:v1:{{s:{claims(revoked)['sid']}}}:subject"
+    wait_until(lambda: cluster.replica_has(replica, subject), 5, "session never replicated")
+    # This Stargate process connects directly to the future primary. Its logout
+    # proves propagation from the new side of the partition.
+    env = {key: value for key, value in server.env.items() if not key.startswith("REDIS_SENTINEL_")}
+    port = free_port()
+    env.update(PORT=str(port), REDIS_MODE="standalone", REDIS_URL=f"redis://127.0.0.1:{replica}")
+    peer = Server(server.directory, env, f"http://127.0.0.1:{port}", server.username, server.password)
+    ctx.servers.append(peer)
+    ctx.callback(peer.stop)
+    peer.wait_ready()
+    observer = SentinelPromotion(cluster, replica)
+    ctx.callback(observer.close)
+    load = Load(ctx, server.base, kept, credentials=credentials)
+    load.start()
+    time.sleep(0.7)
+    fault = time.monotonic()
+    cluster.isolate_primary(victim, require_replica)
+    require(cluster.data_cli(victim, "EXISTS", subject) == "1", "old master lost the session")
+    promoted = wait_promotion(cluster, replica)
+    require(request(peer.url("/account/logout"), "DELETE", token=revoked)[0] == 200,
+            "logout on the promoted primary failed")
+    written = time.monotonic()
+    announced = observer.wait()
+    wait_until(lambda: request(server.url("/account/profile"), token=revoked)[0] == 401,
+               max(0, announced + 0.750 - time.monotonic()) + HTTP_MARGIN_MS / 1000,
+               "a revocation on the new primary stayed invisible after the announcement", interval=0.01)
+    visible = time.monotonic()
+    require(visible - announced <= 0.750 + HTTP_MARGIN_MS / 1000,
+            "revocation exceeded the polling bound from the announcement")
+    # No warm-up on an idle pool slot is needed to abandon it.
+    wait_until(lambda: cluster.primary_unused(victim), 1, "old primary sockets were not closed", interval=0.01)
+    detected = time.monotonic()
+    require(detected - announced <= 0.750 + HTTP_MARGIN_MS / 1000,
+            f"old-primary sockets exceeded the polling bound: {detected - announced:.3f}s")
+    require(cluster.data_cli(victim, "EXISTS", subject) == "1", "partition did not retain stale session state")
+    require(cluster.cli(replica, "EXISTS", subject) == "0", "logout missed the new primary")
+    # ACL violations detect attempted writes too, including rejected commands.
+    require(cluster.data_cli(victim, "ACL", "SETUSER", "stargate", "-@write") == "OK", "ACL guard failed")
+    cluster.data_cli(victim, "ACL", "LOG", "RESET")
+    wait_until(settled(server, kept), 5, "traffic did not recover")
+    recovered = time.monotonic()
+    time.sleep(1.1)
+    violations = json.loads(cluster.data_cli(victim, "--json", "ACL", "LOG"))
+    require(not any(entry["username"] == "stargate" for entry in violations),
+            "Stargate sent a write to the isolated old primary after detection")
+    require(cluster.primary_unused(victim), "Stargate reopened the isolated old primary")
+    require(request(server.url("/readyz"))[0] == 200 and server.proc.poll() is None,
+            "Redis partition changed process readiness")
+    load.stop()
+    samples = load.snapshot()
+    unexpected = expect(samples, promotion_sample, name)
+    times = recovery_by_endpoint(load, announced)
+    # Heal only after all stale-read and old-write assertions have run.
+    cluster.heal_primary(victim)
+    wait_until(lambda: old_primary_rejoined(cluster, victim, replica), 30, "old primary did not rejoin")
+    return scenario_summary(name, promoted - fault, recovered - announced,
+                            "revocation visible, isolated old primary unused") | {
+        "requests": len(samples), "unexpected": unexpected, "errors": count_errors(samples),
+        "recovery_reference": "first_sentinel_announcement",
+        "recovery_by_endpoint_ms": times,
+        "old_primary_closed_ms": round((detected - announced) * 1000),
+        "revocation_visible_ms": round((visible - announced) * 1000),
+        "failover_timestamps": {"fault": fault, "writes_accepted": promoted,
+                                "first_announcement": announced, "revocation_written": written,
+                                "sentinel_announcements": observer.snapshot()},
+    }
+
+
 def scenario_summary(name, disturbance=0, recovery=0, final="healthy"):
     return {
         "name": name,
@@ -1802,7 +1883,8 @@ def main():
         default=(
             "restart,empty,partition,memory-full,absent-at-startup,incompatible,durable-cleanup,"
             "replicated-logout,cluster-failover,cluster-silent-failover,"
-            "sentinel-failover,sentinel-silent-failover"
+            "sentinel-failover,sentinel-silent-failover,"
+            "sentinel-isolated-guarded,sentinel-isolated-writable"
         ),
         help="comma-separated scenario names, all by default",
     )
@@ -1823,6 +1905,8 @@ def main():
         "cluster-silent-failover": scenario_cluster_silent_failover,
         "sentinel-failover": scenario_sentinel_failover,
         "sentinel-silent-failover": scenario_sentinel_silent_failover,
+        "sentinel-isolated-guarded": lambda ctx: scenario_sentinel_isolated(ctx, True),
+        "sentinel-isolated-writable": lambda ctx: scenario_sentinel_isolated(ctx, False),
     }
     selected = [name.strip() for name in args.scenarios.split(",") if name.strip()]
     unknown = sorted(set(selected) - scenarios.keys())
