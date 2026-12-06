@@ -1,7 +1,7 @@
-use super::jwt_keyring::{self, JWKS_DIR};
+use super::jwt_keyring::{self, JWKS_DIR, SECRET_FILE};
 use jwt::{Algorithm, JwtConfig, KeyMaterial};
 use once_cell::sync::Lazy;
-use std::{env, fs, path::Path};
+use std::{env, fs, io, path::Path};
 use tools::parse_duration;
 use tracing::info;
 
@@ -45,7 +45,7 @@ pub static JWT_CONFIG: Lazy<JwtConfig> = Lazy::new(|| {
     let root = Path::new(JWKS_DIR);
     let (active, additional) = match configured {
         Some(algorithm @ (Algorithm::HS256 | Algorithm::HS384 | Algorithm::HS512)) => {
-            let secret = env::var("JWT_SECRET").unwrap_or_else(|_| load_or_generate_secret());
+            let secret = env::var("JWT_SECRET").unwrap_or_else(|_| load_or_generate_secret(root));
             let active = KeyMaterial::from_secret(&key_id, algorithm, secret.as_bytes())
                 .unwrap_or_else(|error| invalid(error.to_string()));
             let additional = match id_token_key_id.as_deref() {
@@ -104,15 +104,28 @@ pub static JWT_CONFIG: Lazy<JwtConfig> = Lazy::new(|| {
     config
 });
 
-fn load_or_generate_secret() -> String {
-    let secret_path = format!("{JWKS_DIR}/secret.key");
+/// The HMAC secret, generated on a keyring that has none. An existing secret
+/// is never replaced: when several replicas start together on a fresh
+/// keyring, the first publication wins and the others load it, so every
+/// replica signs with the same secret.
+fn load_or_generate_secret(root: &Path) -> String {
+    let path = root.join(SECRET_FILE);
+    if let Ok(secret) = fs::read_to_string(&path) {
+        return secret;
+    }
 
-    fs::read_to_string(&secret_path).unwrap_or_else(|_| {
-        fs::create_dir_all(JWKS_DIR).expect("Unable to create JWKS directory");
-        let secret = pw::Generator::new(512).lowercase().digits().generate();
-        fs::write(secret_path, &secret).expect("Unable to write secret key");
-        secret
-    })
+    let secret = pw::Generator::new(512).lowercase().digits().generate();
+    match jwt_keyring::create_once(root, SECRET_FILE, secret.as_bytes()) {
+        Ok(()) => secret,
+        // Another replica published the secret first: sign with the same one.
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            fs::read_to_string(&path).expect("read the JWT HMAC secret another start published")
+        }
+        Err(error) => panic!(
+            "Unable to write the JWT HMAC secret '{}': {error}",
+            path.display()
+        ),
+    }
 }
 
 pub fn init() {
@@ -121,4 +134,54 @@ pub fn init() {
 
 pub fn jwt_config() -> &'static JwtConfig {
     &JWT_CONFIG
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Replicas that share one keyring volume can start together on a fresh
+    /// keyring. Threads stand in for them: the secret has no in-process lock,
+    /// so they race on the filesystem exactly as processes do.
+    #[test]
+    fn racing_starts_on_a_fresh_keyring_publish_one_secret() {
+        const STARTS: usize = 8;
+        let root =
+            std::env::temp_dir().join(format!("stargate-jwt-secret-{}", ulid::Ulid::generate()));
+        let barrier = std::sync::Barrier::new(STARTS);
+        let secrets: Vec<_> = std::thread::scope(|scope| {
+            let starts: Vec<_> = (0..STARTS)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        load_or_generate_secret(&root)
+                    })
+                })
+                .collect();
+            starts
+                .into_iter()
+                .map(|start| start.join().unwrap())
+                .collect()
+        });
+
+        assert!(!secrets[0].is_empty());
+        assert!(secrets.iter().all(|secret| secret == &secrets[0]));
+        assert_eq!(
+            fs::read_to_string(root.join(SECRET_FILE)).unwrap(),
+            secrets[0],
+            "the published secret is complete"
+        );
+        assert_eq!(
+            load_or_generate_secret(&root),
+            secrets[0],
+            "a later start loads the published secret"
+        );
+
+        let entries: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(entries, [SECRET_FILE], "no staging file is left behind");
+        fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -10,6 +10,9 @@ use std::process::{Command, Output};
 
 /// Run `test` (its full path, matched with `--exact`) in a child process
 /// configured by `configure`, and wait for it to exit.
+///
+/// A test path no test carries would run nothing and exit successfully, so the
+/// helper fails unless the child reports exactly one test.
 pub(crate) fn run(test: &str, configure: impl FnOnce(&mut Command)) -> Output {
     let dir = std::env::temp_dir().join(format!("stargate-child-test-{}", ulid::Ulid::generate()));
     fs::create_dir(&dir).expect("create the child's working directory");
@@ -21,6 +24,12 @@ pub(crate) fn run(test: &str, configure: impl FnOnce(&mut Command)) -> Output {
     configure(&mut child);
     let output = child.output().expect("run the child test");
     fs::remove_dir_all(&dir).expect("remove the child's working directory");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
+        "'{test}' did not run exactly one test in the child process:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
     output
 }
 
@@ -59,5 +68,11 @@ mod tests {
             !Path::new(child_dir).exists(),
             "removed after the child exits"
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "conf::child_test::tests::no_such_test")]
+    fn a_child_that_runs_no_test_fails_the_parent() {
+        super::run("conf::child_test::tests::no_such_test", |_| {});
     }
 }
