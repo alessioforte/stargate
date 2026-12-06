@@ -60,12 +60,14 @@ async fn registration_races(router: &Router, admin: (&str, &str)) {
     revise_session(&sid, |record| record.client_ids.clear()).await;
     registry::revoke_session(&sid).await.unwrap();
 
+    let generation = super::login_generation(&user).await;
     let pause = Pause::new(Stage::Registration);
     let login = pause.scope(issuance::start_user_session(
         user.clone(),
         chrono::Utc::now().timestamp() as usize,
         Some(&org.id),
         vec!["pwd".into()],
+        &generation,
     ));
     let remove = async {
         pause.wait().await;
@@ -307,12 +309,14 @@ async fn revocation_during_publication(router: &Router, admin: (&str, &str)) {
 /// the user meanwhile finds it, and the login fails.
 async fn revocation_during_registration() {
     let user = create_user().await;
+    let generation = super::login_generation(&user).await;
     let pause = Pause::new(Stage::Indexed);
     let login = pause.scope(issuance::start_user_session(
         user.clone(),
         chrono::Utc::now().timestamp() as usize,
         None,
         vec!["pwd".into()],
+        &generation,
     ));
     let revoke = async {
         pause.wait().await;

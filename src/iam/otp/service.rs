@@ -60,11 +60,13 @@ pub(crate) async fn start_passwordless_email_otp(
         config,
         pepper.as_bytes(),
     )?;
+    let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id).await?;
     let challenge = StoredOtpChallenge {
         user_id: user.id.clone(),
         method: OtpMethod::Email,
         purpose: DEFAULT_PASSWORDLESS_PURPOSE.to_string(),
         record: issued.record.clone(),
+        login_generation: Some(generation),
     };
     let response = challenge_response(&challenge);
     spawn_passwordless_challenge(user, challenge, issued, now);
@@ -103,7 +105,14 @@ fn spawn_passwordless_challenge(
 pub(crate) async fn complete_passwordless_email_otp(
     challenge_id: &str,
     code: &str,
-) -> Result<(db::ent::User, usize), ErrorResponse> {
+) -> Result<
+    (
+        db::ent::User,
+        usize,
+        crate::iam::auth::login_generation::LoginGeneration,
+    ),
+    ErrorResponse,
+> {
     validate_challenge_id(challenge_id)?;
     validate_code(code)?;
 
@@ -116,15 +125,22 @@ pub(crate) async fn complete_passwordless_email_otp(
         VerifiedChallenge::Valid(challenge) => challenge,
         VerifiedChallenge::Rejected(result) => return Err(verification_error(result)),
     };
+    let generation = challenge
+        .login_generation
+        .clone()
+        .ok_or_else(invalid_or_expired_code)?;
 
     let user = crate::data::db::get_user_by_id(&challenge.user_id)
         .await
         .map_err(ErrorResponse::internal)?
         .ok_or_else(invalid_or_expired_code)?;
     ensure_passwordless_session_allowed(&user).await?;
+    if !generation.is_current(&user.id).await? {
+        return Err(invalid_or_expired_code());
+    }
 
     let auth_time = chrono::Utc::now().timestamp() as usize;
-    Ok((user, auth_time))
+    Ok((user, auth_time, generation))
 }
 
 /// Whether the user can verify an email code in a signed-in session, which
@@ -193,6 +209,7 @@ async fn start_email_login_mfa(
         method,
         purpose: DEFAULT_MFA_PURPOSE.to_string(),
         record: issued.record.clone(),
+        login_generation: None,
     };
     let response = challenge_response(&challenge);
     let pending = PendingMfaLogin {
@@ -312,6 +329,7 @@ async fn start_email_mfa_challenge(
         method: OtpMethod::Email,
         purpose: purpose.to_string(),
         record: issued.record.clone(),
+        login_generation: None,
     };
     let response = challenge_response(&challenge);
     let key = mfa_challenge_key(&user.id, &response.challenge_id);
@@ -529,12 +547,13 @@ mod tests {
                         method: known.method,
                         purpose: DEFAULT_PASSWORDLESS_PURPOSE.to_string(),
                         record: issued.record,
+                        login_generation: stored.login_generation.clone(),
                     },
                     Some(300),
                 )
                 .await
                 .unwrap();
-            let (user, _) = complete_passwordless_email_otp(&challenge_id, &issued.code)
+            let (user, _, _) = complete_passwordless_email_otp(&challenge_id, &issued.code)
                 .await
                 .unwrap();
             assert_eq!(user.email, known_email);

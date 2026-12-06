@@ -390,15 +390,27 @@ pub async fn end_token_session(claims: &jwt::Claims) -> Result<(), StoreError> {
 
 /// Delete the user's indexed sessions and notify linked clients when their
 /// records are readable. A session registered meanwhile keeps its index entry,
-/// because only the observed fields are removed.
+/// because only the observed fields are removed. The marker keeps fencing
+/// in-flight authentications; `generation_ttl_secs` lets it expire once the
+/// user no longer exists.
 pub async fn revoke_all_sessions(user_id: &str) -> Result<usize, StoreError> {
+    revoke_all_sessions_with_generation_ttl(user_id, None).await
+}
+
+pub(crate) async fn revoke_all_sessions_with_generation_ttl(
+    user_id: &str,
+    generation_ttl_secs: Option<u64>,
+) -> Result<usize, StoreError> {
     with_revocation_retries(without_security_budget(async {
         let store = use_store();
         let key = index_key(user_id);
         let mut revoked = 0;
         let mut records = Vec::new();
         let mut confirmations = RevocationConfirmations::default();
-        confirmations.record(crate::iam::auth::login_generation::invalidate(user_id).await)?;
+        confirmations.record(
+            crate::iam::auth::login_generation::invalidate_with_ttl(user_id, generation_ttl_secs)
+                .await,
+        )?;
         for sid in store.hkeys(&key).await? {
             let (record, counted) = revocable(&sid).await?;
             if record
@@ -538,13 +550,27 @@ pub struct AuthenticatedSession {
 pub async fn authenticated_session(
     token: Option<String>,
 ) -> Result<AuthenticatedSession, ErrorResponse> {
+    let claims = session_claims(token)?;
+    authenticated_session_from_claims(claims).await
+}
+
+/// Verify the session access token itself, before any live state is read.
+/// Callers that must fence their work with the login generation read it after
+/// this and before [`authenticated_session_from_claims`].
+pub(crate) fn session_claims(token: Option<String>) -> Result<jwt::Claims, ErrorResponse> {
     let invalid = || ErrorResponse::new(ErrorCode::AuthTokenInvalid);
-
     let token = token.ok_or_else(|| ErrorResponse::new(ErrorCode::AuthTokenMissing))?;
-
-    let claims = jwt_config()
+    jwt_config()
         .validate_session_access_token(&token)
-        .map_err(|_| invalid())?;
+        .map_err(|_| invalid())
+}
+
+/// The live state behind verified session claims: revocation marker, subject
+/// and user. The claims must come from [`session_claims`].
+pub(crate) async fn authenticated_session_from_claims(
+    claims: jwt::Claims,
+) -> Result<AuthenticatedSession, ErrorResponse> {
+    let invalid = || ErrorResponse::new(ErrorCode::AuthTokenInvalid);
 
     if crate::iam::auth::revocation::is_revoked(&claims).await? {
         return Err(invalid());

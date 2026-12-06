@@ -2,6 +2,7 @@ use crate::web::request::RequestExt;
 mod code_replay;
 mod concurrency;
 mod console_flow;
+mod creation_fence;
 #[cfg(feature = "redis")]
 mod delayed_publication;
 mod delegated;
@@ -45,6 +46,12 @@ async fn create_user() -> User {
     )
     .await
     .unwrap()
+}
+
+async fn login_generation(user: &User) -> crate::iam::auth::login_generation::LoginGeneration {
+    crate::iam::auth::login_generation::LoginGeneration::read(&user.id)
+        .await
+        .unwrap()
 }
 
 fn bearer(token: &str) -> String {
@@ -129,6 +136,7 @@ async fn start_session(user: &User, org_id: Option<&str>) -> (String, String, St
         chrono::Utc::now().timestamp() as usize,
         org_id,
         vec!["pwd".into()],
+        &login_generation(user).await,
     )
     .await
     .unwrap();

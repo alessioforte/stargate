@@ -1,5 +1,5 @@
 use crate::err::{ErrorCode, ErrorResponse};
-use crate::iam::sess::registry::authenticated_session;
+use crate::iam::sess::registry::{authenticated_session, authenticated_session_from_claims};
 use crate::web::request::RequestExt;
 use axum::Json;
 use axum::extract::Request;
@@ -92,7 +92,15 @@ pub async fn put_session_organization(req: Request) -> Result<Response, ErrorRes
     let secure = req.is_https();
     let body = crate::web::body::json_body::<SwitchOrganizationRequest>(req).await?;
 
-    let session = authenticated_session(token).await?;
+    // Read the fence before loading the live session: a full revocation after
+    // this point must also catch the session this switch is about to create.
+    let claims = crate::iam::sess::registry::session_claims(token)?;
+    let user_id = claims
+        .sub_id
+        .clone()
+        .ok_or_else(|| ErrorResponse::new(ErrorCode::AuthTokenInvalid))?;
+    let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user_id).await?;
+    let session = authenticated_session_from_claims(claims).await?;
 
     // Fork: the old sid stays alive until its TTL, so previously issued
     // tokens keep their org context; membership is validated inside the
@@ -111,6 +119,7 @@ pub async fn put_session_organization(req: Request) -> Result<Response, ErrorRes
         auth_time,
         Some(&body.org_id),
         record.amr,
+        &generation,
         secure,
     )
     .await

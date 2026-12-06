@@ -120,7 +120,7 @@ pub(crate) async fn verify_stored_challenge(
         }
 
         return if result == ::otp::MessageOtpVerification::Valid {
-            Ok(VerifiedChallenge::Valid(next))
+            Ok(VerifiedChallenge::Valid(Box::new(next)))
         } else {
             Ok(VerifiedChallenge::Rejected(result))
         };
@@ -229,6 +229,7 @@ mod tests {
                     method: OtpMethod::Email,
                     purpose: "login".to_string(),
                     record: issued.record.clone(),
+                    login_generation: None,
                 },
                 Some(ttl_seconds),
             )

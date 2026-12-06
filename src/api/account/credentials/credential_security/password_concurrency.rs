@@ -175,6 +175,7 @@ async fn mfa_races(hash: &str) {
                 method: OtpMethod::Email,
                 purpose: DEFAULT_MFA_PURPOSE.into(),
                 record: issued.record,
+                login_generation: None,
             },
             auth_time: now as usize,
             requested_org_id: None,
