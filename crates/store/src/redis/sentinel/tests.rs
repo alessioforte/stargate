@@ -1,7 +1,7 @@
 use super::*;
 use crate::redis::pool::RedisPool;
 use crate::{RedisReplicationConfig, RedisStore, Transaction, keys};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicUsize, Ordering};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, JoinSet};
@@ -10,6 +10,7 @@ struct Server {
     port: u16,
     task: JoinHandle<()>,
     active: Arc<AtomicUsize>,
+    opened: Arc<AtomicUsize>,
 }
 
 impl Drop for Server {
@@ -45,12 +46,15 @@ impl Server {
         let reply = Arc::new(reply);
         let active = Arc::new(AtomicUsize::new(0));
         let count = active.clone();
+        let opened = Arc::new(AtomicUsize::new(0));
+        let total = opened.clone();
         let task = tokio::spawn(async move {
             let mut workers = JoinSet::new();
             loop {
                 tokio::select! {
                     result = listener.accept() => {
                         let (socket, _) = result.unwrap();
+                        total.fetch_add(1, Ordering::SeqCst);
                         let reply = reply.clone(); let count = count.clone();
                         workers.spawn(async move {
                             count.fetch_add(1, Ordering::SeqCst);
@@ -68,7 +72,12 @@ impl Server {
                 }
             }
         });
-        Self { port, task, active }
+        Self {
+            port,
+            task,
+            active,
+            opened,
+        }
     }
 
     fn client(&self) -> redis::Client {
@@ -187,7 +196,7 @@ async fn a_discovery_pass_does_not_retry_the_same_failed_address() {
 
 #[tokio::test]
 async fn connect_timeout_covers_sentinel_and_discovered_primary_handshakes() {
-    let slow = Duration::from_millis(100);
+    let slow = Duration::from_millis(500);
     for slow_sentinel in [true, false] {
         let primary = Server::new(if slow_sentinel { Duration::ZERO } else { slow }, |args| {
             Some(standard(args))
@@ -199,7 +208,7 @@ async fn connect_timeout_covers_sentinel_and_discovered_primary_handshakes() {
             if slow_sentinel { slow } else { Duration::ZERO },
         )
         .await;
-        for (timeout_ms, success) in [(25, false), (400, true)] {
+        for (timeout_ms, success) in [(150, false), (1000, true)] {
             let config = RedisPoolConfig::new(1)
                 .with_connection_timeout(Some(Duration::from_millis(timeout_ms)));
             let pool = RedisPool::sentinel(nodes(&sentinel), config).unwrap();
@@ -216,7 +225,7 @@ async fn connect_timeout_covers_sentinel_and_discovered_primary_handshakes() {
 
 #[tokio::test]
 async fn a_rediscovered_primary_uses_the_configured_connect_timeout() {
-    for (timeout_ms, success) in [(25, false), (400, true)] {
+    for (timeout_ms, success) in [(150, false), (1000, true)] {
         let primary = Server::new(Duration::ZERO, |args| Some(standard(args))).await;
         let port = Arc::new(AtomicU16::new(primary.port));
         let sentinel = sentinel(port.clone(), Duration::ZERO).await;
@@ -228,7 +237,7 @@ async fn a_rediscovered_primary_uses_the_configured_connect_timeout() {
             .await
             .unwrap();
         let replacement =
-            Server::new(Duration::from_millis(100), |args| Some(standard(args))).await;
+            Server::new(Duration::from_millis(500), |args| Some(standard(args))).await;
         port.store(replacement.port, Ordering::SeqCst);
         drop(primary);
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -619,13 +628,16 @@ async fn polling_leaves_a_reachable_old_master_and_ignores_stale_sentinels() {
     port.store(old.port, Ordering::SeqCst);
     tokio::time::timeout(Duration::from_secs(1), async {
         loop {
-            let value: String = redis::cmd("GET")
+            // The promotion may invalidate a GET already in flight; this
+            // probe starts a new read rather than assuming a reply is retained.
+            match redis::cmd("GET")
                 .arg("session")
-                .query_async(&mut connections[0])
+                .query_async::<String>(&mut connections[0])
                 .await
-                .unwrap();
-            if value == "old" {
-                break;
+            {
+                Ok(value) if value == "old" => break,
+                Ok(value) => assert_eq!(value, "new"),
+                Err(error) => assert!(error.is_connection_dropped(), "{error}"),
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -713,4 +725,201 @@ async fn an_epoch_read_crossing_a_promotion_cannot_attach_the_new_epoch_to_the_o
         .unwrap();
     assert_eq!(next.address, ("127.0.0.1".into(), 6380));
     assert_eq!(next.epoch, 2);
+}
+
+async fn resettable_sentinel(port: Arc<AtomicU16>, epoch: Arc<AtomicU64>) -> Server {
+    Server::new(Duration::ZERO, move |args| {
+        Some(if args[0] != "SENTINEL" {
+            standard(args)
+        } else if args[1] == "master" {
+            format!(
+                "*2\r\n+config-epoch\r\n:{}\r\n",
+                epoch.load(Ordering::SeqCst)
+            )
+        } else {
+            format!("*2\r\n+127.0.0.1\r\n:{}\r\n", port.load(Ordering::SeqCst))
+        })
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_majority_epoch_reset_recovers_on_the_same_or_a_new_address_in_discovery_and_monitor() {
+    for monitor in [false, true] {
+        for new_address in [false, true] {
+            let old = Server::new(Duration::ZERO, |args| Some(standard(args))).await;
+            let new = Server::new(Duration::ZERO, |args| Some(standard(args))).await;
+            let port = Arc::new(AtomicU16::new(old.port));
+            let epoch = Arc::new(AtomicU64::new(5));
+            let first = resettable_sentinel(port.clone(), epoch.clone()).await;
+            let second = resettable_sentinel(port.clone(), epoch.clone()).await;
+            let third = resettable_sentinel(port.clone(), epoch.clone()).await;
+            let mut nodes = nodes(&first);
+            nodes.sentinels.extend([second.client(), third.client()]);
+            let config = AsyncConnectionConfig::new();
+            let sentinel = Arc::new(Sentinel::new(nodes, &RedisPoolConfig::new(1)).unwrap());
+            let link = sentinel.discover(config.clone()).await.unwrap();
+            assert_eq!(sentinel.snapshot().1.unwrap().epoch, 5);
+            if monitor {
+                sentinel.start_monitor();
+            }
+            port.store(
+                if new_address { new.port } else { old.port },
+                Ordering::SeqCst,
+            );
+            epoch.store(0, Ordering::SeqCst);
+            if monitor {
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while sentinel.snapshot().1.unwrap().epoch != 0 {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                })
+                .await
+                .expect("monitor must accept a majority-confirmed epoch reset");
+            }
+            // Losing a data socket must not require restarting the pool.
+            link.close();
+            let replacement = sentinel.discover(config).await.unwrap();
+            replacement
+                .send(async |connection| redis::cmd("PING").query_async::<()>(connection).await)
+                .await
+                .unwrap();
+            assert_eq!(
+                sentinel.snapshot().1.unwrap(),
+                Announcement {
+                    address: ("127.0.0.1".into(), port.load(Ordering::SeqCst)),
+                    epoch: 0,
+                }
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_epoch_reset_needs_a_configured_majority_and_is_vetoed_by_any_current_epoch() {
+    // Lower epochs from a minority, an equal-epoch veto, and a higher-epoch veto.
+    for other_epoch in [None, Some(5), Some(6)] {
+        let old = Server::new(Duration::ZERO, |args| Some(standard(args))).await;
+        let new = Server::new(Duration::ZERO, |args| Some(standard(args))).await;
+        let port = Arc::new(AtomicU16::new(new.port));
+        let low = Arc::new(AtomicU64::new(0));
+        let first = resettable_sentinel(port.clone(), low.clone()).await;
+        let second = resettable_sentinel(port.clone(), low).await;
+        let missing = Server::new(Duration::ZERO, |_| None).await;
+        let veto = resettable_sentinel(
+            Arc::new(AtomicU16::new(old.port)),
+            Arc::new(AtomicU64::new(other_epoch.unwrap_or(5))),
+        )
+        .await;
+        let mut nodes = nodes(&first);
+        // Two lower replies are a majority, but the third seed can veto them.
+        // With only one lower reply, two unreachable seeds supply no votes.
+        nodes.sentinels.extend(if other_epoch.is_some() {
+            [second.client(), veto.client()]
+        } else {
+            [missing.client(), missing.client()]
+        });
+        let sentinel = Arc::new(Sentinel::new(nodes, &RedisPoolConfig::new(1)).unwrap());
+        let previous = Announcement {
+            address: ("127.0.0.1".into(), old.port),
+            epoch: 5,
+        };
+        assert!(sentinel.observe(0, &previous, 0));
+        assert!(sentinel.accepted_address(0).await.is_err());
+        assert_eq!(sentinel.snapshot().1.unwrap(), previous);
+        sentinel.start_monitor();
+        tokio::time::sleep(POLL_INTERVAL * 2).await;
+        // A higher reply may advance the state but a lower reply never wins.
+        assert!(sentinel.snapshot().1.unwrap().epoch >= 5);
+        assert_eq!(new.active.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[tokio::test]
+async fn a_missing_seed_does_not_veto_a_majority_reset_or_allow_old_inflight_replies() {
+    let primary = Server::new(Duration::ZERO, |args| Some(standard(args))).await;
+    let port = Arc::new(AtomicU16::new(primary.port));
+    let epoch = Arc::new(AtomicU64::new(0));
+    let first = resettable_sentinel(port.clone(), epoch.clone()).await;
+    let second = resettable_sentinel(port, epoch).await;
+    let missing = Server::new(Duration::ZERO, |_| None).await;
+    let mut nodes = nodes(&first);
+    nodes.sentinels.extend([second.client(), missing.client()]);
+    let sentinel = Sentinel::new(nodes, &RedisPoolConfig::new(1)).unwrap();
+    let previous = Announcement {
+        address: ("127.0.0.1".into(), primary.port),
+        epoch: 5,
+    };
+    assert!(sentinel.observe(0, &previous, 0));
+    let reset = sentinel.accepted_address(0).await.unwrap().unwrap();
+    assert_eq!(reset.epoch, 0);
+    assert!(
+        !sentinel.observe(0, &previous, 0),
+        "a pre-reset reply must not restore the retired epoch"
+    );
+    assert_eq!(sentinel.snapshot().1.unwrap(), reset);
+}
+
+#[tokio::test]
+async fn monitor_reuses_its_sentinel_connection_across_polls() {
+    let primary = Server::new(Duration::ZERO, |args| Some(standard(args))).await;
+    let seed = sentinel(Arc::new(AtomicU16::new(primary.port)), Duration::ZERO).await;
+    let sentinel = Arc::new(Sentinel::new(nodes(&seed), &RedisPoolConfig::new(1)).unwrap());
+    sentinel.start_monitor();
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while sentinel.snapshot().1.is_none() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(POLL_INTERVAL * 3).await;
+    assert_eq!(seed.opened.load(Ordering::SeqCst), 1);
+    assert_eq!(seed.active.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_failed_or_timed_out_poll_discards_the_connection_before_reconnecting() {
+    let fail = Arc::new(AtomicBool::new(false));
+    let silent = Arc::new(AtomicBool::new(false));
+    let seed = Server::new(Duration::ZERO, {
+        let (fail, silent) = (fail.clone(), silent.clone());
+        move |args| {
+            if args[0] != "SENTINEL" {
+                return Some(standard(args));
+            }
+            if fail.swap(false, Ordering::SeqCst) {
+                return None;
+            }
+            Some(if silent.load(Ordering::SeqCst) {
+                String::new()
+            } else if args[1] == "master" {
+                "*2\r\n+config-epoch\r\n:0\r\n".into()
+            } else {
+                "*2\r\n+127.0.0.1\r\n:6379\r\n".into()
+            })
+        }
+    })
+    .await;
+    let mut connection = None;
+    let client = seed.client();
+    let config = AsyncConnectionConfig::new();
+    let timeout = Duration::from_millis(150);
+    for error in [&fail, &silent] {
+        Sentinel::poll_address(&client, "sessions", &config, timeout, &mut connection)
+            .await
+            .unwrap();
+        error.store(true, Ordering::SeqCst);
+        assert!(
+            Sentinel::poll_address(&client, "sessions", &config, timeout, &mut connection)
+                .await
+                .is_err()
+        );
+        assert!(connection.is_none());
+        error.store(false, Ordering::SeqCst);
+    }
+    Sentinel::poll_address(&client, "sessions", &config, timeout, &mut connection)
+        .await
+        .unwrap();
+    assert_eq!(seed.opened.load(Ordering::SeqCst), 3);
 }

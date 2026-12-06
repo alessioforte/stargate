@@ -139,12 +139,31 @@ Redis replication remains asynchronous and Sentinel failover requires a quorum.
 A primary isolated from Sentinels and replicas but still reachable by Stargate
 is abandoned even while its sockets keep answering. Once the pool is first
 used, one shared monitor polls every configured Sentinel independently every
-500ms, with the Sentinel credentials and TLS settings. Each poll resolves the
-address and checks its `SENTINEL master` configuration epoch; an older epoch
-cannot restore the previous primary, even when it still reports `ROLE master`.
+500ms, with the Sentinel credentials and TLS settings. Each seed keeps one
+connection across polls, discarding it on an error or timeout and reconnecting
+on the next tick. Each poll resolves the address and checks its `SENTINEL master`
+configuration epoch; a lone older epoch cannot restore the previous primary,
+even when it still reports `ROLE master`.
 A newer announcement immediately invalidates all old-primary sockets, including
 idle and confirmation sockets, before attempting to open the replacement.
 Polling recovers missed changes without depending on Pub/Sub delivery.
+
+If Sentinel configuration is lost (for example after recreating its pods without
+persistent state), a lower epoch can be accepted by both discovery and the
+monitor. This requires a fresh query of every configured Sentinel: a strict
+majority must reply with lower epochs, and no reply may have an equal or higher
+epoch. Missing or unknown seeds supply no vote. Stargate adopts the highest
+of the lower epochs and still verifies `ROLE` before using a new data socket.
+An insufficient majority keeps the existing sockets and epoch; after a socket
+is lost, discovery fails until the condition is satisfied. Replies already in
+flight before a confirmed reset cannot restore the retired epoch.
+
+This rule protects against a stale minority but cannot distinguish a genuine
+reset from a reachable stale majority while the Sentinel with the latest
+configuration is unreachable. That majority can restore an isolated server
+that still reports `ROLE master`. Keep Sentinel configurations persistent and
+retain the Redis replica write limits and revocation confirmations described
+below to limit this residual partition risk.
 
 With the default 250ms connect timeout, no new command is dispatched through the
 old primary later than **750ms after the first announcement**, provided at least
@@ -168,7 +187,7 @@ Readiness stays independent of Redis. During discovery failures, traffic checks
 follow `on_store_error` and security state fails closed with `503`, as for the
 other topologies. The [failure bench](redis-failure-bench.md) includes primary
 crash, silent-primary and isolated-primary scenarios on one primary, two replicas and three
-Sentinels. Both verify session retention, confirmed logout, traffic budgets,
+Sentinels. These scenarios verify session retention, confirmed logout, traffic budgets,
 recovery after the first Sentinel announcement of the new primary, and that
 Stargate leaves no connections or write attempts on the returning old primary.
 Sentinel can announce a promotion later than the new primary starts accepting
@@ -181,7 +200,7 @@ write as their reference.
 
 | Setting | Default | Bounds |
 | --- | --- | --- |
-| `REDIS_CONNECT_TIMEOUT_MS` | 250 | Opening one connection: TCP, TLS and authentication. Every Cluster node, Sentinel and discovered primary connection. |
+| `REDIS_CONNECT_TIMEOUT_MS` | 250 | Opening one connection: TCP, TLS and authentication. Every Cluster node, Sentinel and discovered primary connection; also the entire Sentinel poll. |
 | Response timeout | 5 s | Waiting for one reply. Also bounds Cluster command retries and Sentinel discovery. |
 | `ingress.timeout` | 250 ms | All traffic checks of one request ([config](config-v1.md)). |
 | `REDIS_SECURITY_TIMEOUT_MS` | 1000 | All security-state commands of one request, ingress included. |

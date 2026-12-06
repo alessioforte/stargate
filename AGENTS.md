@@ -168,8 +168,12 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   `REDIS_SENTINEL_URLS`, verifies `ROLE` and closes every old-primary socket
   when discovery changes primary. Reconnection, `READONLY` and `NOREPLICAS` resolve again.
   After first use, a shared monitor polls every Sentinel independently every 500 ms,
-  checking the address and `SENTINEL master` configuration epoch so lagging Sentinels
-  cannot restore an older primary. New announcements close all old sockets before
+  reusing one connection per seed until an error or timeout. It checks the address
+  and `SENTINEL master` configuration epoch so a stale minority cannot restore an
+  older primary. Discovery and the monitor accept a lower epoch only after a fresh
+  round where a majority of configured Sentinels replies with lower epochs and
+  none with an equal or higher epoch; missing seeds supply no vote. New data
+  sockets still require `ROLE`. New announcements close all old sockets before
   a replacement opens. With the default 250 ms connect timeout, no new command goes
   to the old primary after 750 ms from the first announcement, provided an updated
   Sentinel answers within that timeout; the full poll shares it. For timeout T the
@@ -189,7 +193,8 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   Node sockets use the same
   capability checks, TLS and credentials as standalone sockets. The positive
   `REDIS_CONNECT_TIMEOUT_MS` (default 250) bounds opening each socket, including
-  TCP, TLS and authentication; request budgets also include that wait. The response
+  TCP, TLS and authentication, and the entire Sentinel poll; request budgets
+  also include that wait. The response
   timeout remains 5s and also bounds cluster retries. Silent sockets are probed
   before reuse after a second without replies, and replaced if the probe fails or
   stays unanswered for another second. RESP3 disconnect notifications invalidate
@@ -1301,7 +1306,7 @@ the same logical columns on PostgreSQL and SQLite.
 | `REDIS_SENTINEL_URLS` / `_MASTER` | - | Required Sentinel seed URLs and monitored service name in sentinel mode |
 | `REDIS_SENTINEL_USERNAME` / `_PASSWORD` / `_CA_FILE` | - | Separate Sentinel credentials and private TLS roots; CA requires rediss:// seeds |
 | `REDIS_URL` | redis://localhost:6379 | One endpoint, or comma-separated seed URLs in cluster mode; `rediss://` verifies TLS |
-| `REDIS_CONNECT_TIMEOUT_MS` | 250 | Positive milliseconds for each connection opening, TCP/TLS/authentication included; request budgets also apply |
+| `REDIS_CONNECT_TIMEOUT_MS` | 250 | Positive milliseconds for each connection opening (TCP/TLS/authentication) and the entire Sentinel poll; request budgets also apply |
 | `REDIS_KEY_PREFIX` | empty | Literal prefix before the `stargate:v1:` schema root, including limiter Lua keys; braces are rejected; excludes audit stream names. Coordinate changes across replicas (`docs/redis-keys.md`). |
 | `REDIS_POOL_SIZE` | 4 | Positive connections per Redis pool; invalid values stop startup |
 | `REDIS_USERNAME` / `REDIS_PASSWORD`                                                    | -                                      | Optional ACL credentials, passed without URL encoding; cannot be combined with URL credentials                                      |

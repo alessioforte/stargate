@@ -1792,19 +1792,21 @@ def scenario_sentinel_isolated(ctx, require_replica):
     cluster.isolate_primary(victim, require_replica)
     require(cluster.data_cli(victim, "EXISTS", subject) == "1", "old master lost the session")
     promoted = wait_promotion(cluster, replica)
+    require(request(peer.url("/account/logout"), "DELETE", token=revoked)[0] == 200,
+            "logout on the promoted primary failed")
+    written = time.monotonic()
     announced = observer.wait()
+    wait_until(lambda: request(server.url("/account/profile"), token=revoked)[0] == 401,
+               max(0, announced + 0.750 - time.monotonic()) + HTTP_MARGIN_MS / 1000,
+               "a revocation on the new primary stayed invisible after the announcement", interval=0.01)
+    visible = time.monotonic()
+    require(visible - announced <= 0.750 + HTTP_MARGIN_MS / 1000,
+            "revocation exceeded the polling bound from the announcement")
     # No warm-up on an idle pool slot is needed to abandon it.
     wait_until(lambda: cluster.primary_unused(victim), 1, "old primary sockets were not closed", interval=0.01)
     detected = time.monotonic()
     require(detected - announced <= 0.750 + HTTP_MARGIN_MS / 1000,
             f"old-primary sockets exceeded the polling bound: {detected - announced:.3f}s")
-    require(request(peer.url("/account/logout"), "DELETE", token=revoked)[0] == 200,
-            "logout on the promoted primary failed")
-    written = time.monotonic()
-    wait_until(lambda: request(server.url("/account/profile"), token=revoked)[0] == 401,
-               0.750, "a revocation on the new primary stayed invisible", interval=0.01)
-    visible = time.monotonic()
-    require(visible - written <= 0.750 + HTTP_MARGIN_MS / 1000, "revocation exceeded the polling bound")
     require(cluster.data_cli(victim, "EXISTS", subject) == "1", "partition did not retain stale session state")
     require(cluster.cli(replica, "EXISTS", subject) == "0", "logout missed the new primary")
     # ACL violations detect attempted writes too, including rejected commands.
@@ -1832,9 +1834,10 @@ def scenario_sentinel_isolated(ctx, require_replica):
         "recovery_reference": "first_sentinel_announcement",
         "recovery_by_endpoint_ms": times,
         "old_primary_closed_ms": round((detected - announced) * 1000),
-        "revocation_visible_ms": round((visible - written) * 1000),
+        "revocation_visible_ms": round((visible - announced) * 1000),
         "failover_timestamps": {"fault": fault, "writes_accepted": promoted,
-                                "first_announcement": announced, "sentinel_announcements": observer.snapshot()},
+                                "first_announcement": announced, "revocation_written": written,
+                                "sentinel_announcements": observer.snapshot()},
     }
 
 

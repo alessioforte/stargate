@@ -4,6 +4,7 @@
 use super::link::{Connector, Link};
 use super::pool::RedisPoolConfig;
 use futures_util::{StreamExt, stream::FuturesUnordered};
+use redis::aio::MultiplexedConnection;
 use redis::{AsyncConnectionConfig, ConnectionAddr, RedisError, RedisResult, Value};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -31,6 +32,7 @@ pub(super) struct Sentinel {
 #[derive(Default)]
 struct State {
     preferred: usize,
+    era: u64,
     primary: Option<Announcement>,
     links: Vec<Weak<Link>>,
 }
@@ -94,32 +96,50 @@ impl Sentinel {
             let timeout = self.poll_timeout;
             let weak = Arc::downgrade(self);
             tokio::spawn(async move {
-                let mut watchers: FuturesUnordered<_> = nodes
-                    .sentinels
-                    .iter()
-                    .enumerate()
-                    .map(|(index, client)| {
-                        let weak = weak.clone();
-                        let config = &config;
-                        let service = &nodes.service;
-                        async move {
-                            let mut ticks = tokio::time::interval(POLL_INTERVAL);
-                            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                            loop {
-                                ticks.tick().await;
-                                let primary =
-                                    Self::query_address(client, service, config, timeout).await;
-                                let Some(sentinel) = weak.upgrade() else {
-                                    break;
-                                };
-                                if let Ok(Some(primary)) = primary {
-                                    sentinel.observe(index, &primary);
-                                }
+                let mut connections = vec![None; nodes.sentinels.len()];
+                let mut ticks = tokio::time::interval(POLL_INTERVAL);
+                ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    ticks.tick().await;
+                    let Some(sentinel) = weak.upgrade() else {
+                        break;
+                    };
+                    let (era, primary) = sentinel.snapshot();
+                    drop(sentinel);
+                    let mut replies = vec![None; nodes.sentinels.len()];
+                    let mut polls: FuturesUnordered<_> = connections
+                        .iter_mut()
+                        .enumerate()
+                        .map(|(index, connection)| {
+                            let client = &nodes.sentinels[index];
+                            let config = &config;
+                            let service = &nodes.service;
+                            async move {
+                                (
+                                    index,
+                                    Self::poll_address(
+                                        client, service, config, timeout, connection,
+                                    )
+                                    .await,
+                                )
                             }
+                        })
+                        .collect();
+                    while let Some((index, result)) = polls.next().await {
+                        if let Ok(Some(primary)) = result {
+                            let Some(sentinel) = weak.upgrade() else {
+                                return;
+                            };
+                            sentinel.observe(index, &primary, era);
+                            replies[index] = Some(primary);
                         }
-                    })
-                    .collect();
-                while watchers.next().await.is_some() {}
+                    }
+                    if let Some(sentinel) = weak.upgrade()
+                        && let Some(primary) = primary
+                    {
+                        sentinel.reset_epoch(era, &primary, &replies);
+                    }
+                }
             })
             .abort_handle()
         });
@@ -152,8 +172,8 @@ impl Sentinel {
             let mut unknown = 0;
             let mut attempted = HashSet::new();
             for offset in 0..self.nodes.sentinels.len() {
-                let mut index = (preferred + offset) % self.nodes.sentinels.len();
-                let address = self.address(index).await;
+                let index = (preferred + offset) % self.nodes.sentinels.len();
+                let address = self.accepted_address(index).await;
                 let mut address = match address {
                     Ok(Some(address)) => address,
                     Ok(None) => {
@@ -168,9 +188,6 @@ impl Sentinel {
                 // Do not spend another connect timeout on the same failed address
                 // just because several Sentinels still announce it.
                 while attempted.insert(address.address.clone()) {
-                    if !self.observe(index, &address) {
-                        break;
-                    }
                     let link = tokio::select! {
                         result = self.open_primary(&address.address, config.clone()) => match result {
                             Ok(Some(link)) => link,
@@ -183,8 +200,7 @@ impl Sentinel {
                                 break;
                             }
                         },
-                        (next_index, next_address) = self.changed_address(&attempted) => {
-                            index = next_index;
+                        next_address = self.changed_address(&attempted) => {
                             address = next_address;
                             continue;
                         }
@@ -236,18 +252,17 @@ impl Sentinel {
         }
     }
 
-    async fn changed_address(&self, attempted: &HashSet<(String, u16)>) -> (usize, Announcement) {
+    async fn changed_address(&self, attempted: &HashSet<(String, u16)>) -> Announcement {
         // A frozen primary may accept TCP but never answer HELLO. Each seed
         // polls independently so a silent one cannot delay another's announcement.
         let mut queries: FuturesUnordered<_> = (0..self.nodes.sentinels.len())
             .map(|index| async move {
                 loop {
                     tokio::time::sleep(Duration::from_millis(50)).await;
-                    if let Ok(Some(address)) = self.address(index).await
+                    if let Ok(Some(address)) = self.accepted_address(index).await
                         && !attempted.contains(&address.address)
-                        && self.observe(index, &address)
                     {
-                        return (index, address);
+                        return address;
                     }
                 }
             })
@@ -255,26 +270,102 @@ impl Sentinel {
         queries.next().await.expect("nonempty Sentinel seed list")
     }
 
+    fn snapshot(&self) -> (u64, Option<Announcement>) {
+        let state = self.state.lock().expect("Sentinel topology lock");
+        (state.era, state.primary.clone())
+    }
+
     /// Epochs prevent a lagging Sentinel or an in-flight reply from restoring
     /// an isolated old master that still answers ROLE with `master`.
-    fn observe(&self, index: usize, primary: &Announcement) -> bool {
+    fn observe(&self, index: usize, primary: &Announcement, era: u64) -> bool {
         let mut state = self.state.lock().expect("Sentinel topology lock");
-        if let Some(current) = &state.primary {
-            if primary.epoch < current.epoch
-                || (primary.epoch == current.epoch && primary.address != current.address)
-            {
-                return false;
-            }
-            if primary.address != current.address {
-                // Sentinel client spec, connection pools: invalidate WAIT too.
-                for old in state.links.drain(..).filter_map(|link| link.upgrade()) {
-                    old.close();
-                }
+        // Replies started before a quorum-confirmed reset belong to the old era.
+        if era != state.era {
+            return false;
+        }
+        if let Some(current) = &state.primary
+            && (primary.epoch < current.epoch
+                || (primary.epoch == current.epoch && primary.address != current.address))
+        {
+            return false;
+        }
+        Self::publish(&mut state, index, primary);
+        true
+    }
+
+    fn publish(state: &mut State, index: usize, primary: &Announcement) {
+        if state
+            .primary
+            .as_ref()
+            .is_some_and(|current| current.address != primary.address)
+        {
+            // Sentinel client spec, connection pools: invalidate WAIT too.
+            for old in state.links.drain(..).filter_map(|link| link.upgrade()) {
+                old.close();
             }
         }
         state.primary = Some(primary.clone());
         state.preferred = index;
-        true
+    }
+
+    /// Only a fresh round covering every configured seed may lower the epoch.
+    /// A missing seed supplies no vote; any equal/higher epoch vetoes the reset.
+    fn reset_epoch(
+        &self,
+        era: u64,
+        previous: &Announcement,
+        replies: &[Option<Announcement>],
+    ) -> Option<Announcement> {
+        let known: Vec<_> = replies
+            .iter()
+            .enumerate()
+            .filter_map(|(index, reply)| reply.as_ref().map(|reply| (index, reply)))
+            .collect();
+        if known.len() <= self.nodes.sentinels.len() / 2
+            || known.iter().any(|(_, reply)| reply.epoch >= previous.epoch)
+        {
+            return None;
+        }
+        let (index, primary) = known.into_iter().max_by_key(|(_, reply)| reply.epoch)?;
+        let mut state = self.state.lock().expect("Sentinel topology lock");
+        if state.era != era || state.primary.as_ref() != Some(previous) {
+            return None;
+        }
+        state.era += 1;
+        Self::publish(&mut state, index, primary);
+        Some(primary.clone())
+    }
+
+    async fn accepted_address(&self, index: usize) -> RedisResult<Option<Announcement>> {
+        let (era, _) = self.snapshot();
+        let Some(primary) = self.address(index).await? else {
+            return Ok(None);
+        };
+        if self.observe(index, &primary, era) {
+            return Ok(Some(primary));
+        }
+        let (current_era, current) = self.snapshot();
+        if current.as_ref() == Some(&primary) {
+            return Ok(Some(primary));
+        }
+        let Some(previous) = current.filter(|current| primary.epoch < current.epoch) else {
+            return Err(unavailable("Redis Sentinel announcement is stale"));
+        };
+        let mut queries: FuturesUnordered<_> = (0..self.nodes.sentinels.len())
+            .map(|index| async move { (index, self.address(index).await) })
+            .collect();
+        let mut replies = vec![None; self.nodes.sentinels.len()];
+        while let Some((index, result)) = queries.next().await {
+            replies[index] = result.ok().flatten();
+        }
+        if let Some(primary) = self.reset_epoch(current_era, &previous, &replies) {
+            return Ok(Some(primary));
+        }
+        // Another discovery or the monitor may have completed the same reset.
+        if self.snapshot().1.as_ref() == Some(&primary) {
+            return Ok(Some(primary));
+        }
+        Err(unavailable("Redis Sentinel epoch reset lacks a majority"))
     }
 
     async fn address(&self, index: usize) -> RedisResult<Option<Announcement>> {
@@ -293,15 +384,30 @@ impl Sentinel {
         config: &AsyncConnectionConfig,
         timeout: Duration,
     ) -> RedisResult<Option<Announcement>> {
-        // Bound the entire poll, not each phase.
-        tokio::time::timeout(timeout, async {
-            let mut connection = client
-                .get_multiplexed_async_connection_with_config(config)
-                .await?;
+        Self::poll_address(client, service, config, timeout, &mut None).await
+    }
+
+    async fn poll_address(
+        client: &redis::Client,
+        service: &str,
+        config: &AsyncConnectionConfig,
+        timeout: Duration,
+        connection: &mut Option<MultiplexedConnection>,
+    ) -> RedisResult<Option<Announcement>> {
+        // Bound the entire poll, including a reconnect, not each phase.
+        let result = tokio::time::timeout(timeout, async {
+            if connection.is_none() {
+                *connection = Some(
+                    client
+                        .get_multiplexed_async_connection_with_config(config)
+                        .await?,
+                );
+            }
+            let connection = connection.as_mut().expect("opened Sentinel connection");
             let address: Option<(String, u16)> = redis::cmd("SENTINEL")
                 .arg("get-master-addr-by-name")
                 .arg(service)
-                .query_async(&mut connection)
+                .query_async(connection)
                 .await?;
             let Some(address) = address else {
                 return Ok(None);
@@ -316,7 +422,7 @@ impl Sentinel {
                 .cmd("SENTINEL")
                 .arg("get-master-addr-by-name")
                 .arg(service)
-                .query_async(&mut connection)
+                .query_async(connection)
                 .await?;
             let epoch = fields
                 .get("config-epoch")
@@ -336,7 +442,11 @@ impl Sentinel {
             }))
         })
         .await
-        .map_err(|_| unavailable("Redis Sentinel poll timed out"))?
+        .unwrap_or_else(|_| Err(unavailable("Redis Sentinel poll timed out")));
+        if result.is_err() {
+            *connection = None;
+        }
+        result
     }
 
     fn primary(&self, (host, port): &(String, u16)) -> RedisResult<redis::Client> {
