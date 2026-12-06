@@ -204,7 +204,7 @@ pub async fn hosted_app_middleware(
         CONTENT_SECURITY_POLICY,
         policy.content_security_policy.clone(),
     );
-    headers.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(REFERRER_POLICY, HeaderValue::from_static("strict-origin"));
     headers.insert(
         HeaderName::from_static("permissions-policy"),
         HeaderValue::from_static(
