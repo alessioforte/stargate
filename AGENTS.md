@@ -134,7 +134,9 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   `IAM_HOSTS`, validated once at startup), and feature toggles (`features.rs`, below).
   Tests of process-wide state rerun one test of the binary through
   `conf::child_test::run`, which starts the child in its own empty working directory
-  (never the parent's `.stargate`, so no shared JWT keyring).
+  (never the parent's `.stargate`, so no shared JWT keyring) and fails unless the child
+  reports exactly one test, so a mistyped test path cannot pass on a child that ran
+  nothing.
 - `ctx/`: request metadata and ingress headers (`request.rs`), lazy GeoIP; signed-context
   drafts (`propagation.rs`) and audit/authorization projections (`adapters.rs`).
   `ctx/sign/`: internal-context signer runtime, `settings.rs`, `material.rs` key/JWKS
@@ -942,6 +944,10 @@ Signing keys (`src/iam/auth/jwt_keyring.rs`, `crates/jwt/src/keyring.rs`):
   first) and accepted for tokens with its `kid`. Verification picks the key by `kid`
   and uses that key's algorithm; unknown `kid` is rejected. Private/public pairs are
   probe-checked at load; inactive keys need only `public.pem`.
+- HMAC (`JWT_ALGORITHM=HS*`) without `JWT_SECRET` keeps its secret in
+  `.stargate/jwks/secret.key`. It is generated once, written in full to a staging file
+  and linked into place, so replicas starting together on a fresh keyring use the same
+  secret and nobody reads a partial file; an existing secret is never replaced.
 - First start generates `keys/<JWT_KID>/` (and `keys/<JWT_ID_TOKEN_KID>/`, RS256) only on
   a fresh keyring; afterwards a missing named key fails startup (no silent new keys).
   Each key is staged beside `keys/` and renamed into place, so nodes starting together
@@ -1407,6 +1413,7 @@ creates.
 | `ci.yml` | Every pull request, weekly on `main` (Monday at 03:43 UTC), and as the reusable test job of `release.yml` (tags and manual release runs). |
 | `oidc-conformance.yml` | Every pull request and manual dispatch. The suite runs only when the changes match `.github/paths/oidc-conformance.txt`; otherwise the required `OIDC conformance` summary job reports success. |
 | `redis-failures.yml` | Every pull request and manual dispatch. The suites run only when the changes match `.github/paths/redis-failures.txt`; otherwise the required `Redis suites` summary job reports success. |
+| `browser-forms.yml` | Every pull request and manual dispatch. Headless Chromium drives the hosted auth app's native forms only when the changes match `.github/paths/browser-forms.txt`; otherwise the `Browser forms` summary job reports success. See `.github/browser-forms/README.md`. |
 | `dependency-audit.yml` | Daily at 04:17 UTC and manual dispatch: `cargo audit` and `.github/scripts/check-npm-audit.py` for `apps/auth`, `apps/console` and `apps/mail`. |
 | `release.yml` | Tags `v*.*.*` and manual dispatch. |
 

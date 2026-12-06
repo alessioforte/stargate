@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 #[cfg(feature = "memory")]
 use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 #[cfg(feature = "memory")]
 use std::time::{Duration, Instant};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -46,15 +47,20 @@ const ADMIN_EMAIL: &str = "admin@example.com";
 const ADMIN_PASSWORD: &str = "Stargate-test-password-1!";
 
 fn temporary_dir() -> PathBuf {
-    let unique = SystemTime::now()
+    // The clock resolves to the microsecond on macOS and the tests of one
+    // binary share a pid, so the timestamp alone can name one directory twice.
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("system time after the Unix epoch")
         .as_nanos();
     let path = std::env::temp_dir().join(format!(
-        "stargate-data-path-{}-{unique}",
-        std::process::id()
+        "stargate-data-path-{}-{nanos}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
     ));
-    std::fs::create_dir_all(&path).expect("create temporary directory");
+    // A collision must be reported, not silently shared with another test.
+    std::fs::create_dir(&path).expect("create temporary directory");
     path
 }
 

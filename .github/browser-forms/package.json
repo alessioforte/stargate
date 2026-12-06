@@ -1,0 +1,12 @@
+{
+  "name": "browser-forms",
+  "private": true,
+  "license": "Elastic-2.0",
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
