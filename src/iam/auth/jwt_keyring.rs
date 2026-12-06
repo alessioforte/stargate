@@ -1,6 +1,8 @@
-//! File layout of the JWT signing keys (asymmetric algorithms).
+//! File layout of the JWT signing material: the asymmetric keys and, for
+//! `JWT_ALGORITHM=HS*`, the shared secret.
 //!
 //! ```text
+//! .stargate/jwks/secret.key               HMAC secret (HS256, HS384, HS512)
 //! .stargate/jwks/keys/<kid>/private.pem   signing key (needed by signing keys only)
 //! .stargate/jwks/keys/<kid>/public.pem    verification key
 //! .stargate/jwks/keys/<kid>/alg           e.g. "ES256"; inferred from the key if absent
@@ -22,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 pub(crate) const JWKS_DIR: &str = ".stargate/jwks";
+pub(super) const SECRET_FILE: &str = "secret.key";
 const KEYS_DIR: &str = "keys";
 const PRIVATE_KEY: &str = "private.pem";
 const PUBLIC_KEY: &str = "public.pem";
@@ -303,6 +306,22 @@ fn publish(staging: &Path, dir: &Path) -> io::Result<()> {
             error
         }
     })
+}
+
+/// Create `dir/name` with `contents` unless it exists, and never replace it.
+///
+/// The contents are written in full to a staging file beside the destination
+/// and then linked into place: a reader finds either no file or the complete
+/// contents, and when several processes publish together only the first link
+/// succeeds.
+pub(super) fn create_once(dir: &Path, name: &str, contents: &[u8]) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let staging = dir.join(format!(".{name}.{}", ulid::Ulid::generate()));
+    write_new(&staging, contents, 0o600)?;
+    let published = fs::hard_link(&staging, dir.join(name));
+    // Best effort: a leftover staging file is never read as the published one.
+    let _ = fs::remove_file(&staging);
+    published
 }
 
 fn refusing_to_overwrite(dir: &Path) -> io::Error {
