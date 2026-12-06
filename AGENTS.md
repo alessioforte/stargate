@@ -1558,7 +1558,12 @@ without allowance headers by default; `deny` returns `503 iam.limiter_unavailabl
 with `Retry-After: 10`. Invalid limit configuration remains `500`.
 Password verification reserves an attempt atomically in each applicable bucket
 (`iam/auth/login_guard.rs`): per client network, per account and network, and per
-account across networks. A valid password refunds its own reservations. The
+account across networks. JSON and OAuth form logins precheck the network bucket
+before querying the user without a signed, unexpired device cookie. A signed, unexpired cookie defers the complete check until after
+SQL, so a recognized browser can use its own allowance on a blocked network;
+foreign-account and superseded-generation entries still use the shared limits.
+The precheck charges nothing; the atomic reservation remains authoritative.
+A valid password refunds its own reservations. The
 account-wide bucket uses bounded progressive backoff. A completed password login
 (JSON, OAuth form or MFA completion) recognizes the server-resolved account/network
 pair for 30 days, so a rotated IPv6 privacy address in the same /64 stays

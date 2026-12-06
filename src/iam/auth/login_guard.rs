@@ -58,6 +58,28 @@ pub(crate) enum Admission<T> {
 #[must_use]
 pub(crate) struct LoginAttempt<'a>(Vec<Reservation<'a>>);
 
+/// Reject an exhausted network before looking up an account. This is only a
+/// precheck: the later reservation remains authoritative under concurrency.
+/// Callers with a signed device cookie need the account lookup first, because
+/// a recognized browser can use its own allowance on an exhausted network.
+pub(crate) async fn check_network(client: &str) -> StoreResult<Admission<()>> {
+    let current = use_store()
+        .get::<Attempts>(&store::keys::account::login_ip(client))
+        .await?;
+    let now = chrono::Utc::now().timestamp_millis();
+    let Some(attempts) = current.filter(|attempts| attempts.expires_at > now) else {
+        return Ok(Admission::Allowed(()));
+    };
+    match (Policy::FixedWindow {
+        limit: MAX_IP_ATTEMPTS,
+    })
+    .decide(attempts, now)
+    {
+        Admission::Allowed(_) => Ok(Admission::Allowed(())),
+        Admission::Limited { retry_after } => Ok(Admission::Limited { retry_after }),
+    }
+}
+
 impl LoginThrottle {
     pub(crate) fn for_user(client: &str, user_id: &str, device: Option<&Devices>) -> Self {
         let mut throttle = Self::new(client, |ip| store::keys::account::login_user(user_id, ip));
