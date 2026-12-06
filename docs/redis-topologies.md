@@ -122,9 +122,10 @@ address is announced. A failed address is tried only once per discovery pass,
 even when several Sentinels announce it. A stale replica is rejected and
 discovery repeats after a short wait. The Redis user needs `ROLE` in addition to the
 [store ACL](redis-keys.md#acl); the Sentinel user needs connection setup commands
-(`AUTH` / `HELLO`, `CLIENT SETINFO`) and `SENTINEL get-master-addr-by-name`.
+(`AUTH` / `HELLO`, `CLIENT SETINFO`), `SENTINEL get-master-addr-by-name`
+and `SENTINEL master` (for the configuration epoch).
 
-A dropped, timed-out or `READONLY` socket is discarded and its replacement
+A dropped, timed-out, `READONLY` or `NOREPLICAS` socket is discarded and its replacement
 resolves through Sentinel again. Discovering a changed primary closes every
 socket to the previous primary, including the confirmation socket. `WAIT` still
 runs on the socket that wrote the revocation. Explicitly idempotent revocations
@@ -136,16 +137,37 @@ never replayed automatically.
 
 Redis replication remains asynchronous and Sentinel failover requires a quorum.
 A primary isolated from Sentinels and replicas but still reachable by Stargate
-continues receiving writes until its socket is replaced or Sentinel reconfigures
-it on return. Those writes are discarded when it resynchronizes with the promoted
-primary. Configure `min-replicas-to-write` / `min-replicas-max-lag` on Redis servers
-to reject writes without healthy replicas, and set `REDIS_WAIT_REPLICAS` with
+is abandoned even while its sockets keep answering. Once the pool is first
+used, one shared monitor polls every configured Sentinel independently every
+500ms, with the Sentinel credentials and TLS settings. Each poll resolves the
+address and checks its `SENTINEL master` configuration epoch; an older epoch
+cannot restore the previous primary, even when it still reports `ROLE master`.
+A newer announcement immediately invalidates all old-primary sockets, including
+idle and confirmation sockets, before attempting to open the replacement.
+Polling recovers missed changes without depending on Pub/Sub delivery.
+
+With the default 250ms connect timeout, no new command is dispatched through the
+old primary later than **750ms after the first announcement**, provided at least
+one configured Sentinel reports the new configuration and completes a poll
+within that timeout. The entire poll (connect, authentication and both replies)
+shares that timeout. More generally the bound is `max(500ms, T) + T`, where `T`
+is `REDIS_CONNECT_TIMEOUT_MS`. Commands already sent before invalidation have an
+unknown outcome and follow the existing retry rules. This bound does not include
+opening the new primary; traffic recovery is checked separately below. If every
+updated Sentinel is unreachable, there is no bounded discovery guarantee.
+
+Before the promotion is announced and detected, the isolated old primary may
+still serve stale reads and accept writes that are discarded on resynchronization.
+Configure `min-replicas-to-write` / `min-replicas-max-lag` on Redis servers to
+reject writes without healthy replicas, and set `REDIS_WAIT_REPLICAS` with
 `REDIS_WAIT_FAIL_ON_TIMEOUT=true` so unconfirmed revocations return `503`.
+`NOREPLICAS` triggers rediscovery but does not by itself authorize replaying a
+command or a partly executed pipeline.
 
 Readiness stays independent of Redis. During discovery failures, traffic checks
 follow `on_store_error` and security state fails closed with `503`, as for the
 other topologies. The [failure bench](redis-failure-bench.md) includes primary
-crash and silent-primary scenarios on one primary, two replicas and three
+crash, silent-primary and isolated-primary scenarios on one primary, two replicas and three
 Sentinels. Both verify session retention, confirmed logout, traffic budgets,
 recovery after the first Sentinel announcement of the new primary, and that
 Stargate leaves no connections or write attempts on the returning old primary.

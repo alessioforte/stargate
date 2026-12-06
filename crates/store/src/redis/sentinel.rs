@@ -6,7 +6,7 @@ use super::pool::RedisPoolConfig;
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use redis::{AsyncConnectionConfig, ConnectionAddr, RedisError, RedisResult, Value};
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 /// Sentinel endpoints have their own authentication and TLS settings. `primary`
@@ -24,14 +24,32 @@ pub(super) struct Sentinel {
     state: Mutex<State>,
     discovery_config: AsyncConnectionConfig,
     timeout: Option<Duration>,
+    poll_timeout: Duration,
+    monitor: OnceLock<tokio::task::AbortHandle>,
 }
 
 #[derive(Default)]
 struct State {
     preferred: usize,
-    generation: u64,
-    primary: Option<(String, u16)>,
+    primary: Option<Announcement>,
     links: Vec<Weak<Link>>,
+}
+
+// Polling also recovers missed announcements without a Pub/Sub reconnect loop.
+const POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Announcement {
+    address: (String, u16),
+    epoch: u64,
+}
+
+impl Drop for Sentinel {
+    fn drop(&mut self) {
+        if let Some(task) = self.monitor.get() {
+            task.abort();
+        }
+    }
 }
 
 fn unavailable(message: &'static str) -> RedisError {
@@ -56,6 +74,8 @@ impl Sentinel {
             state: Mutex::default(),
             discovery_config,
             timeout: config.response_timeout,
+            poll_timeout: config.connection_timeout.unwrap_or(Duration::from_secs(5)),
+            monitor: OnceLock::new(),
         })
     }
 
@@ -67,7 +87,49 @@ impl Sentinel {
             .db()
     }
 
-    pub(super) async fn open(&self, config: AsyncConnectionConfig) -> RedisResult<Arc<Link>> {
+    fn start_monitor(self: &Arc<Self>) {
+        self.monitor.get_or_init(|| {
+            let nodes = self.nodes.clone();
+            let config = self.discovery_config.clone();
+            let timeout = self.poll_timeout;
+            let weak = Arc::downgrade(self);
+            tokio::spawn(async move {
+                let mut watchers: FuturesUnordered<_> = nodes
+                    .sentinels
+                    .iter()
+                    .enumerate()
+                    .map(|(index, client)| {
+                        let weak = weak.clone();
+                        let config = &config;
+                        let service = &nodes.service;
+                        async move {
+                            let mut ticks = tokio::time::interval(POLL_INTERVAL);
+                            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                            loop {
+                                ticks.tick().await;
+                                let primary =
+                                    Self::query_address(client, service, config, timeout).await;
+                                let Some(sentinel) = weak.upgrade() else {
+                                    break;
+                                };
+                                if let Ok(Some(primary)) = primary {
+                                    sentinel.observe(index, &primary);
+                                }
+                            }
+                        }
+                    })
+                    .collect();
+                while watchers.next().await.is_some() {}
+            })
+            .abort_handle()
+        });
+    }
+
+    pub(super) async fn open(
+        self: &Arc<Self>,
+        config: AsyncConnectionConfig,
+    ) -> RedisResult<Arc<Link>> {
+        self.start_monitor();
         let discover = self.discover(config);
         match self.timeout {
             Some(timeout) => tokio::time::timeout(timeout, discover).await.map_err(|_| {
@@ -84,10 +146,7 @@ impl Sentinel {
         'discovery: loop {
             // Openings are shared by slot waiters and may stop being polled
             // when their request is cancelled. Hold no lock across I/O.
-            let (generation, preferred) = {
-                let state = self.state.lock().expect("Sentinel topology lock");
-                (state.generation, state.preferred)
-            };
+            let preferred = self.state.lock().expect("Sentinel topology lock").preferred;
             let mut last_error = unavailable("Redis Sentinel is unreachable");
             let mut stale_role = false;
             let mut unknown = 0;
@@ -108,10 +167,12 @@ impl Sentinel {
                 };
                 // Do not spend another connect timeout on the same failed address
                 // just because several Sentinels still announce it.
-                while attempted.insert(address.clone()) {
-                    self.state.lock().expect("Sentinel topology lock").preferred = index;
+                while attempted.insert(address.address.clone()) {
+                    if !self.observe(index, &address) {
+                        break;
+                    }
                     let link = tokio::select! {
-                        result = self.open_primary(&address, config.clone()) => match result {
+                        result = self.open_primary(&address.address, config.clone()) => match result {
                             Ok(Some(link)) => link,
                             Ok(None) => {
                                 stale_role = true;
@@ -128,27 +189,11 @@ impl Sentinel {
                             continue;
                         }
                     };
-                    // Connection pools: close every old socket, including WAIT.
-                    // Closing wakes in-flight waiters; their outcome is unknown, so
-                    // generic commands are never resent after a lost reply.
                     let mut state = self.state.lock().expect("Sentinel topology lock");
-                    if state.generation != generation && state.primary.as_ref() != Some(&address) {
+                    if state.primary.as_ref() != Some(&address) {
                         link.close();
                         continue 'discovery;
                     }
-                    if state
-                        .primary
-                        .as_ref()
-                        .is_some_and(|current| current != &address)
-                    {
-                        for old in state.links.drain(..).filter_map(|link| link.upgrade()) {
-                            old.close();
-                        }
-                    }
-                    if state.primary.as_ref() != Some(&address) {
-                        state.generation += 1;
-                    }
-                    state.primary = Some(address);
                     state.links.retain(|link| link.strong_count() > 0);
                     state.links.push(Arc::downgrade(&link));
                     return Ok(link);
@@ -191,7 +236,7 @@ impl Sentinel {
         }
     }
 
-    async fn changed_address(&self, attempted: &HashSet<(String, u16)>) -> (usize, (String, u16)) {
+    async fn changed_address(&self, attempted: &HashSet<(String, u16)>) -> (usize, Announcement) {
         // A frozen primary may accept TCP but never answer HELLO. Each seed
         // polls independently so a silent one cannot delay another's announcement.
         let mut queries: FuturesUnordered<_> = (0..self.nodes.sentinels.len())
@@ -199,7 +244,8 @@ impl Sentinel {
                 loop {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     if let Ok(Some(address)) = self.address(index).await
-                        && !attempted.contains(&address)
+                        && !attempted.contains(&address.address)
+                        && self.observe(index, &address)
                     {
                         return (index, address);
                     }
@@ -209,22 +255,81 @@ impl Sentinel {
         queries.next().await.expect("nonempty Sentinel seed list")
     }
 
-    async fn address(&self, index: usize) -> RedisResult<Option<(String, u16)>> {
-        let mut connection = self.nodes.sentinels[index]
-            .get_multiplexed_async_connection_with_config(&self.discovery_config)
-            .await
-            .map_err(|error| {
-                RedisError::from((
-                    redis::ErrorKind::Io,
-                    "Redis Sentinel is unreachable",
-                    error.to_string(),
-                ))
-            })?;
-        redis::cmd("SENTINEL")
-            .arg("get-master-addr-by-name")
-            .arg(&self.nodes.service)
-            .query_async(&mut connection)
-            .await
+    /// Epochs prevent a lagging Sentinel or an in-flight reply from restoring
+    /// an isolated old master that still answers ROLE with `master`.
+    fn observe(&self, index: usize, primary: &Announcement) -> bool {
+        let mut state = self.state.lock().expect("Sentinel topology lock");
+        if let Some(current) = &state.primary {
+            if primary.epoch < current.epoch
+                || (primary.epoch == current.epoch && primary.address != current.address)
+            {
+                return false;
+            }
+            if primary.address != current.address {
+                // Sentinel client spec, connection pools: invalidate WAIT too.
+                for old in state.links.drain(..).filter_map(|link| link.upgrade()) {
+                    old.close();
+                }
+            }
+        }
+        state.primary = Some(primary.clone());
+        state.preferred = index;
+        true
+    }
+
+    async fn address(&self, index: usize) -> RedisResult<Option<Announcement>> {
+        Self::query_address(
+            &self.nodes.sentinels[index],
+            &self.nodes.service,
+            &self.discovery_config,
+            self.poll_timeout,
+        )
+        .await
+    }
+
+    async fn query_address(
+        client: &redis::Client,
+        service: &str,
+        config: &AsyncConnectionConfig,
+        timeout: Duration,
+    ) -> RedisResult<Option<Announcement>> {
+        // Bound the entire poll, not each phase.
+        tokio::time::timeout(timeout, async {
+            let mut connection = client
+                .get_multiplexed_async_connection_with_config(config)
+                .await?;
+            let address: Option<(String, u16)> = redis::cmd("SENTINEL")
+                .arg("get-master-addr-by-name")
+                .arg(service)
+                .query_async(&mut connection)
+                .await?;
+            let Some(address) = address else {
+                return Ok(None);
+            };
+            let fields: std::collections::HashMap<String, String> = redis::cmd("SENTINEL")
+                .arg("master")
+                .arg(service)
+                .query_async(&mut connection)
+                .await?;
+            let epoch = fields
+                .get("config-epoch")
+                .and_then(|value| value.parse().ok());
+            // A promotion between the two replies is retried on the next poll.
+            if fields.get("ip") != Some(&address.0)
+                || fields.get("port").and_then(|value| value.parse().ok()) != Some(address.1)
+                || epoch.is_none()
+            {
+                return Err(unavailable(
+                    "Redis Sentinel returned inconsistent primary metadata",
+                ));
+            }
+            Ok(Some(Announcement {
+                address,
+                epoch: epoch.expect("validated epoch"),
+            }))
+        })
+        .await
+        .map_err(|_| unavailable("Redis Sentinel poll timed out"))?
     }
 
     fn primary(&self, (host, port): &(String, u16)) -> RedisResult<redis::Client> {

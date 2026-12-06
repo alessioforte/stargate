@@ -156,6 +156,42 @@ logfile /tmp/sentinel.log
             result.append((port, role, parent, False))
         return result
 
+    def data_cli(self, port, *command):
+        return self.cli(port, "--user", "stargate", "--pass", "data-password", "--no-auth-warning", *command)
+
+    def isolate_primary(self, port, require_replica):
+        # Sentinel and replica sockets use `default`; Stargate uses `stargate`.
+        # Deny reconnects first, then drop every existing control/replication
+        # socket. Stargate's sockets and the old primary remain responsive.
+        if require_replica:
+            assert self.cli(port, "CONFIG", "SET", "min-replicas-to-write", "1",
+                            "min-replicas-max-lag", "1") == "OK"
+        assert self.cli(port, "ACL", "SETUSER", "default", "off") == "OK"
+        self.data_cli(port, "CLIENT", "KILL", "USER", "default")
+        _wait(lambda: "connected_slaves:0" in self.data_cli(port, "INFO", "replication"),
+              "old primary kept replication sockets")
+        assert self.data_cli(port, "PING") == "PONG"
+        assert "role:master" in self.data_cli(port, "INFO", "replication")
+        expected = "NOREPLICAS" if require_replica else "OK"
+        _wait(lambda: self.data_cli(port, "SET", "isolated-primary-probe", "1").startswith(expected),
+              f"isolated primary did not exhibit {expected}")
+
+    def heal_primary(self, port):
+        assert self.data_cli(port, "ACL", "SETUSER", "default", "on") == "OK"
+
+    def primary_unused(self, port):
+        # Exclude this diagnostic connection itself from the socket count.
+        # Query directly: docker-exec startup would distort the subsecond bound.
+        with socket.create_connection(("127.0.0.1", port), timeout=1) as sock:
+            if self.tls:
+                context = ssl.create_default_context(cafile=f"{self.certificates.name}/redis-ca.crt")
+                sock = context.wrap_socket(sock, server_hostname="127.0.0.1")
+            with sock, sock.makefile("rb") as reader:
+                SentinelPromotion.command(sock, reader, "AUTH", "stargate", "data-password")
+                clients = SentinelPromotion.command(sock, reader, "CLIENT", "LIST").decode()
+        return not any("user=stargate " in line and "cmd=client|list " not in line
+                       for line in clients.splitlines())
+
     def forbid_old_writes(self, port):
         assert self.cli(port, "ACL", "SETUSER", "stargate", "on", ">data-password", "~*", "+@all", "-@write") == "OK"
         self.cli(port, "ACL", "LOG", "RESET")

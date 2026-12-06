@@ -166,7 +166,14 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   seed URLs from `REDIS_URL`, discovers all nodes and routes to the master of each
   slot. `sentinel` resolves `REDIS_SENTINEL_MASTER` through the comma-separated
   `REDIS_SENTINEL_URLS`, verifies `ROLE` and closes every old-primary socket
-  when discovery changes primary. Reconnection and `READONLY` resolve again.
+  when discovery changes primary. Reconnection, `READONLY` and `NOREPLICAS` resolve again.
+  After first use, a shared monitor polls every Sentinel independently every 500 ms,
+  checking the address and `SENTINEL master` configuration epoch so lagging Sentinels
+  cannot restore an older primary. New announcements close all old sockets before
+  a replacement opens. With the default 250 ms connect timeout, no new command goes
+  to the old primary after 750 ms from the first announcement, provided an updated
+  Sentinel answers within that timeout; the full poll shares it. For timeout T the
+  bound is max(500 ms, T) + T. Already dispatched commands retain their existing retry rules.
   While a primary opens, each Sentinel is polled about every 50 ms; another
   announced address cancels that opening. A failed address is tried only once
   per discovery pass.
