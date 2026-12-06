@@ -481,8 +481,9 @@ into credential forwarding.
   query.
 - `form_post` (OAuth 2.0 Form Post Response Mode): an HTML page whose form
   posts the same parameters to `redirect_uri` as soon as it loads (a button
-  without JavaScript). The page is `Cache-Control: no-store` and sends no
-  referrer, and the code never appears in a URL.
+  without JavaScript). The page is `Cache-Control: no-store`, sends only its
+  origin as the referrer and keeps a real `Origin` on the post, and the code
+  never appears in a URL.
 
 Any other mode (`fragment`, `jwt`, ...) fails with `invalid_request`, reported
 in the query. Errors, including a denied consent, use the requested mode. A

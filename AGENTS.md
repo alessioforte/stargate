@@ -1401,6 +1401,7 @@ creates.
 | `ci.yml` | Every pull request, weekly on `main` (Monday at 03:43 UTC), and as the reusable test job of `release.yml` (tags and manual release runs). |
 | `oidc-conformance.yml` | Every pull request and manual dispatch. The suite runs only when the changes match `.github/paths/oidc-conformance.txt`; otherwise the required `OIDC conformance` summary job reports success. |
 | `redis-failures.yml` | Every pull request and manual dispatch. The suites run only when the changes match `.github/paths/redis-failures.txt`; otherwise the required `Redis suites` summary job reports success. |
+| `browser-forms.yml` | Every pull request and manual dispatch. Headless Chromium drives the hosted auth app's native forms only when the changes match `.github/paths/browser-forms.txt`; otherwise the `Browser forms` summary job reports success. See `.github/browser-forms/README.md`. |
 | `dependency-audit.yml` | Daily at 04:17 UTC and manual dispatch: `cargo audit` and `.github/scripts/check-npm-audit.py` for `apps/auth`, `apps/console` and `apps/mail`. |
 | `release.yml` | Tags `v*.*.*` and manual dispatch. |
 
