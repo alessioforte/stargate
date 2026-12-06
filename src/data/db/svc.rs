@@ -662,6 +662,10 @@ pub async fn remove_user_from_organization(
         .inspect_err(|e| tracing::error!("Error removing user from organization: {:?}", e))
 }
 
+pub async fn organization_has_super_admin(org_id: &str) -> Result<bool> {
+    service().organization_has_super_admin(org_id).await
+}
+
 pub async fn get_organization_users(org_id: &str) -> Result<Vec<OrgMember>> {
     let svc = service();
     svc.get_organization_users(org_id).await

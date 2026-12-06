@@ -1,4 +1,6 @@
 mod cleanup;
+#[cfg(test)]
+mod organization_tests;
 use super::repo::{
     AdminKeyRepository, AdminOverviewRepository, ApiKeyRepository, ConfigDocumentRepository,
     CredentialRepository, OAuthClientRepository, OAuthConsentRepository, OrganizationRepository,
@@ -2601,6 +2603,10 @@ impl DbStore for Service {
         .await?;
         tx.commit().await?;
         Ok(revoked_key_hashes)
+    }
+
+    async fn organization_has_super_admin(&self, org_id: &str) -> Result<bool> {
+        self.organization.has_super_admin(&self.pool, org_id).await
     }
 
     async fn get_organization_users(&self, org_id: &str) -> Result<Vec<OrgMember>> {

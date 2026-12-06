@@ -21,6 +21,22 @@ impl Default for OrganizationRepository {
 }
 
 impl OrganizationRepository {
+    /// Only active super-admins protect an organization's mutations. EXISTS
+    /// avoids loading members and querying each one's privileges separately.
+    pub async fn has_super_admin<'c, E>(&self, ex: E, org_id: &str) -> Result<bool>
+    where
+        E: crate::backend::ReadExecutor<'c>,
+    {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM user_organizations uo
+             INNER JOIN super_admins sa ON sa.user_id = uo.user_id
+             WHERE uo.org_id = $1 AND sa.active = TRUE)",
+        )
+        .bind(org_id)
+        .fetch_one(ex)
+        .await?)
+    }
+
     pub async fn create(
         &self,
         tx: &mut crate::backend::Tx<'_>,

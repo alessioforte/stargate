@@ -336,6 +336,7 @@ pub trait DbStore {
         org_id: &str,
         ctx: TrustedAuditContext,
     ) -> Result<Vec<String>>;
+    async fn organization_has_super_admin(&self, org_id: &str) -> Result<bool>;
     async fn get_organization_users(&self, org_id: &str) -> Result<Vec<OrgMember>>;
     async fn get_organization_users_paginated(
         &self,
