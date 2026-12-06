@@ -1768,6 +1768,17 @@ impl MemoryStore {
         self.capacity.limit()
     }
 
+    /// Time acquisition of the same shard read lock as `get`, excluding
+    /// deserialization. Only opt-in workload probes use this entry point.
+    #[cfg(feature = "test-support")]
+    pub fn probe_shard_wait(&self, key: &str) -> std::time::Duration {
+        let started = std::time::Instant::now();
+        let entry = self.data.get(key);
+        let elapsed = started.elapsed();
+        drop(entry);
+        elapsed
+    }
+
     /// Get detailed performance metrics - MemoryStore specific
     pub fn get_performance_metrics(&self) -> MemoryStorePerformanceMetrics {
         let stats = self.stats.to_operation_stats();
