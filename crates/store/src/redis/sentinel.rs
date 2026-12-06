@@ -306,19 +306,26 @@ impl Sentinel {
             let Some(address) = address else {
                 return Ok(None);
             };
-            let fields: std::collections::HashMap<String, String> = redis::cmd("SENTINEL")
+            let (fields, checked): (
+                std::collections::HashMap<String, String>,
+                Option<(String, u16)>,
+            ) = redis::pipe()
+                .cmd("SENTINEL")
                 .arg("master")
+                .arg(service)
+                .cmd("SENTINEL")
+                .arg("get-master-addr-by-name")
                 .arg(service)
                 .query_async(&mut connection)
                 .await?;
             let epoch = fields
                 .get("config-epoch")
                 .and_then(|value| value.parse().ok());
-            // A promotion between the two replies is retried on the next poll.
-            if fields.get("ip") != Some(&address.0)
-                || fields.get("port").and_then(|value| value.parse().ok()) != Some(address.1)
-                || epoch.is_none()
-            {
+            // Sentinel's leader announces the promoted address while MASTER
+            // can still display the old one (sentinelGetCurrentMasterAddress).
+            // Bracket the epoch with discovery reads instead of using MASTER's
+            // address. A promotion between those reads must be tried again.
+            if checked.as_ref() != Some(&address) || epoch.is_none() {
                 return Err(unavailable(
                     "Redis Sentinel returned inconsistent primary metadata",
                 ));

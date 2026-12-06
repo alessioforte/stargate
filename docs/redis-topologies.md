@@ -149,7 +149,7 @@ Polling recovers missed changes without depending on Pub/Sub delivery.
 With the default 250ms connect timeout, no new command is dispatched through the
 old primary later than **750ms after the first announcement**, provided at least
 one configured Sentinel reports the new configuration and completes a poll
-within that timeout. The entire poll (connect, authentication and both replies)
+within that timeout. The entire poll (connect, authentication and all replies)
 shares that timeout. More generally the bound is `max(500ms, T) + T`, where `T`
 is `REDIS_CONNECT_TIMEOUT_MS`. Commands already sent before invalidation have an
 unknown outcome and follow the existing retry rules. This bound does not include

@@ -654,3 +654,63 @@ async fn dropping_the_pool_stops_its_sentinel_monitor() {
     .await
     .expect("monitor must not keep the Sentinel pool alive");
 }
+
+#[tokio::test]
+async fn a_leader_announcement_does_not_wait_for_master_metadata_to_switch_addresses() {
+    let primary = Server::new(Duration::ZERO, |args| Some(standard(args))).await;
+    let old = Server::new(Duration::ZERO, |args| Some(standard(args))).await;
+    let old_port = old.port;
+    let primary_port = primary.port;
+    let seed = Server::new(Duration::ZERO, move |args| {
+        Some(if args[0] != "SENTINEL" {
+            standard(args)
+        } else if args[1] == "master" {
+            format!(
+                "*6\r\n+ip\r\n+127.0.0.1\r\n+port\r\n+{}\r\n+config-epoch\r\n:2\r\n",
+                old_port
+            )
+        } else {
+            format!("*2\r\n+127.0.0.1\r\n:{}\r\n", primary_port)
+        })
+    })
+    .await;
+    let pool = RedisPool::sentinel(nodes(&seed), RedisPoolConfig::new(1)).unwrap();
+    redis::cmd("PING")
+        .query_async::<()>(&mut pool.get())
+        .await
+        .unwrap();
+    assert_eq!(primary.active.load(Ordering::SeqCst), 1);
+    assert_eq!(old.active.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn an_epoch_read_crossing_a_promotion_cannot_attach_the_new_epoch_to_the_old_address() {
+    let reads = AtomicUsize::new(0);
+    let seed = Server::new(Duration::ZERO, move |args| {
+        Some(if args[0] != "SENTINEL" {
+            standard(args)
+        } else if args[1] == "master" {
+            "*2\r\n+config-epoch\r\n:2\r\n".into()
+        } else {
+            let port = if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+                6379
+            } else {
+                6380
+            };
+            format!("*2\r\n+127.0.0.1\r\n:{port}\r\n")
+        })
+    })
+    .await;
+    let config = AsyncConnectionConfig::new();
+    assert!(
+        Sentinel::query_address(&seed.client(), "sessions", &config, Duration::from_secs(1))
+            .await
+            .is_err()
+    );
+    let next = Sentinel::query_address(&seed.client(), "sessions", &config, Duration::from_secs(1))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.address, ("127.0.0.1".into(), 6380));
+    assert_eq!(next.epoch, 2);
+}
