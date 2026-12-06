@@ -1,0 +1,18 @@
+# Gateway seed for the browser form check. The check only drives IAM routes, but
+# the server needs an active gateway document. The roomy ingress allowance keeps
+# the setup requests and the browser's redirect chains from being throttled.
+schema: stargate/v1
+ingress:
+  limit: ingress
+  timeout: 250ms
+limits:
+  ingress:
+    strategy: gcra
+    params:
+      max_burst: 100000
+      replenish_1_per: 100ms
+  default:
+    strategy: gcra
+    params:
+      max_burst: 100000
+      replenish_1_per: 1ms

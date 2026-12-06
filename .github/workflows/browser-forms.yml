@@ -1,0 +1,120 @@
+name: Browser forms
+
+# Runs the hosted auth app's native forms in headless Chromium, so rules that
+# only a browser applies (Referrer-Policy and the Origin it produces,
+# Content-Security-Policy form-action, the origin guard) keep working. The
+# harness is in .github/browser-forms/README.md.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: browser-forms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Detect relevant changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matched: ${{ steps.diff.outputs.matched }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Compare changed paths
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "matched=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          matched=$(python3 -I .github/scripts/changed-paths.py \
+            --base "$BASE_SHA" --head "$HEAD_SHA" .github/paths/browser-forms.txt)
+          echo "matched=$matched" >> "$GITHUB_OUTPUT"
+
+  browser-forms:
+    name: Native forms in Chromium
+    needs: changes
+    if: needs.changes.outputs.matched == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master (2026-10-01; no versioned releases)
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: browser-forms
+
+      - name: Build Stargate (edge)
+        run: cargo build --no-default-features --features edge
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          cache: npm
+          cache-dependency-path: |
+            .github/browser-forms/package-lock.json
+            apps/auth/package-lock.json
+            apps/mail/package-lock.json
+
+      - name: Install the browser check dependencies
+        working-directory: .github/browser-forms
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      # The login, logout and signed-out pages are prerendered, and their forms
+      # are what this check drives.
+      - name: Build auth app
+        working-directory: apps/auth
+        run: |
+          npm ci
+          VITE_API_URL= npm run build
+
+      # The server validates every transactional email template at startup.
+      - name: Export email templates
+        working-directory: apps/mail
+        run: |
+          npm ci
+          npm run export
+
+      - name: Drive the native forms
+        run: node .github/browser-forms/run.mjs
+
+  # The required check: it runs on every pull request and reports the browser
+  # result, or success when the changed paths did not need it.
+  summary:
+    name: Browser forms
+    needs: [changes, browser-forms]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check the browser form jobs
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          BROWSER: ${{ needs.browser-forms.result }}
+        run: |
+          if [ "$CHANGES" != "success" ]; then
+            echo "Path detection failed: $CHANGES" >&2
+            exit 1
+          fi
+          case "$BROWSER" in
+            success|skipped) echo "Browser forms: $BROWSER" ;;
+            *) echo "Browser forms did not pass: $BROWSER" >&2; exit 1 ;;
+          esac
