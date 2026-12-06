@@ -279,7 +279,7 @@ let bk   = MemoryStore::backup_file("data/store.bin").await?; // Option<backup_p
 
 ## RedisStore
 
-Redis-backed implementation using a round-robin pool of multiplexed connections, opened on demand. Each entry owns one socket in standalone mode, or one per node in Redis Cluster mode. The cluster client routes commands to the master of their slot and follows topology changes.
+Redis-backed implementation using a round-robin pool of multiplexed connections, opened on demand. Each entry owns one socket in standalone or Sentinel mode, or one per node in Redis Cluster mode. The cluster client routes commands to the master of their slot and follows topology changes.
 
 Every socket requires Redis 7.4+ or Valkey 9.0+ and permission to run `COMMAND INFO HEXPIRE`, even when the current operation uses no field expiry.
 
@@ -305,8 +305,16 @@ All nodes must use database 0 and the same credentials and TLS mode. The server
 selects these settings with `REDIS_MODE`, `REDIS_URL` and
 `REDIS_CONNECT_TIMEOUT_MS`; see [Redis topologies](../../docs/redis-topologies.md).
 
+For Sentinel, use `RedisStore::with_sentinel(RedisSentinelNodes { sentinels,
+service, primary }, config)`. The Sentinel clients carry their own credentials
+and TLS settings; the primary client supplies the Redis database, credentials
+and TLS policy, with its address replaced by discovery. Every reconnection
+resolves through Sentinel and checks `ROLE`. A primary change closes all old
+sockets, including the confirmation socket. See the same topology guide for
+server configuration.
+
 Timeouts bound waits when the server is unresponsive. A command whose reply was
-lost may already have run. Standalone Redis allows one reconnect attempt for
+lost may already have run. Standalone and Sentinel Redis allow one reconnect attempt for
 idempotent revocations: `set_confirmed`, `delete_confirmed`, and `commit_confirmed`
 transactions containing only unconditional deletions. The reads and index-field
 cleanup in a `with_revocation_retries` scope also get one attempt after a dropped

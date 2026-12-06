@@ -1339,6 +1339,31 @@ The OAuth client must be registered for that audience and request it during
 authorization. OAuth client-credentials tokens are not user identities and
 are not accepted by this strategy.
 
+Routing precedes credential verification. A router with no policies treats the
+request as anonymous and performs no credential verification, even when it carries
+a valid session cookie, bearer token or API key. An upstream configured with
+`internal_context` receives a signed anonymous context. The caller's
+`attrs.rate_limit` and `attrs.quota`, including billing quotas, are not applied:
+the gateway has not identified a subject for this request.
+
+Auth, access-control, rate-limit and quota policies all use identity, so attaching
+any of them enables credential verification. For optional identity on a public
+router, attach the `burst` policy above (`kind: rate_limit`, `limit: default`),
+for example with `policies: [burst]`. Valid credentials then identify the caller
+for personal limits, attribute-selected quotas and internal context; a caller
+without a usable verified credential remains anonymous. Attach an `auth` policy
+when a verified identity is required, such as a route that must account for
+every request against a personal billing quota. An unmatched request returns
+`404` directly.
+
+Gateway verification reads revocation and the current subject together from the
+store; identities are not cached locally. A completed token revocation or logout
+therefore applies to the next verification. Only the OAuth client's enabled flag
+and registered audiences are cached, for at most five seconds from the SQL read's
+start. Admin client changes invalidate that cache immediately on the receiving
+replica; other replicas observe them within five seconds. Provider client reads
+and client secrets are not cached.
+
 The gateway reads the `token`, `access_token`, and `jwt` query parameters only
 when a router's attached `auth` policy sets `allow_query_token: true`; without
 it they are not credentials. Query credentials travel in logs, referrers, and
@@ -1385,14 +1410,29 @@ mandatory ingress limit. There is no allow-on-missing or resource rate-limit
 disable switch. Rate policies must reference rate strategies, and quota policies
 must reference `quota_tracker`.
 
-Authenticated users and API keys can also select a rate limit by setting
-`attrs.rate_limit` to a named limit. This overrides the implicit default, and
-also overrides an explicit router policy whose limit is `default`. A non-default
-router policy still wins, so endpoint-specific limits stay enforced.
+The mandatory ingress check is separate from this resource check: ingress
+counts the client network on every request before credential verification,
+regardless of any personal limit. On a router without policies the implicit
+`default` resource bucket is also keyed by client network. Logged-in users
+behind the same IPv4 address or configured IPv6 prefix therefore share that
+bucket (with the seed defaults, burst 100 and one request per second), in
+addition to ingress. It is not a personal allowance. Both traffic checks still
+access the state store and follow their traffic-limit failure settings; skipping
+credential verification does not disable them.
+
+Users and API keys identified through an attached policy can select a rate limit
+by setting `attrs.rate_limit` to a named limit. This overrides the implicit
+default and also overrides an explicit router policy whose limit is `default`.
+A non-default router policy still wins, so endpoint-specific limits stay
+enforced. A router without policies has no verified subject and never reads
+this attribute.
 
 Quota is selected independently from rate limiting. A router `quota` policy or
-subject `attrs.quota` selects a named `quota_tracker` limit; when both a rate
-limit and quota are selected, both checks run.
+verified subject's `attrs.quota` selects a named `quota_tracker` limit; when
+both a rate limit and quota are selected, both checks run. Subject attributes
+are available only when an attached policy enables credential verification.
+A router without policies does not charge the subject's `attrs.quota`, including
+long billing quotas, even if the request carries valid credentials.
 
 ### Quota windows
 

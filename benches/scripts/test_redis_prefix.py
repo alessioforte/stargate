@@ -182,6 +182,7 @@ http:
                     run_cluster_test(test, env)
                 run_cluster_test('iam::cleanup::redis_tests::invalidate_retry_uses_a_fresh_generation', env)
                 run_cluster_test('session_tests::session_flows', {**env, 'DB_POOL_MAX': '1'})
+                run_cluster_test('session_tests::code_replay::authorization_code_replay_revokes_session_access_token', env)
                 log.flush()
                 assert 'NOPERM' not in (folder / 'server.log').read_text(), 'NOPERM in server log'
                 assert json.loads(redis_cmd('ACL', 'LOG')) == [], 'ACL permission failures recorded'

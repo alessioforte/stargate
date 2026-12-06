@@ -276,7 +276,17 @@ pub async fn touch_session(sid: &str, user_id: &str) -> Result<bool, StoreError>
 pub async fn load_active_session(
     sid: &str,
 ) -> Result<Option<(SessionRecord, Subject)>, StoreError> {
-    let (record, subject) = tokio::try_join!(get_session(sid), subjects::read(sid))?;
+    load_session_unless_revoked(sid, None).await
+}
+
+pub(crate) async fn load_session_unless_revoked(
+    sid: &str,
+    revoked_key: Option<&str>,
+) -> Result<Option<(SessionRecord, Subject)>, StoreError> {
+    let (record, subject) = tokio::try_join!(
+        get_session(sid),
+        subjects::read_unless_revoked(sid, revoked_key)
+    )?;
     Ok(record
         .zip(subject)
         .filter(|(record, subject)| is_active(sid, record, subject, now_unix())))

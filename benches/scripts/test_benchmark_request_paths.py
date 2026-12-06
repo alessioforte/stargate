@@ -26,12 +26,12 @@ def all_paths(round_trips: int = 1) -> dict:
 
 class RoundTripCapsTest(unittest.TestCase):
     def test_a_path_at_its_cap_passes(self):
-        bench.enforce_round_trip_caps(result("session", 4), ["session"])
+        bench.enforce_round_trip_caps(result("session", 3), ["session"])
 
     def test_a_path_over_its_cap_fails(self):
         with self.assertRaises(SystemExit) as error:
-            bench.enforce_round_trip_caps(result("session", 5), ["session"])
-        self.assertIn("session: 5 > 4", str(error.exception))
+            bench.enforce_round_trip_caps(result("session", 4), ["session"])
+        self.assertIn("session: 4 > 3", str(error.exception))
 
     def test_a_missing_selected_path_fails(self):
         with self.assertRaises(SystemExit) as error:
@@ -49,7 +49,7 @@ class RoundTripCapsTest(unittest.TestCase):
     def test_the_default_selection_requires_every_capped_path(self):
         bench.enforce_round_trip_caps(all_paths())
         with self.assertRaises(SystemExit) as error:
-            bench.enforce_round_trip_caps(result("session", 4))
+            bench.enforce_round_trip_caps(result("session", 3))
         self.assertIn("anonymous: no integer", str(error.exception))
 
     def test_unknown_paths_are_ignored(self):

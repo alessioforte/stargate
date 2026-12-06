@@ -130,7 +130,8 @@ async fn invalid_credentials_protected_and_missing_routes_consume_ingress_before
                 .insert(header, credential.parse().unwrap());
             assert_eq!(send(req).await.status(), status);
         }
-        assert_eq!(calls.counts(), (2, 2));
+        let expected = if path == "/protected" { (2, 2) } else { (0, 0) };
+        assert_eq!(calls.counts(), expected);
         let mut denied = request(&gate, &auth, path, "203.0.113.1:1000");
         denied
             .headers_mut()
@@ -150,7 +151,7 @@ async fn invalid_credentials_protected_and_missing_routes_consume_ingress_before
             error_code(response).await,
             "gateway.ingress_rate_limit_exceeded"
         );
-        assert_eq!(calls.counts(), (2, 2));
+        assert_eq!(calls.counts(), expected);
     }
 }
 
@@ -198,7 +199,7 @@ async fn untrusted_forwarding_headers_cannot_change_the_ingress_bucket() {
         forged.headers_mut().insert(name, value.parse().unwrap());
     }
     assert_eq!(send(forged).await.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(calls.counts(), (1, 0));
+    assert_eq!(calls.counts(), (0, 0));
     assert_eq!(
         send(request(&gate, &auth, "/open", "203.0.113.4:1000"))
             .await
@@ -496,7 +497,7 @@ async fn requests_pin_the_ingress_binding_and_reload_preserves_existing_allowanc
             .status(),
         StatusCode::TOO_MANY_REQUESTS
     );
-    assert_eq!(calls.counts(), (3, 0));
+    assert_eq!(calls.counts(), (0, 0));
 }
 
 #[tokio::test]
@@ -583,5 +584,5 @@ async fn probes_are_exempt_and_each_plane_charges_its_own_ingress_allowance() {
         .await
         .unwrap();
     assert_eq!(resource.remaining, 96);
-    assert_eq!(calls.counts(), (3, 0));
+    assert_eq!(calls.counts(), (0, 0));
 }

@@ -1,5 +1,14 @@
 use std::sync::LazyLock;
 
+pub static GET_UNLESS_SCRIPT: LazyLock<redis::Script> = LazyLock::new(|| {
+    redis::Script::new(
+        r#"
+        if redis.call("EXISTS", KEYS[2]) ~= 0 then return false end
+        return redis.call("GET", KEYS[1])
+        "#,
+    )
+});
+
 pub static CAS_SCRIPT: LazyLock<redis::Script> = LazyLock::new(|| {
     redis::Script::new(
         r#"

@@ -20,6 +20,15 @@ pub trait Store: Send + Sync {
     /// Get a value from the store.
     async fn get<T: DeserializeValue>(&self, key: &str) -> StoreResult<Option<T>>;
 
+    /// Get a value only while `absent_key` is absent, in one backend operation.
+    /// Both keys must share a hash tag. In memory, use transactions to write
+    /// these keys so the read is serialized with their mutations.
+    async fn get_unless<T: DeserializeValue>(
+        &self,
+        key: &str,
+        absent_key: &str,
+    ) -> StoreResult<Option<T>>;
+
     /// Atomically retrieve and remove a live value.
     async fn take<T: DeserializeValue>(&self, key: &str) -> StoreResult<Option<T>>;
 

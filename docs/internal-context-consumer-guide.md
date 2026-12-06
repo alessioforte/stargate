@@ -149,13 +149,32 @@ Handlers extract `TrustedInternalContext`. Relevant trusted fields are:
 
 | API | Meaning | Appropriate use |
 | --- | --- | --- |
-| `subject()` | User id or API-key id; absent for anonymous | Actor identity |
-| `context().actor.actor_type` | `User`, `ApiKey`, or `Anonymous` | Select service authorization rules |
+| `subject()` | Verified user id or API-key id; absent for anonymous, including routers without policies | Actor identity |
+| `context().actor.actor_type` | Effective gateway identity: `User`, `ApiKey`, or `Anonymous` | Select service authorization rules |
 | `context().authentication` | Verified gateway authentication shape | Audit/security context |
 | `context().organization` | Active organization assertion and optional role | Input to an ownership check, never ownership proof |
 | `context().request` | Signed request/correlation facts | Audit correlation |
 | `context().route` | Gateway routing diagnostics | Diagnostics only |
 | `context().dispatch` | `Primary` or `Shadow`, plus attempt | Enforce the service's shadow policy |
+
+A valid signed context can be anonymous even when the caller supplied a valid
+session cookie, bearer token or API key. On a router without policies, Stargate
+skips credential verification and signs `actor.type: anonymous` with
+`authentication.kind: none` and no subject, session or organization. It also
+does not apply the caller's `attrs.rate_limit` or `attrs.quota`, including
+billing quotas. Enabling `internal_context` on the upstream does not change this
+behavior, and consumers must not reconstruct an
+identity from the original credentials or other unsigned headers.
+
+If the service needs optional caller identity, attach an explicit gateway
+`rate_limit` policy with `limit: default` to its router. This enables credential
+verification while still allowing anonymous requests. Use an `auth` policy when
+every request must carry an accepted identity, including routes that require
+personal billing-quota accounting. The mandatory ingress limit counts the client
+network independently of personal limits. On a router without policies, the
+implicit default resource bucket is also shared by that network, even by
+logged-in users. See [gateway policies](config-v1.md#policies) for
+configuration.
 
 ```rust,ignore
 use ctx_sdk::{ActorType, DispatchKind};

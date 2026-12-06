@@ -5,10 +5,12 @@ Cargo.lock
 Cargo.toml
 benches/scripts/benchmark_request_paths.py
 benches/scripts/redis_cluster_fixture.py
+benches/scripts/redis_sentinel_fixture.py
 benches/scripts/redis_failures.py
 benches/scripts/redis_fixtures.py
 benches/scripts/test_benchmark_request_paths.py
 benches/scripts/test_redis_cluster.py
+benches/scripts/test_redis_sentinel.py
 benches/scripts/test_redis_failures.py
 benches/scripts/test_redis_prefix.py
 crates/lim/**

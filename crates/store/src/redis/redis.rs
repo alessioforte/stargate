@@ -2,8 +2,8 @@ use super::cluster::RedisClusterNodes;
 use super::pool::{RedisConnection, RedisPool, RedisPoolConfig, revocation_retries_enabled};
 use super::replication::{RedisReplicationConfig, Replication};
 use super::scripts::{
-    CAS_I64_SCRIPT, CAS_SCRIPT, DECR_SCRIPT, HSET_WITH_TTL_SCRIPT, INCR_SCRIPT, TRANSACTION_LUA,
-    TRANSACTION_SCRIPT,
+    CAS_I64_SCRIPT, CAS_SCRIPT, DECR_SCRIPT, GET_UNLESS_SCRIPT, HSET_WITH_TTL_SCRIPT, INCR_SCRIPT,
+    TRANSACTION_LUA, TRANSACTION_SCRIPT,
 };
 use crate::error::{StoreError, StoreResult};
 use crate::store::{AtomicStore, DeserializeValue, SerializeValue, Store};
@@ -233,6 +233,14 @@ impl RedisStore {
         Ok(Self::with_pool(RedisPool::cluster(nodes, config)?))
     }
 
+    /// Create a pool that discovers its primary through Redis Sentinel.
+    pub fn with_sentinel(
+        nodes: super::sentinel::RedisSentinelNodes,
+        config: RedisPoolConfig,
+    ) -> StoreResult<Self> {
+        Ok(Self::with_pool(RedisPool::sentinel(nodes, config)?))
+    }
+
     fn with_pool(pool: RedisPool) -> Self {
         tracing::info!(
             "Redis store created with pool of {} connection(s)",
@@ -257,7 +265,7 @@ impl RedisStore {
     }
 
     /// Set a revocation value, optionally confirming it on replicas. A
-    /// dropped standalone socket retries once: use only for revocation values
+    /// dropped standalone or Sentinel socket retries once: use only for revocation values
     /// that remain safe to overwrite, never for mutable application state.
     pub async fn set_confirmed<T: SerializeValue>(
         &self,
@@ -307,7 +315,7 @@ impl RedisStore {
     /// when enabled. The caller guarantees that each reconstruction is safe;
     /// an invalidation must generate a new value, never restore an old one.
     /// Conditional transactions are rejected before dispatch. Only a dropped
-    /// standalone socket permits one retry; errors and timeouts do not.
+    /// standalone or Sentinel socket permits one retry; errors and timeouts do not.
     pub async fn commit_confirmed_rebuilt(
         &self,
         mut build: impl FnMut() -> StoreResult<Transaction>,
@@ -586,6 +594,28 @@ impl Store for RedisStore {
             }
             None => Ok(None),
         }
+    }
+
+    async fn get_unless<T: DeserializeValue>(
+        &self,
+        key: &str,
+        absent_key: &str,
+    ) -> StoreResult<Option<T>> {
+        self.validate_key(key)?;
+        self.validate_key(absent_key)?;
+        if crate::keys::slot(key) != crate::keys::slot(absent_key) {
+            return Err(StoreError::InvalidInput(
+                "Read keys must share a hash tag".into(),
+            ));
+        }
+        let mut con = self.pool.get();
+        let value: Option<Vec<u8>> = GET_UNLESS_SCRIPT
+            .key(self.prefixed_key(key).as_ref())
+            .key(self.prefixed_key(absent_key).as_ref())
+            .invoke_async(&mut con)
+            .await
+            .map_err(StoreError::from)?;
+        value.map(|value| self.deserialize(&value)).transpose()
     }
 
     async fn take<T: DeserializeValue>(&self, key: &str) -> StoreResult<Option<T>> {

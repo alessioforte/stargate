@@ -166,10 +166,19 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   share the same pool; URL credentials cannot be combined with separate fields.
   `REDIS_MODE=standalone` (default) uses one endpoint; `cluster` reads comma-separated
   seed URLs from `REDIS_URL`, discovers all nodes and routes to the master of each
-  slot. Other modes (including Sentinel) fail startup. Each pool entry keeps one
+  slot. `sentinel` resolves `REDIS_SENTINEL_MASTER` through the comma-separated
+  `REDIS_SENTINEL_URLS`, verifies `ROLE` and closes every old-primary socket
+  when discovery changes primary. Reconnection and `READONLY` resolve again.
+  While a primary opens, each Sentinel is polled about every 50 ms; another
+  announced address cancels that opening. A failed address is tried only once
+  per discovery pass.
+  Sentinel authentication (`REDIS_SENTINEL_USERNAME` / `_PASSWORD`) and TLS
+  (`REDIS_SENTINEL_CA_FILE`, verified `rediss://`) are separate from Redis.
+  In Sentinel mode `REDIS_URL` supplies Redis database/credentials/TLS, with
+  its address replaced by discovery. Other modes fail startup. Each pool entry keeps one
   socket per node; confirmation adds a separate entry. All seeds use the same
   credentials, TLS mode and database 0. Redirects and refused commands may retry;
-  commands with lost replies are not replayed by the Cluster client. On standalone
+  commands with lost replies are not replayed by the Cluster client. On standalone and Sentinel
   Redis, explicitly idempotent revocations and the reads in their registry flow
   may reconnect once after a dropped socket (see the retry rules below).
   Node sockets use the same
@@ -198,7 +207,7 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   internal failures stay `500`. Optional replication confirmation
   uses a separate pool connection and a plain pipeline containing the security
   write and `WAIT`. It covers session logout/revocation, token revocation and
-  revoked API key cache deletion. Standalone `set_confirmed`, `delete_confirmed`
+  revoked API key cache deletion. Standalone and Sentinel `set_confirmed`, `delete_confirmed`
   and confirmed transactions of only unconditional deletions may reconnect once
   after a dropped socket, even with confirmation disabled. Every deletion forces
   propagation even when the key is already absent; a retry resends the whole
@@ -359,12 +368,14 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    list (a WebSocket upgrade keeps `Connection: upgrade` and `Upgrade:
    websocket`). Capture the original peer and host; operator middleware may then
    supply forwarding metadata, and a client `Connection` header can no longer
-   remove it. Route matching is pure and runs before authentication only to
-   decide whether the matched router's `auth` policy accepts query tokens.
-3. Verify API key / JWT / OAuth token and capture the subject. The `token`,
-   `access_token`, and `jwt` query parameters are read only when an attached
-   `auth` policy sets `allow_query_token: true`.
-4. Match compiled v1 routers (descending `priority`, declaration order for ties).
+   remove it.
+3. Match compiled v1 routers (descending `priority`, declaration order for ties).
+   An unmatched request returns `404` without verifying credentials.
+4. Verify API key / JWT / OAuth token only when the router has policies that use
+   identity (auth, access control, rate limit or quota). Routes with no policies
+   use an anonymous identity, including for upstream context and default limits.
+   The `token`, `access_token`, and `jwt` query parameters are read only when an
+   attached `auth` policy sets `allow_query_token: true`.
 5. Apply route middlewares (path rewrite, preserve host, header transforms).
 6. Apply policies in fixed order: auth, access control, rate limit, quota.
 7. Build an execution tree that keeps each service's failover rules and mirrors;
@@ -571,7 +582,8 @@ Super-admins list pending rows with `GET /admin/store-cleanup` and bypass backof
 `POST /admin/store-cleanup/{id}/retry`. Payloads stay private. Guide: `docs/store-cleanup.md`.
 
 `commit_confirmed_rebuilt` is explicit caller consent for one dropped-socket retry on
-standalone Redis. Its constructor rebuilds the atomic transaction and optional WAIT
+standalone or Sentinel Redis; with Sentinel the retry opens its socket through discovery,
+so it reaches the rediscovered primary, never the old one. Its constructor rebuilds the atomic transaction and optional WAIT
 pipeline for every attempt. `login_generation::invalidate` generates a fresh nonce in
 that constructor: a retry cannot restore a value observed before another revocation.
 Conditional transactions are rejected; counters, CAS and arbitrary partial pipelines
@@ -610,7 +622,16 @@ decode as a user with the record owner's ID (`load_active_session` reads both
 concurrently; an unreadable record or subject reads as no session). Revocation
 deletes a session's state even when its record is unreadable.
 Client-credentials tokens are sessionless. OAuth refresh requires the family's
-live session. Admin endpoints list and revoke sessions, and a native refresh-token
+live session. Gateway verification combines token revocation and subject retrieval
+in one guarded store read. Session-bound revocations use `{s:<sid>}:revoked:<jti>`;
+sessionless revocations use `{j:<jti>}:revoked`. Revocations are transaction writes
+in both profiles; the in-memory guarded read shares their transaction lock.
+Identities are never cached locally, so completed revocation and logout take effect
+on the next verification. The gateway caches only OAuth client enabled/audience
+metadata (`iam/oidc/client_cache.rs`) for five seconds from the SQL read's start.
+Admin client mutations discard the local slot after commit, including in-flight
+loads; other replicas observe changes within that TTL. Provider client reads,
+secrets and first-party trust checks remain uncached. Admin endpoints list and revoke sessions, and a native refresh-token
 replay revokes the entire session.
 
 `GET /admin/sessions` returns cursor pages (`iam/sess/listing.rs`): users come
@@ -956,8 +977,9 @@ Provider state:
 - Store: `{c:<code_hash>}:code` (pending/redeemed, TTL),
   `{f:<family_id>}:refresh` (CAS rotation), `{i:<id>}:authorize`,
   `{i:<id>}:logout`, `{a:<client_id>}:assertion:<jti_hash>` (assertion replay,
-  until `exp`), and JWT `jti` revocations under `{j:<jti>}:revoked` until expiry
-  (`store::keys::oauth`).
+  until `exp`), and JWT `jti` revocations until expiry under
+  `{s:<sid>}:revoked:<jti>` for tokens with a session, `{j:<jti>}:revoked`
+  otherwise (`store::keys::session`).
 
 Client notes:
 
@@ -1274,7 +1296,9 @@ the same logical columns on PostgreSQL and SQLite.
 | `POSTGRES_CREATE_DATABASE`                                                             | true                                   | true/false; false skips maintenance DB access and CREATE DATABASE                                                                   |
 | `DB_POOL_MAX`                                                                          | 20                                     | Positive maximum connections in each SQL pool; invalid values stop startup                                                                                                |
 | `DB_MIGRATE_ON_START`                                                                  | true                                   | true/false; false checks the schema without migrating; run `stargate db migrate` separately                                         |
-| `REDIS_MODE` | standalone | `standalone` or `cluster`; other values fail startup |
+| `REDIS_MODE` | standalone | `standalone`, `cluster` or `sentinel`; other values fail startup |
+| `REDIS_SENTINEL_URLS` / `_MASTER` | - | Required Sentinel seed URLs and monitored service name in sentinel mode |
+| `REDIS_SENTINEL_USERNAME` / `_PASSWORD` / `_CA_FILE` | - | Separate Sentinel credentials and private TLS roots; CA requires rediss:// seeds |
 | `REDIS_URL` | redis://localhost:6379 | One endpoint, or comma-separated seed URLs in cluster mode; `rediss://` verifies TLS |
 | `REDIS_CONNECT_TIMEOUT_MS` | 250 | Positive milliseconds for each connection opening, TCP/TLS/authentication included; request budgets also apply |
 | `REDIS_KEY_PREFIX` | empty | Literal prefix before the `stargate:v1:` schema root, including limiter Lua keys; braces are rejected; excludes audit stream names. Coordinate changes across replicas (`docs/redis-keys.md`). |
