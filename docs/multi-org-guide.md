@@ -50,6 +50,8 @@ user belongs to more than one org.
 - `POST /account/logout/all` — ends **every** session of the user,
   including forked org sessions on other devices; access and refresh tokens
   stop working immediately.
+- Both answers clear the session cookie (`jwt` over plain HTTP,
+  `__Host-jwt` over HTTPS), like the OIDC logout confirmation.
 - Removing a user from an org immediately ends their sessions acting in
   that org (org-less and other-org sessions survive) and **revokes** their
   API keys bound to that org.
