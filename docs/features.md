@@ -155,7 +155,10 @@ client ID, and the callback from the server's
 `<CONSOLE_APP_BASE_PATH>/config.json`, so one released image serves both a
 single-origin and a split-origin deployment. With one origin, leave
 `CONSOLE_PUBLIC_URL` unset: the runtime configuration defaults to the same
-deployment as before.
+deployment as before. While the Console is enabled, an invalid
+`CONSOLE_OAUTH_CLIENT_ID` or a callback that is neither HTTPS nor loopback HTTP
+(also when it is derived) stops startup; use an HTTPS `CONSOLE_PUBLIC_URL` or
+set `CONSOLE_ENABLED=false`.
 
 ## What is not switchable
 

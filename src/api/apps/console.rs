@@ -43,8 +43,18 @@ impl ConsoleConfig {
             auth_url: crate::conf::apps::auth_app_public_url(),
             client_id: crate::iam::boot::resolve_console_oauth_client_id(None)
                 .map_err(|error| format!("CONSOLE_OAUTH_CLIENT_ID: {error}"))?,
-            redirect_uri: crate::iam::boot::resolve_console_oauth_redirect_uri(None)
-                .map_err(|error| format!("CONSOLE_OAUTH_REDIRECT_URI: {error}"))?,
+            redirect_uri: crate::iam::boot::resolve_console_oauth_redirect_uri(None).map_err(
+                |error| {
+                    // Name the source: a derived callback has no variable the
+                    // operator can fix directly.
+                    let source = if crate::iam::boot::console_oauth_redirect_uri_configured() {
+                        "CONSOLE_OAUTH_REDIRECT_URI"
+                    } else {
+                        "Console callback derived from CONSOLE_PUBLIC_URL (or the public base URL)"
+                    };
+                    format!("{source}: {error}")
+                },
+            )?,
         })
     }
 }
@@ -53,8 +63,12 @@ static CONFIG: OnceLock<ConsoleConfig> = OnceLock::new();
 
 /// Reads and validates the Console's public configuration once at startup, so
 /// an invalid deployment value stops the server instead of breaking sign-in in
-/// the browser.
+/// the browser. With the Console disabled the values are never read: a
+/// switched-off capability must not block startup.
 pub(crate) fn init() -> Result<(), String> {
+    if !features().console {
+        return Ok(());
+    }
     let config = ConsoleConfig::from_deployment()?;
     let _ = CONFIG.set(config);
     Ok(())
@@ -293,7 +307,7 @@ mod tests {
             let output = crate::conf::child_test::run(
                 "api::apps::console::tests::a_single_origin_deployment_publishes_the_provider_origin",
                 |command| {
-                    command
+                    clean_feature_env(command)
                         .env(CHILD, "1")
                         .env("OAUTH_BASE_URL", "https://identity.example.com")
                         .env_remove("CONSOLE_PUBLIC_URL")
@@ -332,7 +346,7 @@ mod tests {
             let output = crate::conf::child_test::run(
                 "api::apps::console::tests::a_separate_console_origin_keeps_oauth_on_the_issuer",
                 |command| {
-                    command
+                    clean_feature_env(command)
                         .env(CHILD, "1")
                         .env("OAUTH_BASE_URL", "https://identity.example.com")
                         .env("AUTH_PUBLIC_BASE_URL", "https://auth.example.com")
@@ -360,6 +374,82 @@ mod tests {
                 redirect_uri: "https://console.example.com/stargate/auth/callback".to_string(),
             }
         );
+    }
+
+    /// Child tests inherit the caller's environment; drop feature settings so
+    /// an unrelated `SIGNUP_MODE` or half-configured provider cannot change the
+    /// outcome.
+    fn clean_feature_env(command: &mut std::process::Command) -> &mut std::process::Command {
+        command
+            .env_remove("SIGNUP_MODE")
+            .env_remove("SIGNUP_ALLOWED_DOMAINS")
+            .env_remove("PASSWORDLESS_LOGIN_ENABLED")
+            .env_remove("GOOGLE_OAUTH_CLIENT_ID")
+            .env_remove("GOOGLE_OAUTH_CLIENT_SECRET")
+            .env_remove("GITHUB_OAUTH_CLIENT_ID")
+            .env_remove("GITHUB_OAUTH_CLIENT_SECRET")
+    }
+
+    /// A switched-off capability must not block startup: with
+    /// `CONSOLE_ENABLED=false` an unusable derived callback is never read.
+    #[test]
+    fn a_disabled_console_does_not_validate_its_configuration() {
+        const CHILD: &str = "STARGATE_CONSOLE_DISABLED_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            let output = crate::conf::child_test::run(
+                "api::apps::console::tests::a_disabled_console_does_not_validate_its_configuration",
+                |command| {
+                    clean_feature_env(command)
+                        .env(CHILD, "1")
+                        .env("CONSOLE_ENABLED", "false")
+                        .env("OAUTH_BASE_URL", "http://identity.internal:5050")
+                        .env_remove("CONSOLE_PUBLIC_URL")
+                        .env_remove("CONSOLE_OAUTH_CLIENT_ID")
+                        .env_remove("CONSOLE_OAUTH_REDIRECT_URI");
+                },
+            );
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        super::init().unwrap();
+    }
+
+    /// With the Console enabled the same callback stops startup, and the
+    /// message names the derived source instead of an unset variable.
+    #[test]
+    fn an_enabled_console_rejects_an_unusable_callback_at_startup() {
+        const CHILD: &str = "STARGATE_CONSOLE_STARTUP_FAILURE_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            let output = crate::conf::child_test::run(
+                "api::apps::console::tests::an_enabled_console_rejects_an_unusable_callback_at_startup",
+                |command| {
+                    clean_feature_env(command)
+                        .env(CHILD, "1")
+                        .env_remove("CONSOLE_ENABLED")
+                        .env("OAUTH_BASE_URL", "http://identity.internal:5050")
+                        .env_remove("CONSOLE_PUBLIC_URL")
+                        .env_remove("CONSOLE_OAUTH_CLIENT_ID")
+                        .env_remove("CONSOLE_OAUTH_REDIRECT_URI");
+                },
+            );
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let error = super::init().unwrap_err();
+        assert!(error.contains("must use HTTPS"), "{error}");
+        assert!(error.contains("derived from CONSOLE_PUBLIC_URL"), "{error}");
     }
 
     fn temp_console_app_dir() -> PathBuf {

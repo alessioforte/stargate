@@ -1687,8 +1687,11 @@ URL, the Console OAuth client ID, and its callback from `OAUTH_BASE_URL` /
 identity-plane calls (OAuth endpoints, `/i18n`, `/account/profile`) use that
 issuer, so they stay on the issuer while `/admin` is called on the origin that
 served the Console; one image serves a single-origin and a split-origin
-deployment. The auth app keeps its build-time `VITE_API_URL` (empty = same
-origin). The Console keeps the access token only in memory; the refresh token
+deployment. While the Console is enabled, an invalid `CONSOLE_OAUTH_CLIENT_ID`
+or a callback that is neither HTTPS nor loopback HTTP (also when derived) stops
+startup; use an HTTPS `CONSOLE_PUBLIC_URL` or `CONSOLE_ENABLED=false`. The auth
+app keeps its build-time `VITE_API_URL` (empty = same origin). The Console
+keeps the access token only in memory; the refresh token
 and the ID token live in the tab's `sessionStorage`, and a reload renews the
 access token with the refresh token. The server answers both apps
 with a Content-Security-Policy limited to their own and API origins, plus
