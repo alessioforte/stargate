@@ -34,8 +34,13 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use store::{RedisConnection, Store};
+#[cfg(feature = "redis")]
+use store::RedisConnection;
+use store::Store;
 use tokio::task::JoinSet;
+
+#[cfg(feature = "memory")]
+mod memory;
 
 const AUDIENCE: &str = "urn:stargate:benchmark";
 const CLIENT_ID: &str = "stargate-benchmark";
@@ -52,6 +57,14 @@ struct Scenario {
     name: &'static str,
     path: &'static str,
     credential: Credential,
+}
+
+#[derive(Default)]
+struct Samples {
+    timings: Vec<f64>,
+    failed: u64,
+    #[cfg(feature = "memory")]
+    intervals: Vec<(u64, u64, f64)>,
 }
 
 /// The paths of the baseline: four credentials and the two traffic policies.
@@ -350,6 +363,7 @@ fn latencies(mut values: Vec<f64>) -> Value {
 }
 
 /// Server-side command counters, without this probe's own `INFO`.
+#[cfg(feature = "redis")]
 async fn command_stats() -> BTreeMap<String, u64> {
     let mut connection: RedisConnection = use_store().get_connection();
     let info: String = redis::cmd("INFO")
@@ -374,6 +388,11 @@ async fn command_stats() -> BTreeMap<String, u64> {
         stats.insert(name.to_string(), calls.parse().unwrap());
     }
     stats
+}
+
+#[cfg(feature = "memory")]
+async fn command_stats() -> BTreeMap<String, u64> {
+    BTreeMap::new()
 }
 
 fn delta(before: &BTreeMap<String, u64>, after: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
@@ -414,15 +433,16 @@ async fn redis_read_latency() -> Value {
     latencies(samples)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "release benchmark requiring disposable PostgreSQL and Redis"]
-async fn cluster_request_path_workload() {
+async fn request_path_workload() {
     if cfg!(debug_assertions) {
         panic!("run this workload with --release");
     }
     assert_eq!(std::env::var("JWT_ALGORITHM").unwrap(), "HS256");
     session_jwt::init();
+    #[cfg(feature = "redis")]
     crate::data::store::init().await.unwrap();
+    #[cfg(feature = "memory")]
+    crate::data::store::init_settings().unwrap();
     crate::data::db::init().await.unwrap();
     let fixtures = Fixtures::create().await;
     let document = crate::data::db::active_or_seed(db::ent::ConfigKind::Gateway, || async {
@@ -441,6 +461,8 @@ async fn cluster_request_path_workload() {
     );
     let (url, server) = start(gate.clone()).await;
     let client = Client::builder(TokioExecutor::new()).build(HttpConnector::new());
+    #[cfg(feature = "memory")]
+    let memory = memory::Profile::prepare(&client, &url, &fixtures, &gate).await;
     let mut results = Vec::new();
     for scenario in SCENARIOS.iter().filter(|scenario| selected(scenario)) {
         let credential = fixtures.credential(scenario);
@@ -452,6 +474,8 @@ async fn cluster_request_path_workload() {
         let round_trip_count = round_trips(&gate, scenario, credential.as_ref()).await;
         let before = command_stats().await;
         let started = Instant::now();
+        #[cfg(feature = "memory")]
+        let memory_started = memory.now();
         let deadline = started + Duration::from_secs(seconds());
         let mut tasks = JoinSet::new();
         for _ in 0..workers() {
@@ -459,24 +483,41 @@ async fn cluster_request_path_workload() {
             let url = url.clone();
             let credential = fixtures.credential(scenario);
             let path = scenario.path;
+            #[cfg(feature = "memory")]
+            let memory_origin = memory.origin();
             tasks.spawn(async move {
-                let mut timings = Vec::new();
-                let mut failed = 0_u64;
+                let mut samples = Samples::default();
                 while Instant::now() < deadline {
+                    #[cfg(feature = "memory")]
+                    let begin = memory_origin.map(|origin| origin.elapsed().as_nanos() as u64);
                     match request(&client, &url, path, credential.as_ref()).await {
-                        (200, elapsed) => timings.push(elapsed),
-                        (0, _) => failed += 1,
+                        (200, elapsed) => {
+                            samples.timings.push(elapsed);
+                            #[cfg(feature = "memory")]
+                            if let Some(begin) = begin {
+                                samples.intervals.push((
+                                    begin,
+                                    memory_origin.unwrap().elapsed().as_nanos() as u64,
+                                    elapsed,
+                                ));
+                            }
+                        }
+                        (0, _) => samples.failed += 1,
                         (status, _) => panic!("{path}: unexpected status {status}"),
                     }
                 }
-                (timings, failed)
+                samples
             });
         }
         let (mut timings, mut failed) = (Vec::new(), 0_u64);
+        #[cfg(feature = "memory")]
+        let mut intervals = Vec::new();
         while let Some(result) = tasks.join_next().await {
-            let (samples, failures) = result.unwrap();
-            timings.extend(samples);
-            failed += failures;
+            let samples = result.unwrap();
+            timings.extend(samples.timings);
+            failed += samples.failed;
+            #[cfg(feature = "memory")]
+            intervals.extend(samples.intervals);
         }
         let elapsed = started.elapsed().as_secs_f64();
         let commands = delta(&before, &command_stats().await);
@@ -498,19 +539,47 @@ async fn cluster_request_path_workload() {
             "redis_commands_per_request": issued as f64 / requests as f64,
             "redis_commands_by_name": commands,
         });
+        #[cfg(feature = "memory")]
+        let result = {
+            let mut result = result;
+            result["memory"] = memory.window(memory_started, &intervals);
+            result
+        };
         println!("REQUEST_PATH_BENCH {result}");
         results.push(result);
     }
     assert!(!results.is_empty(), "no matching scenarios");
     server.abort();
+    #[cfg(feature = "memory")]
+    let memory = memory.finish().await;
     let output = json!({
         "workers": workers(),
         "seconds": seconds(),
         "redis_read_1k_ms": redis_read_latency().await,
         "paths": results,
     });
+    #[cfg(feature = "memory")]
+    let output = {
+        let mut output = output;
+        output["memory"] = memory;
+        output
+    };
     println!("REQUEST_PATH_SUMMARY {output}");
     if let Ok(path) = std::env::var("STARGATE_BENCH_OUTPUT") {
         std::fs::write(path, serde_json::to_vec_pretty(&output).unwrap()).unwrap();
     }
+}
+
+#[cfg(feature = "redis")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "release benchmark requiring disposable PostgreSQL and Redis"]
+async fn cluster_request_path_workload() {
+    request_path_workload().await;
+}
+
+#[cfg(feature = "memory")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "release benchmark requiring an isolated data directory"]
+async fn edge_request_path_workload() {
+    request_path_workload().await;
 }

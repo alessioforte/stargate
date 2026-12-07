@@ -3,13 +3,20 @@
 
 Usage: changed-paths.py --base <sha> [--head <sha>] <patterns file>
 
-Prints `true` when at least one file changed between the two revisions matches
-one of the globs in the patterns file, `false` otherwise. Blank lines and lines
+Prints `true` when at least one file changed on the pull request matches one of
+the globs in the patterns file, `false` otherwise. Blank lines and lines
 starting with `#` are ignored. Globs follow the GitHub Actions path-filter
 syntax: `*` and `?` stay within one path segment, `**` spans any number of
 them. The patterns file exists so the workflow runs on every pull request, and
 a required check always reports a result, while the expensive jobs stay
 conditional.
+
+The pull request's changes are those between its head revision and the merge
+base of the base and head revisions. Comparing against the base revision
+directly would count files that reached the base branch after the pull request
+branched off, so a branch that is behind would make unrelated filters match.
+A merge base that cannot be computed fails the script instead of reporting no
+match, because silently skipping a suite is worse than running it.
 """
 import argparse
 import re
@@ -64,6 +71,21 @@ def matches(path, patterns):
     return any(compile_glob(pattern).match(path) for pattern in patterns)
 
 
+def merge_base(base, head):
+    """The commit where the pull request branched off its base branch."""
+    result = subprocess.run(
+        ['git', 'merge-base', base, head],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise SystemExit(f'git merge-base {base} {head} failed: {result.stderr.strip()}')
+    ancestor = result.stdout.strip()
+    if not ancestor:
+        raise SystemExit(f'git merge-base {base} {head} found no common ancestor')
+    return ancestor
+
+
 def changed_files(base, head):
     """Files that differ between two revisions, with both sides of a rename."""
     result = subprocess.run(
@@ -84,7 +106,7 @@ def main(argv):
     args = parser.parse_args(argv[1:])
 
     patterns = read_patterns(args.patterns)
-    changed = changed_files(args.base, args.head)
+    changed = changed_files(merge_base(args.base, args.head), args.head)
     print('true' if any(matches(path, patterns) for path in changed) else 'false')
 
 

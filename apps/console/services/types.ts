@@ -26,6 +26,18 @@ export interface List<T> {
   total: number;
 }
 
+export interface CursorList<T> {
+  data: T[];
+  limit: number;
+  nextCursor: string | null;
+}
+
+export interface SearchQuery {
+  limit?: number;
+  cursor?: string;
+  q?: string;
+}
+
 export interface PaginationQuery {
   limit?: number;
   offset?: number;
@@ -399,8 +411,7 @@ export interface UpdateAdminKeyRequest {
 
 export type ApiKeyOwnerType = "user" | "service_account";
 
-export interface ApiKeyQuery extends PaginationQuery {
-  q?: string;
+export interface ApiKeyQuery extends SearchQuery {
   ownerType?: ApiKeyOwnerType;
   serviceAccountId?: string;
   userId?: string;

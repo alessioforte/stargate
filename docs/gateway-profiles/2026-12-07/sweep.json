@@ -1,0 +1,4926 @@
+{
+  "date": "2026-12-07",
+  "source_revision": "b3c9199b167b301e30c24f3c7593c8e14cac8815",
+  "binary_sha256": "57814b06a55aef9976d1f2806380c7cbe3f2f717cd58dbe920078a7809a60fcf",
+  "seconds_per_path": 5,
+  "workers": 16,
+  "runs": [
+    {
+      "run": 1,
+      "sweep": "off",
+      "load1": 2.912109375,
+      "started_at": "2026-12-07T09:51:18.973753+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27017216,
+      "rss_after_fill_bytes": 430702592,
+      "rss_after_workload_bytes": 491126784,
+      "rss_to_health_estimate": 1.604887975692715,
+      "incremental_rss_to_health_estimate": 1.5042161759393184,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 2,
+      "sweep": "on",
+      "load1": 3.21728515625,
+      "started_at": "2026-12-07T09:51:54.751715+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27049984,
+      "rss_after_fill_bytes": 425852928,
+      "rss_after_workload_bytes": 500088832,
+      "rss_to_health_estimate": 1.5868171129110258,
+      "incremental_rss_to_health_estimate": 1.4860232127334287,
+      "sweep_durations_ms": [
+        49.320042,
+        49.146167,
+        51.781833,
+        47.805958,
+        47.896875,
+        49.112708,
+        48.056791,
+        52.514834,
+        49.521292,
+        49.480916,
+        49.495833,
+        48.146041,
+        48.226083,
+        49.022166,
+        46.363833,
+        47.505833,
+        49.336,
+        49.805458,
+        46.706834,
+        49.893,
+        47.678208,
+        48.416291,
+        47.780417,
+        49.366041,
+        49.047584,
+        49.696708,
+        48.69425,
+        50.436292,
+        48.403917,
+        49.144583,
+        48.825375,
+        48.439583,
+        50.012083,
+        49.437542,
+        48.814084,
+        47.126083
+      ]
+    },
+    {
+      "run": 3,
+      "sweep": "on",
+      "load1": 3.443359375,
+      "started_at": "2026-12-07T09:53:00.612956+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27082752,
+      "rss_after_fill_bytes": 425312256,
+      "rss_after_workload_bytes": 493338624,
+      "rss_to_health_estimate": 1.584802455911716,
+      "incremental_rss_to_health_estimate": 1.4838864553099183,
+      "sweep_durations_ms": [
+        49.452708,
+        49.346542,
+        50.097375,
+        49.416709,
+        50.120208,
+        48.958125,
+        48.325291,
+        49.706834,
+        51.141375,
+        50.493708,
+        49.382125,
+        50.766584,
+        50.486209,
+        81.36775,
+        49.63175,
+        48.853459,
+        49.868833,
+        48.200208,
+        49.801458,
+        50.293709,
+        48.363166,
+        50.551959,
+        50.373917,
+        53.68075,
+        49.038458,
+        52.078459,
+        50.996208,
+        50.318792,
+        49.893583,
+        50.214459,
+        48.2385,
+        49.598667,
+        48.510667,
+        48.954125,
+        47.774625,
+        47.224458
+      ]
+    },
+    {
+      "run": 4,
+      "sweep": "off",
+      "load1": 3.41455078125,
+      "started_at": "2026-12-07T09:53:36.416764+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27066368,
+      "rss_after_fill_bytes": 432537600,
+      "rss_after_workload_bytes": 491880448,
+      "rss_to_health_estimate": 1.6117255994479487,
+      "incremental_rss_to_health_estimate": 1.5108706490582513,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 5,
+      "sweep": "off",
+      "load1": 3.685546875,
+      "started_at": "2026-12-07T09:54:12.195370+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27099136,
+      "rss_after_fill_bytes": 430243840,
+      "rss_after_workload_bytes": 474693632,
+      "rss_to_health_estimate": 1.6031785697539065,
+      "incremental_rss_to_health_estimate": 1.5022015189400086,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 6,
+      "sweep": "on",
+      "load1": 3.85205078125,
+      "started_at": "2026-12-07T09:55:18.067763+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27082752,
+      "rss_after_fill_bytes": 431308800,
+      "rss_after_workload_bytes": 495534080,
+      "rss_to_health_estimate": 1.6071468335404262,
+      "incremental_rss_to_health_estimate": 1.5062308329386285,
+      "sweep_durations_ms": [
+        47.373833,
+        50.156,
+        47.777084,
+        49.381792,
+        47.341666,
+        47.042125,
+        46.417958,
+        49.014209,
+        47.381416,
+        45.83125,
+        47.71325,
+        47.213875,
+        49.496583,
+        48.392083,
+        47.142584,
+        48.615375,
+        50.548,
+        50.223708,
+        50.854,
+        46.543125,
+        47.536667,
+        51.100708,
+        47.23175,
+        50.803541,
+        50.777,
+        48.00775,
+        51.157084,
+        51.10225,
+        50.883333,
+        51.490708,
+        46.902084,
+        51.493542,
+        51.217917,
+        51.027334,
+        51.241625,
+        49.796166
+      ]
+    },
+    {
+      "run": 7,
+      "sweep": "on",
+      "load1": 3.34814453125,
+      "started_at": "2026-12-07T09:56:23.926253+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27082752,
+      "rss_after_fill_bytes": 425869312,
+      "rss_after_workload_bytes": 491864064,
+      "rss_to_health_estimate": 1.5868781631231261,
+      "incremental_rss_to_health_estimate": 1.4859621625213284,
+      "sweep_durations_ms": [
+        48.464875,
+        49.904583,
+        48.347291,
+        48.042083,
+        48.720333,
+        47.36075,
+        47.353291,
+        48.584875,
+        48.282458,
+        47.872,
+        47.890958,
+        49.01,
+        47.991792,
+        47.093791,
+        47.149542,
+        47.299583,
+        50.28025,
+        46.655417,
+        48.739875,
+        48.204,
+        47.471875,
+        48.958584,
+        47.607833,
+        48.432792,
+        48.290541,
+        46.254,
+        47.20775,
+        46.697541,
+        47.675542,
+        47.341458,
+        49.142,
+        47.409916,
+        47.425834,
+        46.988666,
+        47.91025,
+        45.765375
+      ]
+    },
+    {
+      "run": 8,
+      "sweep": "off",
+      "load1": 3.86865234375,
+      "started_at": "2026-12-07T09:56:59.888314+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27033600,
+      "rss_after_fill_bytes": 439189504,
+      "rss_after_workload_bytes": 476905472,
+      "rss_to_health_estimate": 1.636511985560671,
+      "incremental_rss_to_health_estimate": 1.5357791355951742,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 9,
+      "sweep": "off",
+      "load1": 3.0869140625,
+      "started_at": "2026-12-07T09:58:05.964919+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27115520,
+      "rss_after_fill_bytes": 426049536,
+      "rss_after_workload_bytes": 487145472,
+      "rss_to_health_estimate": 1.5875497154562295,
+      "incremental_rss_to_health_estimate": 1.486511614430231,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 10,
+      "sweep": "on",
+      "load1": 3.52734375,
+      "started_at": "2026-12-07T09:58:41.958213+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27049984,
+      "rss_after_fill_bytes": 426622976,
+      "rss_after_workload_bytes": 488914944,
+      "rss_to_health_estimate": 1.58968647287974,
+      "incremental_rss_to_health_estimate": 1.488892572702143,
+      "sweep_durations_ms": [
+        47.424958,
+        49.36825,
+        47.577167,
+        47.822416,
+        47.391959,
+        47.3625,
+        48.936458,
+        48.28875,
+        48.475125,
+        46.131542,
+        48.555625,
+        48.697417,
+        48.52025,
+        47.5495,
+        46.918125,
+        49.193375,
+        46.7755,
+        51.071042,
+        50.050167,
+        47.613584,
+        49.360792,
+        47.755334,
+        45.309125,
+        47.10025,
+        47.987667,
+        47.809167,
+        47.466416,
+        46.942542,
+        47.644083,
+        47.081625,
+        47.783666,
+        48.7095,
+        47.0715,
+        46.417375,
+        46.349833,
+        46.112208
+      ]
+    },
+    {
+      "run": 11,
+      "sweep": "on",
+      "load1": 3.46826171875,
+      "started_at": "2026-12-07T09:59:17.904831+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27131904,
+      "rss_after_fill_bytes": 432013312,
+      "rss_after_workload_bytes": 498876416,
+      "rss_to_health_estimate": 1.609771992660739,
+      "incremental_rss_to_health_estimate": 1.5086728414226405,
+      "sweep_durations_ms": [
+        47.377792,
+        49.6465,
+        48.386125,
+        48.311667,
+        49.435666,
+        49.43125,
+        50.139584,
+        49.166708,
+        47.603958,
+        48.269542,
+        47.473459,
+        47.843416,
+        46.839458,
+        51.706875,
+        47.687959,
+        54.820458,
+        51.488375,
+        49.108209,
+        48.633833,
+        49.67275,
+        48.127958,
+        48.320417,
+        48.248042,
+        44.941708,
+        45.266458,
+        45.020375,
+        45.167667,
+        44.844292,
+        45.068709,
+        45.181834,
+        45.030958,
+        45.463125,
+        44.796958,
+        45.161333,
+        45.603166,
+        44.834959
+      ]
+    },
+    {
+      "run": 12,
+      "sweep": "off",
+      "load1": 3.826171875,
+      "started_at": "2026-12-07T09:59:53.933322+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27049984,
+      "rss_after_fill_bytes": 432259072,
+      "rss_after_workload_bytes": 491864064,
+      "rss_to_health_estimate": 1.6106877458422435,
+      "incremental_rss_to_health_estimate": 1.5098938456646465,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 13,
+      "sweep": "off",
+      "load1": 3.861328125,
+      "started_at": "2026-12-07T10:00:29.949496+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27082752,
+      "rss_after_fill_bytes": 426131456,
+      "rss_after_workload_bytes": 477806592,
+      "rss_to_health_estimate": 1.587854966516731,
+      "incremental_rss_to_health_estimate": 1.4869389659149332,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 14,
+      "sweep": "off",
+      "load1": 3.0458984375,
+      "started_at": "2026-12-07T10:01:35.976662+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27115520,
+      "rss_after_fill_bytes": 435519488,
+      "rss_after_workload_bytes": 497385472,
+      "rss_to_health_estimate": 1.6228367380502036,
+      "incremental_rss_to_health_estimate": 1.5217986370242051,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 15,
+      "sweep": "off",
+      "load1": 3.4970703125,
+      "started_at": "2026-12-07T10:02:11.956331+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27115520,
+      "rss_after_fill_bytes": 424017920,
+      "rss_after_workload_bytes": 476790784,
+      "rss_to_health_estimate": 1.5799794891557921,
+      "incremental_rss_to_health_estimate": 1.478941388129794,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 16,
+      "sweep": "off",
+      "load1": 3.51806640625,
+      "started_at": "2026-12-07T10:02:47.937639+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27066368,
+      "rss_after_fill_bytes": 425279488,
+      "rss_after_workload_bytes": 486440960,
+      "rss_to_health_estimate": 1.5846803554875153,
+      "incremental_rss_to_health_estimate": 1.483825405097818,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 17,
+      "sweep": "off",
+      "load1": 3.81494140625,
+      "started_at": "2026-12-07T10:03:23.828693+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27066368,
+      "rss_after_fill_bytes": 433897472,
+      "rss_after_workload_bytes": 494436352,
+      "rss_to_health_estimate": 1.6167927670522737,
+      "incremental_rss_to_health_estimate": 1.5159378166625763,
+      "sweep_durations_ms": []
+    },
+    {
+      "run": 18,
+      "sweep": "off",
+      "load1": 3.45361328125,
+      "started_at": "2026-12-07T10:03:59.802540+00:00",
+      "health_estimate_bytes": 268369256,
+      "rss_before_fill_bytes": 27099136,
+      "rss_after_fill_bytes": 425361408,
+      "rss_after_workload_bytes": 478216192,
+      "rss_to_health_estimate": 1.5849856065480168,
+      "incremental_rss_to_health_estimate": 1.4840085557341187,
+      "sweep_durations_ms": []
+    }
+  ],
+  "paths": {
+    "anonymous": {
+      "p99": {
+        "median_delta_percent": 1.184893303540746,
+        "noise_max_percent": 9.154217349883332,
+        "regression": false
+      },
+      "throughput": {
+        "median_delta_percent": 3.4185026726718415,
+        "noise_max_percent": 2.742592325858917,
+        "regression": false
+      },
+      "p99_with_sweep_ms": 0.585708,
+      "overlapping_sweep_p99_ms": 0.9977705,
+      "shard_wait_p99_ms": 0.0044375000000000005,
+      "pairs": [
+        {
+          "kind": "A/B",
+          "pair": 1,
+          "a_run": 1,
+          "b_run": 2,
+          "a": {
+            "body_latency_ms": {
+              "max": 5.278708,
+              "p50": 0.277667,
+              "p95": 0.43066699999999997,
+              "p99": 0.591583
+            },
+            "successful_requests_per_second": 55945.01702667581,
+            "successful": 279791,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3977,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.056334,
+                "p50": 0.000875,
+                "p95": 0.001958,
+                "p99": 0.004208
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.789833,
+              "p50": 0.264459,
+              "p95": 0.436291,
+              "p99": 0.587458
+            },
+            "successful_requests_per_second": 58268.90098137927,
+            "successful": 291413,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.789833,
+                "p50": 0.287042,
+                "p95": 0.552792,
+                "p99": 0.93875
+              },
+              "requests_overlapping_sweep": 12590,
+              "shard_probe_samples": 3978,
+              "shard_probe_samples_overlapping_sweep": 198,
+              "shard_wait_ms": {
+                "max": 0.359,
+                "p50": 0.000875,
+                "p95": 0.001917,
+                "p99": 0.0048330000000000005
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.359,
+                "p50": 0.000833,
+                "p95": 0.0011250000000000001,
+                "p99": 0.34925
+              },
+              "sweeps": [
+                49.320042,
+                49.146167,
+                51.781833,
+                47.805958,
+                47.896875
+              ]
+            }
+          },
+          "p99_delta_percent": -0.6972817001164588,
+          "throughput_delta_percent": 4.153871208217508
+        },
+        {
+          "kind": "A/B",
+          "pair": 2,
+          "a_run": 4,
+          "b_run": 3,
+          "a": {
+            "body_latency_ms": {
+              "max": 3.088,
+              "p50": 0.276042,
+              "p95": 0.407084,
+              "p99": 0.567541
+            },
+            "successful_requests_per_second": 56623.273040786065,
+            "successful": 283179,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3983,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.016917,
+                "p50": 0.000875,
+                "p95": 0.002,
+                "p99": 0.004666
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.3825000000000003,
+              "p50": 0.265042,
+              "p95": 0.418834,
+              "p99": 0.572125
+            },
+            "successful_requests_per_second": 58485.04227043476,
+            "successful": 292499,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.3825000000000003,
+                "p50": 0.296417,
+                "p95": 0.587667,
+                "p99": 0.996708
+              },
+              "requests_overlapping_sweep": 12091,
+              "shard_probe_samples": 3981,
+              "shard_probe_samples_overlapping_sweep": 199,
+              "shard_wait_ms": {
+                "max": 0.409292,
+                "p50": 0.000875,
+                "p95": 0.0018750000000000001,
+                "p99": 0.0051660000000000005
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.409292,
+                "p50": 0.000834,
+                "p95": 0.001459,
+                "p99": 0.301375
+              },
+              "sweeps": [
+                49.452708,
+                49.346542,
+                50.097375,
+                49.416709,
+                50.120208
+              ]
+            }
+          },
+          "p99_delta_percent": 0.8076949506731657,
+          "throughput_delta_percent": 3.2879929570790667
+        },
+        {
+          "kind": "A/B",
+          "pair": 3,
+          "a_run": 5,
+          "b_run": 6,
+          "a": {
+            "body_latency_ms": {
+              "max": 4.837542,
+              "p50": 0.278958,
+              "p95": 0.455667,
+              "p99": 0.615541
+            },
+            "successful_requests_per_second": 55113.49386914099,
+            "successful": 275628,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3971,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.017791,
+                "p50": 0.000916,
+                "p95": 0.001958,
+                "p99": 0.005208
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.382667,
+              "p50": 0.266,
+              "p95": 0.430917,
+              "p99": 0.583958
+            },
+            "successful_requests_per_second": 58063.28930927397,
+            "successful": 290382,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.382667,
+                "p50": 0.294083,
+                "p95": 0.5943339999999999,
+                "p99": 1.069958
+              },
+              "requests_overlapping_sweep": 11736,
+              "shard_probe_samples": 3985,
+              "shard_probe_samples_overlapping_sweep": 194,
+              "shard_wait_ms": {
+                "max": 0.26683399999999996,
+                "p50": 0.000875,
+                "p95": 0.0018750000000000001,
+                "p99": 0.004084
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.26683399999999996,
+                "p50": 0.000833,
+                "p95": 0.001166,
+                "p99": 0.094917
+              },
+              "sweeps": [
+                47.373833,
+                50.156,
+                47.777084,
+                49.381792,
+                47.341666
+              ]
+            }
+          },
+          "p99_delta_percent": -5.130933601498522,
+          "throughput_delta_percent": 5.352219997405427
+        },
+        {
+          "kind": "A/B",
+          "pair": 4,
+          "a_run": 8,
+          "b_run": 7,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.448459,
+              "p50": 0.27512499999999995,
+              "p95": 0.418875,
+              "p99": 0.575
+            },
+            "successful_requests_per_second": 56637.27478581514,
+            "successful": 283256,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3364,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.022042,
+                "p50": 0.000916,
+                "p95": 0.001917,
+                "p99": 0.0045000000000000005
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.765375,
+              "p50": 0.26687500000000003,
+              "p95": 0.471458,
+              "p99": 0.610125
+            },
+            "successful_requests_per_second": 57103.909130749154,
+            "successful": 285590,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.765375,
+                "p50": 0.297792,
+                "p95": 0.596958,
+                "p99": 1.0544580000000001
+              },
+              "requests_overlapping_sweep": 11614,
+              "shard_probe_samples": 3373,
+              "shard_probe_samples_overlapping_sweep": 168,
+              "shard_wait_ms": {
+                "max": 0.178042,
+                "p50": 0.000875,
+                "p95": 0.002,
+                "p99": 0.0045000000000000005
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.178042,
+                "p50": 0.000875,
+                "p95": 0.001375,
+                "p99": 0.121916
+              },
+              "sweeps": [
+                48.464875,
+                49.904583,
+                48.347291,
+                48.042083,
+                48.720333
+              ]
+            }
+          },
+          "p99_delta_percent": 6.108695652173934,
+          "throughput_delta_percent": 0.8238997139228266
+        },
+        {
+          "kind": "A/B",
+          "pair": 5,
+          "a_run": 9,
+          "b_run": 10,
+          "a": {
+            "body_latency_ms": {
+              "max": 7.4241660000000005,
+              "p50": 0.27504199999999995,
+              "p95": 0.416917,
+              "p99": 0.579584
+            },
+            "successful_requests_per_second": 56496.3264765845,
+            "successful": 282550,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3341,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.050834000000000004,
+                "p50": 0.000833,
+                "p95": 0.0018750000000000001,
+                "p99": 0.003916
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.044292,
+              "p50": 0.26654100000000003,
+              "p95": 0.433208,
+              "p99": 0.589459
+            },
+            "successful_requests_per_second": 57979.94500103468,
+            "successful": 289976,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.6128749999999998,
+                "p50": 0.29104199999999997,
+                "p95": 0.560292,
+                "p99": 0.998833
+              },
+              "requests_overlapping_sweep": 12048,
+              "shard_probe_samples": 3356,
+              "shard_probe_samples_overlapping_sweep": 161,
+              "shard_wait_ms": {
+                "max": 0.494042,
+                "p50": 0.000833,
+                "p95": 0.001916,
+                "p99": 0.0043749999999999995
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.494042,
+                "p50": 0.000833,
+                "p95": 0.001167,
+                "p99": 0.344583
+              },
+              "sweeps": [
+                47.424958,
+                49.36825,
+                47.577167,
+                47.822416,
+                47.391959
+              ]
+            }
+          },
+          "p99_delta_percent": 1.7038082486749095,
+          "throughput_delta_percent": 2.6260442350443336
+        },
+        {
+          "kind": "A/B",
+          "pair": 6,
+          "a_run": 12,
+          "b_run": 11,
+          "a": {
+            "body_latency_ms": {
+              "max": 8.441165999999999,
+              "p50": 0.27399999999999997,
+              "p95": 0.400542,
+              "p99": 0.554833
+            },
+            "successful_requests_per_second": 57071.70392006067,
+            "successful": 285422,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3340,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.012292,
+                "p50": 0.000833,
+                "p95": 0.001917,
+                "p99": 0.003625
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.169459,
+              "p50": 0.26279199999999997,
+              "p95": 0.412375,
+              "p99": 0.5635
+            },
+            "successful_requests_per_second": 59097.185762377325,
+            "successful": 295559,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.169459,
+                "p50": 0.28575,
+                "p95": 0.547459,
+                "p99": 0.963875
+              },
+              "requests_overlapping_sweep": 12577,
+              "shard_probe_samples": 3349,
+              "shard_probe_samples_overlapping_sweep": 166,
+              "shard_wait_ms": {
+                "max": 0.782333,
+                "p50": 0.000833,
+                "p95": 0.001833,
+                "p99": 0.003625
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.782333,
+                "p50": 0.000833,
+                "p95": 0.0012920000000000002,
+                "p99": 0.589834
+              },
+              "sweeps": [
+                47.377792,
+                49.6465,
+                48.386125,
+                48.311667,
+                49.435666
+              ]
+            }
+          },
+          "p99_delta_percent": 1.5620916564083265,
+          "throughput_delta_percent": 3.5490123882646163
+        },
+        {
+          "kind": "A/A",
+          "pair": 1,
+          "a_run": 13,
+          "b_run": 14,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.515291,
+              "p50": 0.274125,
+              "p95": 0.40220799999999995,
+              "p99": 0.550875
+            },
+            "successful_requests_per_second": 57233.66057565878,
+            "successful": 286240,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3357,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.020583,
+                "p50": 0.000833,
+                "p95": 0.001709,
+                "p99": 0.002333
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 5.785375,
+              "p50": 0.27554100000000004,
+              "p95": 0.421584,
+              "p99": 0.5760000000000001
+            },
+            "successful_requests_per_second": 56390.15140040109,
+            "successful": 282013,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3350,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.035625,
+                "p50": 0.000834,
+                "p95": 0.002,
+                "p99": 0.004542
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": 4.560925799863869,
+          "throughput_delta_percent": -1.473799101391804
+        },
+        {
+          "kind": "A/A",
+          "pair": 2,
+          "a_run": 15,
+          "b_run": 16,
+          "a": {
+            "body_latency_ms": {
+              "max": 11.120333,
+              "p50": 0.27712499999999995,
+              "p95": 0.426083,
+              "p99": 0.579416
+            },
+            "successful_requests_per_second": 55909.00786215234,
+            "successful": 279604,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3340,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.011083,
+                "p50": 0.000875,
+                "p95": 0.001958,
+                "p99": 0.005125
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.224084,
+              "p50": 0.27458400000000005,
+              "p95": 0.393834,
+              "p99": 0.526375
+            },
+            "successful_requests_per_second": 57442.36402124359,
+            "successful": 287276,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3356,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.014041,
+                "p50": 0.000833,
+                "p95": 0.001916,
+                "p99": 0.003375
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -9.154217349883332,
+          "throughput_delta_percent": 2.742592325858917
+        },
+        {
+          "kind": "A/A",
+          "pair": 3,
+          "a_run": 17,
+          "b_run": 18,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.3619999999999999,
+              "p50": 0.276042,
+              "p95": 0.417042,
+              "p99": 0.567125
+            },
+            "successful_requests_per_second": 56588.42388720835,
+            "successful": 283000,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3356,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.013667,
+                "p50": 0.000834,
+                "p95": 0.001917,
+                "p99": 0.003916
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.363792,
+              "p50": 0.276458,
+              "p95": 0.399291,
+              "p99": 0.532958
+            },
+            "successful_requests_per_second": 56975.53566836928,
+            "successful": 284953,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3358,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.013584,
+                "p50": 0.000833,
+                "p95": 0.001833,
+                "p99": 0.0038330000000000005
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -6.024597751818373,
+          "throughput_delta_percent": 0.684082988302559
+        }
+      ],
+      "probe_overlapping_p99_ms": 0.322979,
+      "probe_max_ms": 0.782333
+    },
+    "api_key": {
+      "p99": {
+        "median_delta_percent": 2.344128544334334,
+        "noise_max_percent": 4.696019209588376,
+        "regression": false
+      },
+      "throughput": {
+        "median_delta_percent": 1.5261808568761248,
+        "noise_max_percent": 0.8273010298873729,
+        "regression": false
+      },
+      "p99_with_sweep_ms": 0.650271,
+      "overlapping_sweep_p99_ms": 1.02975,
+      "shard_wait_p99_ms": 0.0027705,
+      "pairs": [
+        {
+          "kind": "A/B",
+          "pair": 1,
+          "a_run": 1,
+          "b_run": 2,
+          "a": {
+            "body_latency_ms": {
+              "max": 8.596708,
+              "p50": 0.30070800000000003,
+              "p95": 0.44795799999999997,
+              "p99": 0.626458
+            },
+            "successful_requests_per_second": 51806.662284299215,
+            "successful": 259080,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3970,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.01,
+                "p50": 0.000875,
+                "p95": 0.001709,
+                "p99": 0.002417
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 7.842333,
+              "p50": 0.292959,
+              "p95": 0.473125,
+              "p99": 0.646917
+            },
+            "successful_requests_per_second": 52566.46507166781,
+            "successful": 262902,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.418084,
+                "p50": 0.31725,
+                "p95": 0.5645,
+                "p99": 1.02275
+              },
+              "requests_overlapping_sweep": 11727,
+              "shard_probe_samples": 3974,
+              "shard_probe_samples_overlapping_sweep": 200,
+              "shard_wait_ms": {
+                "max": 0.577542,
+                "p50": 0.000875,
+                "p95": 0.00175,
+                "p99": 0.004125
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.577542,
+                "p50": 0.000792,
+                "p95": 0.0012079999999999999,
+                "p99": 0.32325000000000004
+              },
+              "sweeps": [
+                49.112708,
+                48.056791,
+                52.514834,
+                49.521292,
+                49.480916
+              ]
+            }
+          },
+          "p99_delta_percent": 3.265821491624332,
+          "throughput_delta_percent": 1.4666121187252523
+        },
+        {
+          "kind": "A/B",
+          "pair": 2,
+          "a_run": 4,
+          "b_run": 3,
+          "a": {
+            "body_latency_ms": {
+              "max": 3.561709,
+              "p50": 0.301833,
+              "p95": 0.447,
+              "p99": 0.620875
+            },
+            "successful_requests_per_second": 51749.76910356686,
+            "successful": 258791,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3980,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.019208999999999997,
+                "p50": 0.000875,
+                "p95": 0.00175,
+                "p99": 0.0022919999999999998
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.0165420000000003,
+              "p50": 0.292625,
+              "p95": 0.442834,
+              "p99": 0.607709
+            },
+            "successful_requests_per_second": 53322.41502490203,
+            "successful": 266675,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.0165420000000003,
+                "p50": 0.31670800000000005,
+                "p95": 0.5779169999999999,
+                "p99": 1.023834
+              },
+              "requests_overlapping_sweep": 11695,
+              "shard_probe_samples": 3981,
+              "shard_probe_samples_overlapping_sweep": 199,
+              "shard_wait_ms": {
+                "max": 0.615958,
+                "p50": 0.000875,
+                "p95": 0.001792,
+                "p99": 0.005167
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.615958,
+                "p50": 0.000834,
+                "p95": 0.0015,
+                "p99": 0.593708
+              },
+              "sweeps": [
+                48.958125,
+                48.325291,
+                49.706834,
+                51.141375,
+                50.493708
+              ]
+            }
+          },
+          "p99_delta_percent": -2.1205556674048553,
+          "throughput_delta_percent": 3.0389428756442127
+        },
+        {
+          "kind": "A/B",
+          "pair": 3,
+          "a_run": 5,
+          "b_run": 6,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.83125,
+              "p50": 0.303334,
+              "p95": 0.485292,
+              "p99": 0.644458
+            },
+            "successful_requests_per_second": 51028.11343734338,
+            "successful": 255194,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3985,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.065917,
+                "p50": 0.000875,
+                "p95": 0.00175,
+                "p99": 0.005167
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 6.998291,
+              "p50": 0.29625,
+              "p95": 0.509333,
+              "p99": 0.653625
+            },
+            "successful_requests_per_second": 51499.83228832212,
+            "successful": 257558,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.47875,
+                "p50": 0.313125,
+                "p95": 0.567916,
+                "p99": 1.091958
+              },
+              "requests_overlapping_sweep": 11201,
+              "shard_probe_samples": 3977,
+              "shard_probe_samples_overlapping_sweep": 192,
+              "shard_wait_ms": {
+                "max": 0.29895900000000003,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.0025
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.29895900000000003,
+                "p50": 0.000792,
+                "p95": 0.00125,
+                "p99": 0.03825
+              },
+              "sweeps": [
+                47.042125,
+                46.417958,
+                49.014209,
+                47.381416,
+                45.83125
+              ]
+            }
+          },
+          "p99_delta_percent": 1.4224355970443359,
+          "throughput_delta_percent": 0.9244293374826684
+        },
+        {
+          "kind": "A/B",
+          "pair": 4,
+          "a_run": 8,
+          "b_run": 7,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.100625,
+              "p50": 0.30275,
+              "p95": 0.467916,
+              "p99": 0.625208
+            },
+            "successful_requests_per_second": 51447.184513776,
+            "successful": 257292,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3371,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.017417,
+                "p50": 0.000916,
+                "p95": 0.001709,
+                "p99": 0.002417
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 3.300625,
+              "p50": 0.293792,
+              "p95": 0.48987499999999995,
+              "p99": 0.66375
+            },
+            "successful_requests_per_second": 52263.008033856,
+            "successful": 261368,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.348166,
+                "p50": 0.316583,
+                "p95": 0.617083,
+                "p99": 1.034583
+              },
+              "requests_overlapping_sweep": 11093,
+              "shard_probe_samples": 3353,
+              "shard_probe_samples_overlapping_sweep": 165,
+              "shard_wait_ms": {
+                "max": 0.683917,
+                "p50": 0.000875,
+                "p95": 0.001667,
+                "p99": 0.002541
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.683917,
+                "p50": 0.000833,
+                "p95": 0.001042,
+                "p99": 0.474833
+              },
+              "sweeps": [
+                47.36075,
+                47.353291,
+                48.584875,
+                48.282458,
+                47.872
+              ]
+            }
+          },
+          "p99_delta_percent": 6.164668398357032,
+          "throughput_delta_percent": 1.5857495950269973
+        },
+        {
+          "kind": "A/B",
+          "pair": 5,
+          "a_run": 9,
+          "b_run": 10,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.6264999999999998,
+              "p50": 0.299334,
+              "p95": 0.439542,
+              "p99": 0.591958
+            },
+            "successful_requests_per_second": 52450.96588468575,
+            "successful": 262297,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3360,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.021832999999999998,
+                "p50": 0.000792,
+                "p95": 0.001667,
+                "p99": 0.002333
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.339208,
+              "p50": 0.294292,
+              "p95": 0.4947079999999999,
+              "p99": 0.655208
+            },
+            "successful_requests_per_second": 52293.38073915752,
+            "successful": 261530,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.339208,
+                "p50": 0.315917,
+                "p95": 0.5894579999999999,
+                "p99": 1.033833
+              },
+              "requests_overlapping_sweep": 11310,
+              "shard_probe_samples": 3344,
+              "shard_probe_samples_overlapping_sweep": 164,
+              "shard_wait_ms": {
+                "max": 0.616958,
+                "p50": 0.000792,
+                "p95": 0.001583,
+                "p99": 0.002208
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.616958,
+                "p50": 0.000833,
+                "p95": 0.0012079999999999999,
+                "p99": 0.570209
+              },
+              "sweeps": [
+                47.3625,
+                48.936458,
+                48.28875,
+                48.475125,
+                46.131542
+              ]
+            }
+          },
+          "p99_delta_percent": 10.684879670517166,
+          "throughput_delta_percent": -0.3004427904620188
+        },
+        {
+          "kind": "A/B",
+          "pair": 6,
+          "a_run": 12,
+          "b_run": 11,
+          "a": {
+            "body_latency_ms": {
+              "max": 2.02025,
+              "p50": 0.306875,
+              "p95": 0.5323749999999999,
+              "p99": 0.690125
+            },
+            "successful_requests_per_second": 49714.297012080664,
+            "successful": 248620,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3368,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.04875,
+                "p50": 0.000916,
+                "p95": 0.001667,
+                "p99": 0.003417
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.280083,
+              "p50": 0.29025,
+              "p95": 0.43475,
+              "p99": 0.5915
+            },
+            "successful_requests_per_second": 53876.27592727668,
+            "successful": 269435,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.271875,
+                "p50": 0.315834,
+                "p95": 0.556333,
+                "p99": 1.025667
+              },
+              "requests_overlapping_sweep": 11731,
+              "shard_probe_samples": 3359,
+              "shard_probe_samples_overlapping_sweep": 168,
+              "shard_wait_ms": {
+                "max": 0.588084,
+                "p50": 0.000833,
+                "p95": 0.001708,
+                "p99": 0.003
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.588084,
+                "p50": 0.000834,
+                "p95": 0.001167,
+                "p99": 0.316958
+              },
+              "sweeps": [
+                49.43125,
+                50.139584,
+                49.166708,
+                47.603958,
+                48.269542
+              ]
+            }
+          },
+          "p99_delta_percent": -14.29088933164281,
+          "throughput_delta_percent": 8.371794765969721
+        },
+        {
+          "kind": "A/A",
+          "pair": 1,
+          "a_run": 13,
+          "b_run": 14,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.5541669999999999,
+              "p50": 0.298667,
+              "p95": 0.430834,
+              "p99": 0.584834
+            },
+            "successful_requests_per_second": 52745.181951813574,
+            "successful": 263779,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3348,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.01225,
+                "p50": 0.000833,
+                "p95": 0.001625,
+                "p99": 0.002333
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.65525,
+              "p50": 0.300333,
+              "p95": 0.43958400000000003,
+              "p99": 0.5892080000000001
+            },
+            "successful_requests_per_second": 52308.820518310255,
+            "successful": 261592,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3361,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.018708000000000002,
+                "p50": 0.000833,
+                "p95": 0.001708,
+                "p99": 0.0024590000000000002
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": 0.7479045335941681,
+          "throughput_delta_percent": -0.8273010298873729
+        },
+        {
+          "kind": "A/A",
+          "pair": 2,
+          "a_run": 15,
+          "b_run": 16,
+          "a": {
+            "body_latency_ms": {
+              "max": 0.9325,
+              "p50": 0.299834,
+              "p95": 0.434459,
+              "p99": 0.584708
+            },
+            "successful_requests_per_second": 52526.94729098256,
+            "successful": 262683,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3348,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.014667,
+                "p50": 0.000833,
+                "p95": 0.001666,
+                "p99": 0.002375
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.320417,
+              "p50": 0.298834,
+              "p95": 0.42658300000000005,
+              "p99": 0.55725
+            },
+            "successful_requests_per_second": 52893.77896599735,
+            "successful": 264514,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3344,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.020208999999999998,
+                "p50": 0.000792,
+                "p95": 0.001667,
+                "p99": 0.0022919999999999998
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -4.696019209588376,
+          "throughput_delta_percent": 0.6983685402135675
+        },
+        {
+          "kind": "A/A",
+          "pair": 3,
+          "a_run": 17,
+          "b_run": 18,
+          "a": {
+            "body_latency_ms": {
+              "max": 7.2139999999999995,
+              "p50": 0.30141599999999996,
+              "p95": 0.449416,
+              "p99": 0.622375
+            },
+            "successful_requests_per_second": 51738.26933097463,
+            "successful": 258732,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3342,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.062708,
+                "p50": 0.000833,
+                "p95": 0.001625,
+                "p99": 0.002167
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 4.2372499999999995,
+              "p50": 0.30158399999999996,
+              "p95": 0.440584,
+              "p99": 0.5956670000000001
+            },
+            "successful_requests_per_second": 52088.82834681065,
+            "successful": 260483,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3343,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.011833,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.002125
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -4.291303474593288,
+          "throughput_delta_percent": 0.6775623158043143
+        }
+      ],
+      "probe_overlapping_p99_ms": 0.39904150000000005,
+      "probe_max_ms": 0.683917
+    },
+    "session": {
+      "p99": {
+        "median_delta_percent": 5.754952256959611,
+        "noise_max_percent": 14.87457448034485,
+        "regression": true
+      },
+      "throughput": {
+        "median_delta_percent": -1.7833558295605845,
+        "noise_max_percent": 5.3047474800854255,
+        "regression": false
+      },
+      "p99_with_sweep_ms": 0.7367295,
+      "overlapping_sweep_p99_ms": 1.190583,
+      "shard_wait_p99_ms": 0.0023545,
+      "pairs": [
+        {
+          "kind": "A/B",
+          "pair": 1,
+          "a_run": 1,
+          "b_run": 2,
+          "a": {
+            "body_latency_ms": {
+              "max": 3.361125,
+              "p50": 0.34879099999999996,
+              "p95": 0.526541,
+              "p99": 0.717333
+            },
+            "successful_requests_per_second": 44683.244141377676,
+            "successful": 223447,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3979,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.016125,
+                "p50": 0.000834,
+                "p95": 0.001625,
+                "p99": 0.002334
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.9706670000000002,
+              "p50": 0.343542,
+              "p95": 0.553708,
+              "p99": 0.724792
+            },
+            "successful_requests_per_second": 44994.0098188885,
+            "successful": 225015,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.461625,
+                "p50": 0.363167,
+                "p95": 0.678834,
+                "p99": 1.155209
+              },
+              "requests_overlapping_sweep": 9857,
+              "shard_probe_samples": 3979,
+              "shard_probe_samples_overlapping_sweep": 196,
+              "shard_wait_ms": {
+                "max": 0.15625,
+                "p50": 0.000875,
+                "p95": 0.001667,
+                "p99": 0.002208
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.15625,
+                "p50": 0.000792,
+                "p95": 0.001083,
+                "p99": 0.008291000000000001
+              },
+              "sweeps": [
+                49.495833,
+                48.146041,
+                48.226083,
+                49.022166,
+                46.363833
+              ]
+            }
+          },
+          "p99_delta_percent": 1.0398239032638923,
+          "throughput_delta_percent": 0.6954859332226837
+        },
+        {
+          "kind": "A/B",
+          "pair": 2,
+          "a_run": 4,
+          "b_run": 3,
+          "a": {
+            "body_latency_ms": {
+              "max": 3.137625,
+              "p50": 0.34816600000000003,
+              "p95": 0.522625,
+              "p99": 0.708292
+            },
+            "successful_requests_per_second": 44863.454083643555,
+            "successful": 224348,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3977,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.028374999999999997,
+                "p50": 0.000875,
+                "p95": 0.001709,
+                "p99": 0.002375
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 15.680957999999999,
+              "p50": 0.3475,
+              "p95": 0.575583,
+              "p99": 0.747375
+            },
+            "successful_requests_per_second": 43974.05324055239,
+            "successful": 219909,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 15.680957999999999,
+                "p50": 0.393708,
+                "p95": 1.025542,
+                "p99": 2.672959
+              },
+              "requests_overlapping_sweep": 8971,
+              "shard_probe_samples": 3958,
+              "shard_probe_samples_overlapping_sweep": 201,
+              "shard_wait_ms": {
+                "max": 0.307416,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.003625
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.307416,
+                "p50": 0.000875,
+                "p95": 0.001458,
+                "p99": 0.014957999999999999
+              },
+              "sweeps": [
+                49.382125,
+                50.766584,
+                50.486209,
+                81.36775,
+                49.63175
+              ]
+            }
+          },
+          "p99_delta_percent": 5.517921986977115,
+          "throughput_delta_percent": -1.9824618082971535
+        },
+        {
+          "kind": "A/B",
+          "pair": 3,
+          "a_run": 5,
+          "b_run": 6,
+          "a": {
+            "body_latency_ms": {
+              "max": 2.1472919999999998,
+              "p50": 0.350958,
+              "p95": 0.555458,
+              "p99": 0.7165
+            },
+            "successful_requests_per_second": 44220.75023875718,
+            "successful": 221134,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3984,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.026166,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.0022500000000000003
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.447916,
+              "p50": 0.343625,
+              "p95": 0.561958,
+              "p99": 0.726084
+            },
+            "successful_requests_per_second": 44906.378308922045,
+            "successful": 224568,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.447916,
+                "p50": 0.361084,
+                "p95": 0.6686660000000001,
+                "p99": 1.126042
+              },
+              "requests_overlapping_sweep": 9860,
+              "shard_probe_samples": 3985,
+              "shard_probe_samples_overlapping_sweep": 194,
+              "shard_wait_ms": {
+                "max": 0.763166,
+                "p50": 0.000875,
+                "p95": 0.001666,
+                "p99": 0.002417
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.763166,
+                "p50": 0.000792,
+                "p95": 0.001083,
+                "p99": 0.010917000000000001
+              },
+              "sweeps": [
+                47.71325,
+                47.213875,
+                49.496583,
+                48.392083,
+                47.142584
+              ]
+            }
+          },
+          "p99_delta_percent": 1.3376133984647431,
+          "throughput_delta_percent": 1.550466842970799
+        },
+        {
+          "kind": "A/B",
+          "pair": 4,
+          "a_run": 8,
+          "b_run": 7,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.233209,
+              "p50": 0.345792,
+              "p95": 0.5015,
+              "p99": 0.662458
+            },
+            "successful_requests_per_second": 45508.7567704167,
+            "successful": 227571,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3344,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.023166000000000003,
+                "p50": 0.000833,
+                "p95": 0.001625,
+                "p99": 0.002125
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.1826250000000003,
+              "p50": 0.345125,
+              "p95": 0.587209,
+              "p99": 0.753291
+            },
+            "successful_requests_per_second": 44369.1832339919,
+            "successful": 221886,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.5895830000000002,
+                "p50": 0.373875,
+                "p95": 0.747,
+                "p99": 1.1807079999999999
+              },
+              "requests_overlapping_sweep": 9277,
+              "shard_probe_samples": 3352,
+              "shard_probe_samples_overlapping_sweep": 164,
+              "shard_wait_ms": {
+                "max": 0.528916,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.002208
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.528916,
+                "p50": 0.000791,
+                "p95": 0.001083,
+                "p99": 0.001833
+              },
+              "sweeps": [
+                47.890958,
+                49.01,
+                47.991792,
+                47.093791,
+                47.149542
+              ]
+            }
+          },
+          "p99_delta_percent": 13.711510767475076,
+          "throughput_delta_percent": -2.504075297362529
+        },
+        {
+          "kind": "A/B",
+          "pair": 5,
+          "a_run": 9,
+          "b_run": 10,
+          "a": {
+            "body_latency_ms": {
+              "max": 0.993709,
+              "p50": 0.34783299999999995,
+              "p95": 0.507542,
+              "p99": 0.666167
+            },
+            "successful_requests_per_second": 45217.07898413242,
+            "successful": 226122,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3351,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.016082999999999997,
+                "p50": 0.000792,
+                "p95": 0.001583,
+                "p99": 0.002125
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 9.737708,
+              "p50": 0.350958,
+              "p95": 0.615583,
+              "p99": 0.762375
+            },
+            "successful_requests_per_second": 43123.84136321964,
+            "successful": 215649,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.83525,
+                "p50": 0.382375,
+                "p95": 0.744541,
+                "p99": 1.200458
+              },
+              "requests_overlapping_sweep": 9140,
+              "shard_probe_samples": 3340,
+              "shard_probe_samples_overlapping_sweep": 167,
+              "shard_wait_ms": {
+                "max": 0.546959,
+                "p50": 0.000834,
+                "p95": 0.0015,
+                "p99": 0.0022919999999999998
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.546959,
+                "p50": 0.000833,
+                "p95": 0.0012920000000000002,
+                "p99": 0.23583400000000002
+              },
+              "sweeps": [
+                48.555625,
+                48.697417,
+                48.52025,
+                47.5495,
+                46.918125
+              ]
+            }
+          },
+          "p99_delta_percent": 14.442024297210775,
+          "throughput_delta_percent": -4.629307482792822
+        },
+        {
+          "kind": "A/B",
+          "pair": 6,
+          "a_run": 12,
+          "b_run": 11,
+          "a": {
+            "body_latency_ms": {
+              "max": 2.123458,
+              "p50": 0.344416,
+              "p95": 0.49612500000000004,
+              "p99": 0.6675420000000001
+            },
+            "successful_requests_per_second": 45742.337489762016,
+            "successful": 228743,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3345,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.013875,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.002125
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 5.405917,
+              "p50": 0.343125,
+              "p95": 0.548958,
+              "p99": 0.707541
+            },
+            "successful_requests_per_second": 45017.664576317045,
+            "successful": 225226,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 5.405917,
+                "p50": 0.36866699999999997,
+                "p95": 0.730833,
+                "p99": 1.7199579999999999
+              },
+              "requests_overlapping_sweep": 9286,
+              "shard_probe_samples": 3345,
+              "shard_probe_samples_overlapping_sweep": 159,
+              "shard_wait_ms": {
+                "max": 0.523792,
+                "p50": 0.000833,
+                "p95": 0.001542,
+                "p99": 0.0025
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.523792,
+                "p50": 0.000834,
+                "p95": 0.0013340000000000001,
+                "p99": 0.011
+              },
+              "sweeps": [
+                47.473459,
+                47.843416,
+                46.839458,
+                51.706875,
+                47.687959
+              ]
+            }
+          },
+          "p99_delta_percent": 5.991982526942108,
+          "throughput_delta_percent": -1.5842498508240155
+        },
+        {
+          "kind": "A/A",
+          "pair": 1,
+          "a_run": 13,
+          "b_run": 14,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.22825,
+              "p50": 0.34654199999999996,
+              "p95": 0.512375,
+              "p99": 0.6808749999999999
+            },
+            "successful_requests_per_second": 45267.15601015909,
+            "successful": 226365,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3357,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.0165,
+                "p50": 0.000834,
+                "p95": 0.001667,
+                "p99": 0.002333
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.21,
+              "p50": 0.34566600000000003,
+              "p95": 0.49299999999999994,
+              "p99": 0.6335
+            },
+            "successful_requests_per_second": 45725.63839406157,
+            "successful": 228676,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3351,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.010292,
+                "p50": 0.000792,
+                "p95": 0.001666,
+                "p99": 0.002125
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -6.9579585092711564,
+          "throughput_delta_percent": 1.0128367326623922
+        },
+        {
+          "kind": "A/A",
+          "pair": 2,
+          "a_run": 15,
+          "b_run": 16,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.146083,
+              "p50": 0.347125,
+              "p95": 0.503667,
+              "p99": 0.664208
+            },
+            "successful_requests_per_second": 45357.224708277165,
+            "successful": 226819,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3347,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.015417000000000002,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.002458
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.06025,
+              "p50": 0.34441700000000003,
+              "p95": 0.49116600000000005,
+              "p99": 0.635916
+            },
+            "successful_requests_per_second": 45885.06601936064,
+            "successful": 229461,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3341,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.020707999999999997,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.002209
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -4.25950906944812,
+          "throughput_delta_percent": 1.1637425227808196
+        },
+        {
+          "kind": "A/A",
+          "pair": 3,
+          "a_run": 17,
+          "b_run": 18,
+          "a": {
+            "body_latency_ms": {
+              "max": 3.403584,
+              "p50": 0.354584,
+              "p95": 0.59675,
+              "p99": 0.7722910000000001
+            },
+            "successful_requests_per_second": 43141.905782279864,
+            "successful": 215746,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3333,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.040333999999999995,
+                "p50": 0.000834,
+                "p95": 0.001542,
+                "p99": 0.002334
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.015875,
+              "p50": 0.347208,
+              "p95": 0.500042,
+              "p99": 0.657416
+            },
+            "successful_requests_per_second": 45430.47494212618,
+            "successful": 227184,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3350,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.0195,
+                "p50": 0.000833,
+                "p95": 0.001625,
+                "p99": 0.003375
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -14.87457448034485,
+          "throughput_delta_percent": 5.3047474800854255
+        }
+      ],
+      "probe_overlapping_p99_ms": 0.0109585,
+      "probe_max_ms": 0.763166
+    },
+    "oauth": {
+      "p99": {
+        "median_delta_percent": -0.13099958141898904,
+        "noise_max_percent": 8.520864585013687,
+        "regression": false
+      },
+      "throughput": {
+        "median_delta_percent": -0.32147594446285677,
+        "noise_max_percent": 3.6062911773723116,
+        "regression": false
+      },
+      "p99_with_sweep_ms": 0.7973125000000001,
+      "overlapping_sweep_p99_ms": 1.3369585000000002,
+      "shard_wait_p99_ms": 0.0022705,
+      "pairs": [
+        {
+          "kind": "A/B",
+          "pair": 1,
+          "a_run": 1,
+          "b_run": 2,
+          "a": {
+            "body_latency_ms": {
+              "max": 9.178291,
+              "p50": 0.40558299999999997,
+              "p95": 0.631208,
+              "p99": 0.825292
+            },
+            "successful_requests_per_second": 37940.78101379472,
+            "successful": 189734,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3950,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.079917,
+                "p50": 0.000875,
+                "p95": 0.001666,
+                "p99": 0.002208
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.327625,
+              "p50": 0.40625,
+              "p95": 0.660083,
+              "p99": 0.826916
+            },
+            "successful_requests_per_second": 37850.24880180755,
+            "successful": 189286,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.327625,
+                "p50": 0.4305,
+                "p95": 0.92375,
+                "p99": 1.33125
+              },
+              "requests_overlapping_sweep": 8216,
+              "shard_probe_samples": 3978,
+              "shard_probe_samples_overlapping_sweep": 195,
+              "shard_wait_ms": {
+                "max": 0.7649999999999999,
+                "p50": 0.000875,
+                "p95": 0.001583,
+                "p99": 0.005125
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.7649999999999999,
+                "p50": 0.000792,
+                "p95": 0.001042,
+                "p99": 0.013875
+              },
+              "sweeps": [
+                47.505833,
+                49.336,
+                49.805458,
+                46.706834,
+                49.893
+              ]
+            }
+          },
+          "p99_delta_percent": 0.19677883706614718,
+          "throughput_delta_percent": -0.23861451864750638
+        },
+        {
+          "kind": "A/B",
+          "pair": 2,
+          "a_run": 4,
+          "b_run": 3,
+          "a": {
+            "body_latency_ms": {
+              "max": 2.338375,
+              "p50": 0.4,
+              "p95": 0.593333,
+              "p99": 0.7788750000000001
+            },
+            "successful_requests_per_second": 39082.069353527084,
+            "successful": 195442,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3978,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.015291999999999998,
+                "p50": 0.000875,
+                "p95": 0.001708,
+                "p99": 0.002333
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.5691249999999997,
+              "p50": 0.40025,
+              "p95": 0.602125,
+              "p99": 0.7740410000000001
+            },
+            "successful_requests_per_second": 38924.045942052726,
+            "successful": 194645,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.024875,
+                "p50": 0.43600000000000005,
+                "p95": 0.98625,
+                "p99": 1.418583
+              },
+              "requests_overlapping_sweep": 8185,
+              "shard_probe_samples": 3977,
+              "shard_probe_samples_overlapping_sweep": 196,
+              "shard_wait_ms": {
+                "max": 0.645459,
+                "p50": 0.000834,
+                "p95": 0.001708,
+                "p99": 0.00475
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.645459,
+                "p50": 0.000792,
+                "p95": 0.001083,
+                "p99": 0.448125
+              },
+              "sweeps": [
+                48.853459,
+                49.868833,
+                48.200208,
+                49.801458,
+                50.293709
+              ]
+            }
+          },
+          "p99_delta_percent": -0.6206387417749926,
+          "throughput_delta_percent": -0.40433737027820715
+        },
+        {
+          "kind": "A/B",
+          "pair": 3,
+          "a_run": 5,
+          "b_run": 6,
+          "a": {
+            "body_latency_ms": {
+              "max": 2.302583,
+              "p50": 0.40325,
+              "p95": 0.6252500000000001,
+              "p99": 0.800917
+            },
+            "successful_requests_per_second": 38539.78205374792,
+            "successful": 192721,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3981,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.018333,
+                "p50": 0.000875,
+                "p95": 0.001583,
+                "p99": 0.002208
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.071875,
+              "p50": 0.398625,
+              "p95": 0.643458,
+              "p99": 0.820584
+            },
+            "successful_requests_per_second": 38696.173150208386,
+            "successful": 193526,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.071875,
+                "p50": 0.423209,
+                "p95": 0.8147500000000001,
+                "p99": 1.342667
+              },
+              "requests_overlapping_sweep": 8564,
+              "shard_probe_samples": 3980,
+              "shard_probe_samples_overlapping_sweep": 199,
+              "shard_wait_ms": {
+                "max": 0.612625,
+                "p50": 0.000833,
+                "p95": 0.001542,
+                "p99": 0.002125
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.612625,
+                "p50": 0.000792,
+                "p95": 0.001042,
+                "p99": 0.48470799999999997
+              },
+              "sweeps": [
+                48.615375,
+                50.548,
+                50.223708,
+                50.854,
+                46.543125
+              ]
+            }
+          },
+          "p99_delta_percent": 2.4555603139900795,
+          "throughput_delta_percent": 0.40579133593012795
+        },
+        {
+          "kind": "A/B",
+          "pair": 4,
+          "a_run": 8,
+          "b_run": 7,
+          "a": {
+            "body_latency_ms": {
+              "max": 5.713375,
+              "p50": 0.40349999999999997,
+              "p95": 0.61175,
+              "p99": 0.7745
+            },
+            "successful_requests_per_second": 38587.77450314097,
+            "successful": 192970,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3336,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.018584,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.0022500000000000003
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.662541,
+              "p50": 0.40375,
+              "p95": 0.6581659999999999,
+              "p99": 0.8242079999999999
+            },
+            "successful_requests_per_second": 38099.06698259082,
+            "successful": 190527,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.662541,
+                "p50": 0.44170899999999996,
+                "p95": 0.960584,
+                "p99": 1.272083
+              },
+              "requests_overlapping_sweep": 7960,
+              "shard_probe_samples": 3355,
+              "shard_probe_samples_overlapping_sweep": 166,
+              "shard_wait_ms": {
+                "max": 0.196875,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.002333
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.196875,
+                "p50": 0.000792,
+                "p95": 0.001167,
+                "p99": 0.140709
+              },
+              "sweeps": [
+                47.299583,
+                50.28025,
+                46.655417,
+                48.739875,
+                48.204
+              ]
+            }
+          },
+          "p99_delta_percent": 6.418076178179466,
+          "throughput_delta_percent": -1.2664827833239634
+        },
+        {
+          "kind": "A/B",
+          "pair": 5,
+          "a_run": 9,
+          "b_run": 10,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.167209,
+              "p50": 0.400542,
+              "p95": 0.594125,
+              "p99": 0.771833
+            },
+            "successful_requests_per_second": 39082.15821881307,
+            "successful": 195441,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3348,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.015542000000000002,
+                "p50": 0.000792,
+                "p95": 0.001666,
+                "p99": 0.0022500000000000003
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.5739580000000002,
+              "p50": 0.40087500000000004,
+              "p95": 0.60975,
+              "p99": 0.768292
+            },
+            "successful_requests_per_second": 38897.33361913665,
+            "successful": 194510,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.5739580000000002,
+                "p50": 0.433292,
+                "p95": 0.8075,
+                "p99": 1.2468329999999999
+              },
+              "requests_overlapping_sweep": 8412,
+              "shard_probe_samples": 3343,
+              "shard_probe_samples_overlapping_sweep": 165,
+              "shard_wait_ms": {
+                "max": 0.666042,
+                "p50": 0.000792,
+                "p95": 0.0015409999999999998,
+                "p99": 0.002125
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.666042,
+                "p50": 0.000792,
+                "p95": 0.001209,
+                "p99": 0.058875000000000004
+              },
+              "sweeps": [
+                49.193375,
+                46.7755,
+                51.071042,
+                50.050167,
+                47.613584
+              ]
+            }
+          },
+          "p99_delta_percent": -0.45877799990412527,
+          "throughput_delta_percent": -0.4729129815237654
+        },
+        {
+          "kind": "A/B",
+          "pair": 6,
+          "a_run": 12,
+          "b_run": 11,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.717,
+              "p50": 0.39775,
+              "p95": 0.583209,
+              "p99": 0.7575000000000001
+            },
+            "successful_requests_per_second": 39461.38880002557,
+            "successful": 197333,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3343,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.010875,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.002375
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.824125,
+              "p50": 0.397042,
+              "p95": 0.588167,
+              "p99": 0.732875
+            },
+            "successful_requests_per_second": 39425.92507093472,
+            "successful": 197153,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.824125,
+                "p50": 0.427875,
+                "p95": 0.812708,
+                "p99": 1.749125
+              },
+              "requests_overlapping_sweep": 8663,
+              "shard_probe_samples": 3339,
+              "shard_probe_samples_overlapping_sweep": 173,
+              "shard_wait_ms": {
+                "max": 0.44379100000000005,
+                "p50": 0.000792,
+                "p95": 0.001542,
+                "p99": 0.002208
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.44379100000000005,
+                "p50": 0.000833,
+                "p95": 0.0012079999999999999,
+                "p99": 0.225458
+              },
+              "sweeps": [
+                54.820458,
+                51.488375,
+                49.108209,
+                48.633833,
+                49.67275
+              ]
+            }
+          },
+          "p99_delta_percent": -3.2508250825082463,
+          "throughput_delta_percent": -0.08986943989874874
+        },
+        {
+          "kind": "A/A",
+          "pair": 1,
+          "a_run": 13,
+          "b_run": 14,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.149792,
+              "p50": 0.398125,
+              "p95": 0.576583,
+              "p99": 0.725959
+            },
+            "successful_requests_per_second": 39566.077290584646,
+            "successful": 197860,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3350,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.011167,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.002125
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.7517500000000001,
+              "p50": 0.400667,
+              "p95": 0.58525,
+              "p99": 0.730375
+            },
+            "successful_requests_per_second": 39252.05671081337,
+            "successful": 196284,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3345,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.021667000000000002,
+                "p50": 0.000792,
+                "p95": 0.001666,
+                "p99": 0.0022919999999999998
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": 0.6082988157733338,
+          "throughput_delta_percent": -0.7936611392254544
+        },
+        {
+          "kind": "A/A",
+          "pair": 2,
+          "a_run": 15,
+          "b_run": 16,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.196459,
+              "p50": 0.40049999999999997,
+              "p95": 0.585833,
+              "p99": 0.753416
+            },
+            "successful_requests_per_second": 39223.32646272205,
+            "successful": 196142,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3342,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.010458,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.002208
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 6.027,
+              "p50": 0.399041,
+              "p95": 0.5884170000000001,
+              "p99": 0.770417
+            },
+            "successful_requests_per_second": 39171.672346682135,
+            "successful": 195888,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3337,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.020416,
+                "p50": 0.000833,
+                "p95": 0.001666,
+                "p99": 0.0025830000000000002
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": 2.256522293128893,
+          "throughput_delta_percent": -0.13169233896825894
+        },
+        {
+          "kind": "A/A",
+          "pair": 3,
+          "a_run": 17,
+          "b_run": 18,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.613584,
+              "p50": 0.403041,
+              "p95": 0.613584,
+              "p99": 0.787291
+            },
+            "successful_requests_per_second": 38705.910778909136,
+            "successful": 193553,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3351,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.016708,
+                "p50": 0.000833,
+                "p95": 0.001584,
+                "p99": 0.002167
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 5.8568750000000005,
+              "p50": 0.410542,
+              "p95": 0.67775,
+              "p99": 0.854375
+            },
+            "successful_requests_per_second": 37310.062933367735,
+            "successful": 186571,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3358,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.013375,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.002541
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": 8.520864585013687,
+          "throughput_delta_percent": -3.6062911773723116
+        }
+      ],
+      "probe_overlapping_p99_ms": 0.1830835,
+      "probe_max_ms": 0.7649999999999999
+    },
+    "rate_limit": {
+      "p99": {
+        "median_delta_percent": 3.5106637749927727,
+        "noise_max_percent": 9.866182807892955,
+        "regression": false
+      },
+      "throughput": {
+        "median_delta_percent": 2.0952019091892593,
+        "noise_max_percent": 3.6457253267232703,
+        "regression": false
+      },
+      "p99_with_sweep_ms": 0.590021,
+      "overlapping_sweep_p99_ms": 0.9981250000000002,
+      "shard_wait_p99_ms": 0.003396,
+      "pairs": [
+        {
+          "kind": "A/B",
+          "pair": 1,
+          "a_run": 1,
+          "b_run": 2,
+          "a": {
+            "body_latency_ms": {
+              "max": 3.375708,
+              "p50": 0.285,
+              "p95": 0.42374999999999996,
+              "p99": 0.5825
+            },
+            "successful_requests_per_second": 54879.03273033766,
+            "successful": 274452,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3975,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.019916,
+                "p50": 0.000875,
+                "p95": 0.00175,
+                "p99": 0.002666
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 6.936125,
+              "p50": 0.274375,
+              "p95": 0.43825,
+              "p99": 0.58275
+            },
+            "successful_requests_per_second": 56435.941786375835,
+            "successful": 282246,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.325583,
+                "p50": 0.292042,
+                "p95": 0.46220799999999995,
+                "p99": 0.9933330000000001
+              },
+              "requests_overlapping_sweep": 12698,
+              "shard_probe_samples": 3984,
+              "shard_probe_samples_overlapping_sweep": 194,
+              "shard_wait_ms": {
+                "max": 0.752458,
+                "p50": 0.000875,
+                "p95": 0.001667,
+                "p99": 0.0025830000000000002
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.752458,
+                "p50": 0.000833,
+                "p95": 0.001166,
+                "p99": 0.108708
+              },
+              "sweeps": [
+                47.678208,
+                48.416291,
+                47.780417,
+                49.366041,
+                49.047584
+              ]
+            }
+          },
+          "p99_delta_percent": 0.042918454935625405,
+          "throughput_delta_percent": 2.8369834134804206
+        },
+        {
+          "kind": "A/B",
+          "pair": 2,
+          "a_run": 4,
+          "b_run": 3,
+          "a": {
+            "body_latency_ms": {
+              "max": 7.016209,
+              "p50": 0.28475,
+              "p95": 0.412166,
+              "p99": 0.563333
+            },
+            "successful_requests_per_second": 55122.07630226963,
+            "successful": 275643,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3977,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.030458,
+                "p50": 0.000875,
+                "p95": 0.00175,
+                "p99": 0.0025840000000000004
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.513708,
+              "p50": 0.277209,
+              "p95": 0.46133300000000005,
+              "p99": 0.597292
+            },
+            "successful_requests_per_second": 55469.984119377536,
+            "successful": 277408,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.513708,
+                "p50": 0.311584,
+                "p95": 0.607,
+                "p99": 1.0677919999999999
+              },
+              "requests_overlapping_sweep": 11638,
+              "shard_probe_samples": 3978,
+              "shard_probe_samples_overlapping_sweep": 201,
+              "shard_wait_ms": {
+                "max": 0.028915999999999997,
+                "p50": 0.000875,
+                "p95": 0.001708,
+                "p99": 0.004209
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.028915999999999997,
+                "p50": 0.000875,
+                "p95": 0.001375,
+                "p99": 0.0022919999999999998
+              },
+              "sweeps": [
+                48.363166,
+                50.551959,
+                50.373917,
+                53.68075,
+                49.038458
+              ]
+            }
+          },
+          "p99_delta_percent": 6.028228419070092,
+          "throughput_delta_percent": 0.6311587669523
+        },
+        {
+          "kind": "A/B",
+          "pair": 3,
+          "a_run": 5,
+          "b_run": 6,
+          "a": {
+            "body_latency_ms": {
+              "max": 6.435667,
+              "p50": 0.28525,
+              "p95": 0.42791599999999996,
+              "p99": 0.588708
+            },
+            "successful_requests_per_second": 54648.67413302256,
+            "successful": 273295,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3978,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.034625,
+                "p50": 0.000916,
+                "p95": 0.00175,
+                "p99": 0.003916
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.478375,
+              "p50": 0.276292,
+              "p95": 0.45199999999999996,
+              "p99": 0.5992919999999999
+            },
+            "successful_requests_per_second": 55837.375291632,
+            "successful": 279243,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.397916,
+                "p50": 0.29704200000000003,
+                "p95": 0.502333,
+                "p99": 1.002917
+              },
+              "requests_overlapping_sweep": 12600,
+              "shard_probe_samples": 3980,
+              "shard_probe_samples_overlapping_sweep": 199,
+              "shard_wait_ms": {
+                "max": 0.797292,
+                "p50": 0.000875,
+                "p95": 0.001708,
+                "p99": 0.0045000000000000005
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.797292,
+                "p50": 0.000792,
+                "p95": 0.0011250000000000001,
+                "p99": 0.387584
+              },
+              "sweeps": [
+                47.536667,
+                51.100708,
+                47.23175,
+                50.803541,
+                50.777
+              ]
+            }
+          },
+          "p99_delta_percent": 1.7978352595853897,
+          "throughput_delta_percent": 2.175169256103038
+        },
+        {
+          "kind": "A/B",
+          "pair": 4,
+          "a_run": 8,
+          "b_run": 7,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.0722500000000001,
+              "p50": 0.283333,
+              "p95": 0.411667,
+              "p99": 0.5378750000000001
+            },
+            "successful_requests_per_second": 55612.38693177479,
+            "successful": 278110,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3350,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.022292,
+                "p50": 0.000833,
+                "p95": 0.001708,
+                "p99": 0.004333
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.926833,
+              "p50": 0.276916,
+              "p95": 0.477875,
+              "p99": 0.611459
+            },
+            "successful_requests_per_second": 55251.14786410281,
+            "successful": 276308,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.5015,
+                "p50": 0.304917,
+                "p95": 0.567417,
+                "p99": 1.058875
+              },
+              "requests_overlapping_sweep": 11626,
+              "shard_probe_samples": 3362,
+              "shard_probe_samples_overlapping_sweep": 166,
+              "shard_wait_ms": {
+                "max": 0.699917,
+                "p50": 0.000875,
+                "p95": 0.001667,
+                "p99": 0.00575
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.699917,
+                "p50": 0.000875,
+                "p95": 0.0014169999999999999,
+                "p99": 0.326458
+              },
+              "sweeps": [
+                47.471875,
+                48.958584,
+                47.607833,
+                48.432792,
+                48.290541
+              ]
+            }
+          },
+          "p99_delta_percent": 13.680501975365988,
+          "throughput_delta_percent": -0.6495658388393721
+        },
+        {
+          "kind": "A/B",
+          "pair": 5,
+          "a_run": 9,
+          "b_run": 10,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.006459,
+              "p50": 0.281875,
+              "p95": 0.40220799999999995,
+              "p99": 0.540041
+            },
+            "successful_requests_per_second": 56029.176777017805,
+            "successful": 280187,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3351,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.022,
+                "p50": 0.000792,
+                "p95": 0.001666,
+                "p99": 0.0022500000000000003
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.2776249999999998,
+              "p50": 0.27325,
+              "p95": 0.412292,
+              "p99": 0.5682499999999999
+            },
+            "successful_requests_per_second": 57158.2961123867,
+            "successful": 285837,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.2776249999999998,
+                "p50": 0.296209,
+                "p95": 0.513834,
+                "p99": 0.954
+              },
+              "requests_overlapping_sweep": 12180,
+              "shard_probe_samples": 3353,
+              "shard_probe_samples_overlapping_sweep": 164,
+              "shard_wait_ms": {
+                "max": 0.34245800000000004,
+                "p50": 0.000833,
+                "p95": 0.001666,
+                "p99": 0.0024590000000000002
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.34245800000000004,
+                "p50": 0.000792,
+                "p95": 0.00125,
+                "p99": 0.30866699999999997
+              },
+              "sweeps": [
+                49.360792,
+                47.755334,
+                45.309125,
+                47.10025,
+                47.987667
+              ]
+            }
+          },
+          "p99_delta_percent": 5.223492290400156,
+          "throughput_delta_percent": 2.015234562275481
+        },
+        {
+          "kind": "A/B",
+          "pair": 6,
+          "a_run": 12,
+          "b_run": 11,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.26775,
+              "p50": 0.28412499999999996,
+              "p95": 0.420958,
+              "p99": 0.5685
+            },
+            "successful_requests_per_second": 55190.53258957936,
+            "successful": 275992,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3358,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.020667,
+                "p50": 0.000834,
+                "p95": 0.001667,
+                "p99": 0.0025
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.1407500000000002,
+              "p50": 0.273542,
+              "p95": 0.429292,
+              "p99": 0.556916
+            },
+            "successful_requests_per_second": 56891.850619574834,
+            "successful": 284515,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.1407500000000002,
+                "p50": 0.29066600000000004,
+                "p95": 0.490917,
+                "p99": 0.927459
+              },
+              "requests_overlapping_sweep": 12337,
+              "shard_probe_samples": 3347,
+              "shard_probe_samples_overlapping_sweep": 160,
+              "shard_wait_ms": {
+                "max": 0.5869169999999999,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.0025
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.5869169999999999,
+                "p50": 0.00075,
+                "p95": 0.00125,
+                "p99": 0.089667
+              },
+              "sweeps": [
+                48.127958,
+                48.320417,
+                48.248042,
+                44.941708,
+                45.266458
+              ]
+            }
+          },
+          "p99_delta_percent": -2.0376429199648216,
+          "throughput_delta_percent": 3.082626584974668
+        },
+        {
+          "kind": "A/A",
+          "pair": 1,
+          "a_run": 13,
+          "b_run": 14,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.266208,
+              "p50": 0.28162499999999996,
+              "p95": 0.400791,
+              "p99": 0.538625
+            },
+            "successful_requests_per_second": 56093.11538341076,
+            "successful": 280509,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3352,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.009833,
+                "p50": 0.000792,
+                "p95": 0.001708,
+                "p99": 0.002333
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 0.963041,
+              "p50": 0.28129099999999996,
+              "p95": 0.39225000000000004,
+              "p99": 0.497417
+            },
+            "successful_requests_per_second": 56545.04431600515,
+            "successful": 282766,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3343,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.066708,
+                "p50": 0.000791,
+                "p95": 0.001667,
+                "p99": 0.002375
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -7.650591784636807,
+          "throughput_delta_percent": 0.8056762929021577
+        },
+        {
+          "kind": "A/A",
+          "pair": 2,
+          "a_run": 15,
+          "b_run": 16,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.564958,
+              "p50": 0.285542,
+              "p95": 0.421625,
+              "p99": 0.5656669999999999
+            },
+            "successful_requests_per_second": 54981.047249140865,
+            "successful": 274950,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3355,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.013458000000000001,
+                "p50": 0.000834,
+                "p95": 0.001667,
+                "p99": 0.0025
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 0.8017080000000001,
+              "p50": 0.2825,
+              "p95": 0.399542,
+              "p99": 0.521791
+            },
+            "successful_requests_per_second": 56082.431982851915,
+            "successful": 280456,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3344,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.02225,
+                "p50": 0.000792,
+                "p95": 0.001667,
+                "p99": 0.0024159999999999997
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -7.7565069201491195,
+          "throughput_delta_percent": 2.003207994056999
+        },
+        {
+          "kind": "A/A",
+          "pair": 3,
+          "a_run": 17,
+          "b_run": 18,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.348625,
+              "p50": 0.284333,
+              "p95": 0.41154199999999996,
+              "p99": 0.551125
+            },
+            "successful_requests_per_second": 55426.73771353145,
+            "successful": 277169,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3353,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.026875,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.002333
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.6789999999999998,
+              "p50": 0.290292,
+              "p95": 0.465459,
+              "p99": 0.6055
+            },
+            "successful_requests_per_second": 53406.031098932755,
+            "successful": 267071,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3379,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.033042,
+                "p50": 0.000917,
+                "p95": 0.001708,
+                "p99": 0.002333
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": 9.866182807892955,
+          "throughput_delta_percent": -3.6457253267232703
+        }
+      ],
+      "probe_overlapping_p99_ms": 0.20868749999999997,
+      "probe_max_ms": 0.797292
+    },
+    "quota": {
+      "p99": {
+        "median_delta_percent": 1.3602428700198566,
+        "noise_max_percent": 13.747068374526439,
+        "regression": false
+      },
+      "throughput": {
+        "median_delta_percent": 0.7314521275802566,
+        "noise_max_percent": 5.747033129803114,
+        "regression": false
+      },
+      "p99_with_sweep_ms": 0.6427915,
+      "overlapping_sweep_p99_ms": 1.073729,
+      "shard_wait_p99_ms": 0.002375,
+      "pairs": [
+        {
+          "kind": "A/B",
+          "pair": 1,
+          "a_run": 1,
+          "b_run": 2,
+          "a": {
+            "body_latency_ms": {
+              "max": 5.039458,
+              "p50": 0.31224999999999997,
+              "p95": 0.479375,
+              "p99": 0.657292
+            },
+            "successful_requests_per_second": 49812.97944991471,
+            "successful": 249113,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3977,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.362958,
+                "p50": 0.000834,
+                "p95": 0.001667,
+                "p99": 0.002208
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 4.041458,
+              "p50": 0.307334,
+              "p95": 0.5143329999999999,
+              "p99": 0.658875
+            },
+            "successful_requests_per_second": 50034.5780572532,
+            "successful": 250208,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.329167,
+                "p50": 0.32916599999999996,
+                "p95": 0.590084,
+                "p99": 1.0662079999999998
+              },
+              "requests_overlapping_sweep": 11160,
+              "shard_probe_samples": 3981,
+              "shard_probe_samples_overlapping_sweep": 202,
+              "shard_wait_ms": {
+                "max": 0.026250000000000002,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.002291
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.015290999999999999,
+                "p50": 0.000833,
+                "p95": 0.0011250000000000001,
+                "p99": 0.0012920000000000002
+              },
+              "sweeps": [
+                49.696708,
+                48.69425,
+                50.436292,
+                48.403917,
+                49.144583
+              ]
+            }
+          },
+          "p99_delta_percent": 0.24083664490059942,
+          "throughput_delta_percent": 0.44486117832260863
+        },
+        {
+          "kind": "A/B",
+          "pair": 2,
+          "a_run": 4,
+          "b_run": 3,
+          "a": {
+            "body_latency_ms": {
+              "max": 3.7025,
+              "p50": 0.310417,
+              "p95": 0.453708,
+              "p99": 0.6239169999999999
+            },
+            "successful_requests_per_second": 50565.27853873334,
+            "successful": 252855,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3976,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.013959,
+                "p50": 0.000875,
+                "p95": 0.00175,
+                "p99": 0.002792
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.82525,
+              "p50": 0.30475,
+              "p95": 0.47591700000000003,
+              "p99": 0.626375
+            },
+            "successful_requests_per_second": 51080.05485618072,
+            "successful": 255441,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.82525,
+                "p50": 0.33795800000000004,
+                "p95": 0.661625,
+                "p99": 1.08125
+              },
+              "requests_overlapping_sweep": 10940,
+              "shard_probe_samples": 3983,
+              "shard_probe_samples_overlapping_sweep": 207,
+              "shard_wait_ms": {
+                "max": 0.690334,
+                "p50": 0.000875,
+                "p95": 0.001709,
+                "p99": 0.002375
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.690334,
+                "p50": 0.000833,
+                "p95": 0.001791,
+                "p99": 0.584708
+              },
+              "sweeps": [
+                52.078459,
+                50.996208,
+                50.318792,
+                49.893583,
+                50.214459
+              ]
+            }
+          },
+          "p99_delta_percent": 0.39396265849465095,
+          "throughput_delta_percent": 1.0180430768379045
+        },
+        {
+          "kind": "A/B",
+          "pair": 3,
+          "a_run": 5,
+          "b_run": 6,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.595584,
+              "p50": 0.31229199999999996,
+              "p95": 0.47675,
+              "p99": 0.6409159999999999
+            },
+            "successful_requests_per_second": 49978.41201565469,
+            "successful": 249925,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3984,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.019542,
+                "p50": 0.000875,
+                "p95": 0.001667,
+                "p99": 0.002333
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 19.596709,
+              "p50": 0.30845900000000004,
+              "p95": 0.530834,
+              "p99": 0.682417
+            },
+            "successful_requests_per_second": 49395.93165627281,
+            "successful": 247011,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.35075,
+                "p50": 0.32941699999999996,
+                "p95": 0.584458,
+                "p99": 1.1258329999999999
+              },
+              "requests_overlapping_sweep": 11478,
+              "shard_probe_samples": 3959,
+              "shard_probe_samples_overlapping_sweep": 203,
+              "shard_wait_ms": {
+                "max": 0.5728340000000001,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.0026249999999999997
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.5728340000000001,
+                "p50": 0.000833,
+                "p95": 0.00125,
+                "p99": 0.34691700000000003
+              },
+              "sweeps": [
+                48.00775,
+                51.157084,
+                51.10225,
+                50.883333,
+                51.490708
+              ]
+            }
+          },
+          "p99_delta_percent": 6.475263529074038,
+          "throughput_delta_percent": -1.1654639191005733
+        },
+        {
+          "kind": "A/B",
+          "pair": 4,
+          "a_run": 8,
+          "b_run": 7,
+          "a": {
+            "body_latency_ms": {
+              "max": 0.860875,
+              "p50": 0.30866699999999997,
+              "p95": 0.4385,
+              "p99": 0.5624579999999999
+            },
+            "successful_requests_per_second": 51345.88677426268,
+            "successful": 256762,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3351,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.014875000000000001,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.0020829999999999998
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 7.345417,
+              "p50": 0.304375,
+              "p95": 0.501,
+              "p99": 0.6725
+            },
+            "successful_requests_per_second": 50548.90718350375,
+            "successful": 252789,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.392958,
+                "p50": 0.32675,
+                "p95": 0.616458,
+                "p99": 1.111792
+              },
+              "requests_overlapping_sweep": 10607,
+              "shard_probe_samples": 3347,
+              "shard_probe_samples_overlapping_sweep": 161,
+              "shard_wait_ms": {
+                "max": 0.625708,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.002375
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.625708,
+                "p50": 0.000834,
+                "p95": 0.001542,
+                "p99": 0.528166
+              },
+              "sweeps": [
+                46.254,
+                47.20775,
+                46.697541,
+                47.675542,
+                47.341458
+              ]
+            }
+          },
+          "p99_delta_percent": 19.56448303695566,
+          "throughput_delta_percent": -1.5521780629922377
+        },
+        {
+          "kind": "A/B",
+          "pair": 5,
+          "a_run": 9,
+          "b_run": 10,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.927166,
+              "p50": 0.309917,
+              "p95": 0.45287499999999997,
+              "p99": 0.612459
+            },
+            "successful_requests_per_second": 50757.065839642804,
+            "successful": 253831,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3352,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.024916,
+                "p50": 0.000833,
+                "p95": 0.001708,
+                "p99": 0.0036669999999999997
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.022083,
+              "p50": 0.302208,
+              "p95": 0.462916,
+              "p99": 0.626708
+            },
+            "successful_requests_per_second": 51619.182445142505,
+            "successful": 258128,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.022083,
+                "p50": 0.322458,
+                "p95": 0.54425,
+                "p99": 1.062042
+              },
+              "requests_overlapping_sweep": 11021,
+              "shard_probe_samples": 3340,
+              "shard_probe_samples_overlapping_sweep": 159,
+              "shard_wait_ms": {
+                "max": 0.587708,
+                "p50": 0.000792,
+                "p95": 0.001583,
+                "p99": 0.002208
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.587708,
+                "p50": 0.000792,
+                "p95": 0.001291,
+                "p99": 0.20041699999999998
+              },
+              "sweeps": [
+                47.809167,
+                47.466416,
+                46.942542,
+                47.644083,
+                47.081625
+              ]
+            }
+          },
+          "p99_delta_percent": 2.326523081545062,
+          "throughput_delta_percent": 1.6985154504860267
+        },
+        {
+          "kind": "A/B",
+          "pair": 6,
+          "a_run": 12,
+          "b_run": 11,
+          "a": {
+            "body_latency_ms": {
+              "max": 0.903416,
+              "p50": 0.3085,
+              "p95": 0.441583,
+              "p99": 0.595541
+            },
+            "successful_requests_per_second": 51192.19389131923,
+            "successful": 256002,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3345,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.01825,
+                "p50": 0.000833,
+                "p95": 0.001667,
+                "p99": 0.002375
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.501542,
+              "p50": 0.299541,
+              "p95": 0.43020800000000003,
+              "p99": 0.5652079999999999
+            },
+            "successful_requests_per_second": 52709.59910725712,
+            "successful": 263594,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.369042,
+                "p50": 0.31024999999999997,
+                "p95": 0.44958299999999995,
+                "p99": 1.040375
+              },
+              "requests_overlapping_sweep": 11194,
+              "shard_probe_samples": 3344,
+              "shard_probe_samples_overlapping_sweep": 152,
+              "shard_wait_ms": {
+                "max": 0.01575,
+                "p50": 0.000792,
+                "p95": 0.001625,
+                "p99": 0.002417
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.004625,
+                "p50": 0.0007080000000000001,
+                "p95": 0.000959,
+                "p99": 0.0018750000000000001
+              },
+              "sweeps": [
+                45.020375,
+                45.167667,
+                44.844292,
+                45.068709,
+                45.181834
+              ]
+            }
+          },
+          "p99_delta_percent": -5.093352094985915,
+          "throughput_delta_percent": 2.9641339833165414
+        },
+        {
+          "kind": "A/A",
+          "pair": 1,
+          "a_run": 13,
+          "b_run": 14,
+          "a": {
+            "body_latency_ms": {
+              "max": 0.9814999999999999,
+              "p50": 0.308583,
+              "p95": 0.444166,
+              "p99": 0.598833
+            },
+            "successful_requests_per_second": 51127.08345712303,
+            "successful": 255661,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3347,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.020832999999999997,
+                "p50": 0.000792,
+                "p95": 0.001667,
+                "p99": 0.0022919999999999998
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.543542,
+              "p50": 0.31066699999999997,
+              "p95": 0.45275,
+              "p99": 0.599875
+            },
+            "successful_requests_per_second": 50701.225808662595,
+            "successful": 253545,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3341,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.0635,
+                "p50": 0.000833,
+                "p95": 0.001709,
+                "p99": 0.004625
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": 0.1740051065990178,
+          "throughput_delta_percent": -0.8329394513918897
+        },
+        {
+          "kind": "A/A",
+          "pair": 2,
+          "a_run": 15,
+          "b_run": 16,
+          "a": {
+            "body_latency_ms": {
+              "max": 11.592875000000001,
+              "p50": 0.31854099999999996,
+              "p95": 0.533459,
+              "p99": 0.692875
+            },
+            "successful_requests_per_second": 47994.8332608353,
+            "successful": 240014,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3330,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.031875,
+                "p50": 0.000916,
+                "p95": 0.001625,
+                "p99": 0.005083000000000001
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.866166,
+              "p50": 0.3105,
+              "p95": 0.450166,
+              "p99": 0.597625
+            },
+            "successful_requests_per_second": 50753.11222892927,
+            "successful": 253811,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3360,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.019125,
+                "p50": 0.000833,
+                "p95": 0.001625,
+                "p99": 0.002375
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -13.747068374526439,
+          "throughput_delta_percent": 5.747033129803114
+        },
+        {
+          "kind": "A/A",
+          "pair": 3,
+          "a_run": 17,
+          "b_run": 18,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.183583,
+              "p50": 0.30979199999999996,
+              "p95": 0.44725,
+              "p99": 0.6112920000000001
+            },
+            "successful_requests_per_second": 50859.873915873155,
+            "successful": 254339,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3346,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.017,
+                "p50": 0.000791,
+                "p95": 0.001625,
+                "p99": 0.002334
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.3388329999999997,
+              "p50": 0.31666700000000003,
+              "p95": 0.500792,
+              "p99": 0.653
+            },
+            "successful_requests_per_second": 49094.6839689074,
+            "successful": 245505,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3364,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.021375,
+                "p50": 0.000875,
+                "p95": 0.001666,
+                "p99": 0.0024590000000000002
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": 6.822925868488383,
+          "throughput_delta_percent": -3.4706927309445246
+        }
+      ],
+      "probe_overlapping_p99_ms": 0.273667,
+      "probe_max_ms": 0.690334
+    },
+    "durable_quota": {
+      "p99": {
+        "median_delta_percent": 5.804041838777719,
+        "noise_max_percent": 5.8151278371339155,
+        "regression": false
+      },
+      "throughput": {
+        "median_delta_percent": -0.6615927589206039,
+        "noise_max_percent": 2.290595256999861,
+        "regression": false
+      },
+      "p99_with_sweep_ms": 0.830562,
+      "overlapping_sweep_p99_ms": 1.147688,
+      "shard_wait_p99_ms": 0.00225,
+      "pairs": [
+        {
+          "kind": "A/B",
+          "pair": 1,
+          "a_run": 1,
+          "b_run": 2,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.848667,
+              "p50": 0.328916,
+              "p95": 0.5167919999999999,
+              "p99": 0.796125
+            },
+            "successful_requests_per_second": 46795.461623149655,
+            "successful": 234023,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3990,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.09579199999999999,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.002375
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 7.90125,
+              "p50": 0.331208,
+              "p95": 0.602959,
+              "p99": 0.951917
+            },
+            "successful_requests_per_second": 44844.94977691662,
+            "successful": 224268,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.6752500000000001,
+                "p50": 0.352166,
+                "p95": 0.717542,
+                "p99": 1.150334
+              },
+              "requests_overlapping_sweep": 10109,
+              "shard_probe_samples": 3965,
+              "shard_probe_samples_overlapping_sweep": 199,
+              "shard_wait_ms": {
+                "max": 0.019167,
+                "p50": 0.000917,
+                "p95": 0.001542,
+                "p99": 0.002167
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.007083,
+                "p50": 0.000833,
+                "p95": 0.001209,
+                "p99": 0.005084
+              },
+              "sweeps": [
+                48.825375,
+                48.439583,
+                50.012083,
+                49.437542,
+                48.814084
+              ]
+            }
+          },
+          "p99_delta_percent": 19.568786308682682,
+          "throughput_delta_percent": -4.1681645582231415
+        },
+        {
+          "kind": "A/B",
+          "pair": 2,
+          "a_run": 4,
+          "b_run": 3,
+          "a": {
+            "body_latency_ms": {
+              "max": 2.3415839999999997,
+              "p50": 0.32937500000000003,
+              "p95": 0.502625,
+              "p99": 0.8107080000000001
+            },
+            "successful_requests_per_second": 46829.66413363179,
+            "successful": 234181,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3984,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.015791,
+                "p50": 0.000875,
+                "p95": 0.001667,
+                "p99": 0.002209
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 7.563791999999999,
+              "p50": 0.33420900000000003,
+              "p95": 0.607875,
+              "p99": 0.9654159999999999
+            },
+            "successful_requests_per_second": 44266.254737186115,
+            "successful": 221362,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 2.673834,
+                "p50": 0.35904200000000003,
+                "p95": 0.887792,
+                "p99": 1.203084
+              },
+              "requests_overlapping_sweep": 9440,
+              "shard_probe_samples": 3950,
+              "shard_probe_samples_overlapping_sweep": 194,
+              "shard_wait_ms": {
+                "max": 2.0529580000000003,
+                "p50": 0.000917,
+                "p95": 0.001583,
+                "p99": 0.0024590000000000002
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.012417,
+                "p50": 0.000875,
+                "p95": 0.0013340000000000001,
+                "p99": 0.001959
+              },
+              "sweeps": [
+                48.2385,
+                49.598667,
+                48.510667,
+                48.954125,
+                47.774625
+              ]
+            }
+          },
+          "p99_delta_percent": 19.083073066998214,
+          "throughput_delta_percent": -5.47390087857732
+        },
+        {
+          "kind": "A/B",
+          "pair": 3,
+          "a_run": 5,
+          "b_run": 6,
+          "a": {
+            "body_latency_ms": {
+              "max": 2.088708,
+              "p50": 0.332,
+              "p95": 0.566917,
+              "p99": 0.810958
+            },
+            "successful_requests_per_second": 45884.30214639019,
+            "successful": 229442,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3992,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.02425,
+                "p50": 0.000875,
+                "p95": 0.0015409999999999998,
+                "p99": 0.0022500000000000003
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.979834,
+              "p50": 0.324667,
+              "p95": 0.566542,
+              "p99": 0.821416
+            },
+            "successful_requests_per_second": 46729.41815190485,
+            "successful": 233685,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.8260830000000001,
+                "p50": 0.345875,
+                "p95": 0.64075,
+                "p99": 1.145042
+              },
+              "requests_overlapping_sweep": 10780,
+              "shard_probe_samples": 3984,
+              "shard_probe_samples_overlapping_sweep": 202,
+              "shard_wait_ms": {
+                "max": 0.811333,
+                "p50": 0.000834,
+                "p95": 0.0015409999999999998,
+                "p99": 0.002125
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.811333,
+                "p50": 0.000792,
+                "p95": 0.001375,
+                "p99": 0.36925
+              },
+              "sweeps": [
+                46.902084,
+                51.493542,
+                51.217917,
+                51.027334,
+                51.241625
+              ]
+            }
+          },
+          "p99_delta_percent": 1.289585897173473,
+          "throughput_delta_percent": 1.8418412528502293
+        },
+        {
+          "kind": "A/B",
+          "pair": 4,
+          "a_run": 8,
+          "b_run": 7,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.5934169999999999,
+              "p50": 0.328,
+              "p95": 0.478375,
+              "p99": 0.761167
+            },
+            "successful_requests_per_second": 47477.586567515835,
+            "successful": 237422,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3348,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.034249999999999996,
+                "p50": 0.000875,
+                "p95": 0.001667,
+                "p99": 0.0025
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.941542,
+              "p50": 0.325833,
+              "p95": 0.586208,
+              "p99": 0.839708
+            },
+            "successful_requests_per_second": 46258.6093362265,
+            "successful": 231320,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.776375,
+                "p50": 0.352625,
+                "p95": 0.732792,
+                "p99": 1.172166
+              },
+              "requests_overlapping_sweep": 9725,
+              "shard_probe_samples": 3362,
+              "shard_probe_samples_overlapping_sweep": 164,
+              "shard_wait_ms": {
+                "max": 0.7335,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.0026249999999999997
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.7335,
+                "p50": 0.000875,
+                "p95": 0.0013340000000000001,
+                "p99": 0.17175
+              },
+              "sweeps": [
+                49.142,
+                47.409916,
+                47.425834,
+                46.988666,
+                47.91025
+              ]
+            }
+          },
+          "p99_delta_percent": 10.318497780381964,
+          "throughput_delta_percent": -2.5674793506107907
+        },
+        {
+          "kind": "A/B",
+          "pair": 5,
+          "a_run": 9,
+          "b_run": 10,
+          "a": {
+            "body_latency_ms": {
+              "max": 7.867541,
+              "p50": 0.328625,
+              "p95": 0.519375,
+              "p99": 0.807416
+            },
+            "successful_requests_per_second": 46689.868122644264,
+            "successful": 233485,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3342,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.014708,
+                "p50": 0.000875,
+                "p95": 0.001583,
+                "p99": 0.0022500000000000003
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.442875,
+              "p50": 0.32370899999999997,
+              "p95": 0.5369590000000001,
+              "p99": 0.786792
+            },
+            "successful_requests_per_second": 47270.827272222574,
+            "successful": 236388,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.383792,
+                "p50": 0.343958,
+                "p95": 0.681167,
+                "p99": 1.100542
+              },
+              "requests_overlapping_sweep": 10114,
+              "shard_probe_samples": 3364,
+              "shard_probe_samples_overlapping_sweep": 162,
+              "shard_wait_ms": {
+                "max": 0.459458,
+                "p50": 0.000833,
+                "p95": 0.001583,
+                "p99": 0.0022919999999999998
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.459458,
+                "p50": 0.000833,
+                "p95": 0.00125,
+                "p99": 0.012417
+              },
+              "sweeps": [
+                47.783666,
+                48.7095,
+                47.0715,
+                46.417375,
+                46.349833
+              ]
+            }
+          },
+          "p99_delta_percent": -2.5543214402488856,
+          "throughput_delta_percent": 1.244293832769583
+        },
+        {
+          "kind": "A/B",
+          "pair": 6,
+          "a_run": 12,
+          "b_run": 11,
+          "a": {
+            "body_latency_ms": {
+              "max": 8.463125,
+              "p50": 0.332917,
+              "p95": 0.5712090000000001,
+              "p99": 0.843583
+            },
+            "successful_requests_per_second": 45478.52305429172,
+            "successful": 227429,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3355,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.017209000000000002,
+                "p50": 0.000917,
+                "p95": 0.001625,
+                "p99": 0.002833
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 2.040291,
+              "p50": 0.32075000000000004,
+              "p95": 0.481458,
+              "p99": 0.7634160000000001
+            },
+            "successful_requests_per_second": 48288.666577706084,
+            "successful": 241483,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": {
+                "max": 1.708792,
+                "p50": 0.3275,
+                "p95": 0.514042,
+                "p99": 1.055084
+              },
+              "requests_overlapping_sweep": 10502,
+              "shard_probe_samples": 3353,
+              "shard_probe_samples_overlapping_sweep": 152,
+              "shard_wait_ms": {
+                "max": 0.74825,
+                "p50": 0.000833,
+                "p95": 0.001542,
+                "p99": 0.002208
+              },
+              "shard_wait_overlapping_sweep_ms": {
+                "max": 0.74825,
+                "p50": 0.00075,
+                "p95": 0.001042,
+                "p99": 0.36575
+              },
+              "sweeps": [
+                45.030958,
+                45.463125,
+                44.796958,
+                45.161333,
+                45.603166
+              ]
+            }
+          },
+          "p99_delta_percent": -9.503154994825625,
+          "throughput_delta_percent": 6.179056254882442
+        },
+        {
+          "kind": "A/A",
+          "pair": 1,
+          "a_run": 13,
+          "b_run": 14,
+          "a": {
+            "body_latency_ms": {
+              "max": 7.185667,
+              "p50": 0.329542,
+              "p95": 0.533625,
+              "p99": 0.8089590000000001
+            },
+            "successful_requests_per_second": 46411.89004929142,
+            "successful": 232094,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3350,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.026125000000000002,
+                "p50": 0.000875,
+                "p95": 0.001708,
+                "p99": 0.0022919999999999998
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.488,
+              "p50": 0.3285,
+              "p95": 0.475875,
+              "p99": 0.761917
+            },
+            "successful_requests_per_second": 47474.99860144447,
+            "successful": 237408,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3346,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.016833,
+                "p50": 0.000833,
+                "p95": 0.001625,
+                "p99": 0.0022500000000000003
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -5.8151278371339155,
+          "throughput_delta_percent": 2.290595256999861
+        },
+        {
+          "kind": "A/A",
+          "pair": 2,
+          "a_run": 15,
+          "b_run": 16,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.537208,
+              "p50": 0.32937500000000003,
+              "p95": 0.502084,
+              "p99": 0.771292
+            },
+            "successful_requests_per_second": 46970.76332269402,
+            "successful": 234893,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3368,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.022916,
+                "p50": 0.000834,
+                "p95": 0.001625,
+                "p99": 0.0024159999999999997
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.674042,
+              "p50": 0.329458,
+              "p95": 0.502708,
+              "p99": 0.781791
+            },
+            "successful_requests_per_second": 46935.84397985225,
+            "successful": 234716,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3355,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.016458,
+                "p50": 0.000875,
+                "p95": 0.001667,
+                "p99": 0.0024590000000000002
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": 1.3612224682740148,
+          "throughput_delta_percent": -0.07434271953783433
+        },
+        {
+          "kind": "A/A",
+          "pair": 3,
+          "a_run": 17,
+          "b_run": 18,
+          "a": {
+            "body_latency_ms": {
+              "max": 1.933416,
+              "p50": 0.330625,
+              "p95": 0.5257499999999999,
+              "p99": 0.795208
+            },
+            "successful_requests_per_second": 46519.66815341081,
+            "successful": 232634,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3349,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.224834,
+                "p50": 0.000834,
+                "p95": 0.001584,
+                "p99": 0.002417
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "b": {
+            "body_latency_ms": {
+              "max": 1.616958,
+              "p50": 0.330792,
+              "p95": 0.51925,
+              "p99": 0.789667
+            },
+            "successful_requests_per_second": 46577.127081892155,
+            "successful": 232923,
+            "failed": 0,
+            "memory": {
+              "request_latency_overlapping_sweep_ms": null,
+              "requests_overlapping_sweep": 0,
+              "shard_probe_samples": 3355,
+              "shard_probe_samples_overlapping_sweep": 0,
+              "shard_wait_ms": {
+                "max": 0.013167,
+                "p50": 0.000875,
+                "p95": 0.001625,
+                "p99": 0.002375
+              },
+              "shard_wait_overlapping_sweep_ms": null,
+              "sweeps": []
+            }
+          },
+          "p99_delta_percent": -0.6967988249615198,
+          "throughput_delta_percent": 0.12351534471799486
+        }
+      ],
+      "probe_overlapping_p99_ms": 0.09208350000000001,
+      "probe_max_ms": 2.0529580000000003
+    }
+  }
+}

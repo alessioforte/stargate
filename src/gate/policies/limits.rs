@@ -73,7 +73,9 @@ pub struct OrgScopedLimit {
 
 struct SelectedLimits {
     subject_key: String,
-    rate_limit_name: String,
+    /// Absent for an anonymous request on a route without a `rate_limit`
+    /// policy: only ingress bounds its network.
+    rate_limit_name: Option<String>,
     quota_name: Option<String>,
 }
 
@@ -205,17 +207,19 @@ async fn apply_selected_limits(
     )? {
         checks.push(check);
     }
-    checks.push(LimitCheck {
-        name: selected.rate_limit_name,
-        key: store::keys::limits::subject_rate(&selected.subject_key),
-        kind: LimitKind::Rate,
-        scope: "subject",
-        on_store_error: policies
-            .subject_rate
-            .as_ref()
-            .map_or(OnStoreError::Allow, |policy| policy.on_store_error),
-        by_address: subject.is_none(),
-    });
+    if let Some(name) = selected.rate_limit_name {
+        checks.push(LimitCheck {
+            name,
+            key: store::keys::limits::subject_rate(&selected.subject_key),
+            kind: LimitKind::Rate,
+            scope: "subject",
+            on_store_error: policies
+                .subject_rate
+                .as_ref()
+                .map_or(OnStoreError::Allow, |policy| policy.on_store_error),
+            by_address: subject.is_none(),
+        });
+    }
     if let Some(check) = org_check(
         org_id,
         client,
@@ -374,18 +378,22 @@ fn select_limits(
     rate_limit_override: Option<&str>,
     quota_override: Option<&str>,
 ) -> Result<SelectedLimits, ErrorResponse> {
-    let mut rate_limit_name = rate_limit_override
-        .unwrap_or(DEFAULT_RATE_LIMIT)
-        .to_string();
+    // A route's rate_limit policy applies to anonymous callers too, keyed by
+    // their client network. Without one, an anonymous request charges no
+    // resource rate limit at all.
+    let mut rate_limit_name = rate_limit_override.map(str::to_string);
     let mut quota_name = quota_override.map(str::to_string);
     let mut subject_key = client.to_string();
 
     if let Some(subject) = subject {
-        if rate_limit_name == DEFAULT_RATE_LIMIT
+        if rate_limit_name.is_none() {
+            rate_limit_name = Some(DEFAULT_RATE_LIMIT.to_string());
+        }
+        if rate_limit_name.as_deref() == Some(DEFAULT_RATE_LIMIT)
             && let Some(rate_limit) =
                 attribute_name(&subject.attrs, "rate_limit", LimitKind::Rate, "subject")?
         {
-            rate_limit_name = rate_limit.to_string();
+            rate_limit_name = Some(rate_limit.to_string());
         }
 
         if quota_name.is_none()
