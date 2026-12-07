@@ -646,8 +646,8 @@ on the next verification. The gateway caches only OAuth client enabled/audience
 metadata (`iam/oidc/client_cache.rs`) for five seconds from the SQL read's start.
 Admin client mutations discard the local slot after commit, including in-flight
 loads; other replicas observe changes within that TTL. Provider client reads,
-secrets and first-party trust checks remain uncached. Admin endpoints list and revoke sessions, and a native refresh-token
-replay revokes the entire session.
+secrets and first-party trust checks remain uncached. Admin endpoints list and
+revoke sessions, and a native refresh-token replay revokes the entire session.
 
 `GET /admin/sessions` returns cursor pages (`iam/sess/listing.rs`): users come
 from SQL in descending id order (only members with `organizationId`), sessions
