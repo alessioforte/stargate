@@ -43,8 +43,11 @@ fn gate(denied_limit: &str, retry_after: Option<Duration>) -> Arc<Gate> {
     value["runtime"]["primary_concurrency"] = json!(1);
     value["http"] = json!({
         "services":{"local":{"kind":"direct_response", "status":200}},
-        "policies":{"daily":{"kind":"quota", "limit":"daily"}},
-        "routers":{"all":{"match":{"path":{"prefix":"/"}}, "service":"local", "policies":["daily"]}}
+        "policies":{
+            "rate":{"kind":"rate_limit", "limit":"default"},
+            "daily":{"kind":"quota", "limit":"daily"}
+        },
+        "routers":{"all":{"match":{"path":{"prefix":"/"}}, "service":"local", "policies":["rate","daily"]}}
     });
     let mut limiter = Limiter::new();
     for (name, kind) in [

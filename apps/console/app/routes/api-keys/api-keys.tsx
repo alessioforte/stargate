@@ -1,3 +1,4 @@
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { useEffect, useState } from "react";
 import { useDisclosure } from "@mantine/hooks";
 import { Page, Panel, Table, SearchInput } from "@/components";
@@ -7,8 +8,6 @@ import useStore from "@/store";
 import { columns } from "./columns";
 import CreateApiKey from "./create-api-key";
 import EditApiKey from "./edit-api-key";
-
-const DEFAULT_PAGE_SIZE = 20;
 
 const APIKeysPage = () => {
   const {
@@ -24,38 +23,21 @@ const APIKeysPage = () => {
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedApiKey, setSelectedApiKey] = useState<ApiKey | null>(null);
   const [search, setSearch] = useState("");
-  const [pagination, setPagination] = useState({
-    pageIndex: 0,
-    pageSize: DEFAULT_PAGE_SIZE,
-  });
+  const { cursor, pageSize, options, reset, change } = useCursorPagination(
+    apiKeys.isSuccess() ? apiKeys.data?.nextCursor : null,
+  );
 
   useEffect(() => {
     getApiKeys({
       q: search || undefined,
-      limit: pagination.pageSize,
-      offset: pagination.pageIndex * pagination.pageSize,
+      limit: pageSize,
+      cursor,
     });
-  }, [getApiKeys, search, pagination.pageIndex, pagination.pageSize]);
-
-  useEffect(() => {
-    const total = apiKeys?.data?.total;
-    if (total === undefined) return;
-
-    const lastPageIndex = Math.max(
-      0,
-      Math.ceil(total / pagination.pageSize) - 1,
-    );
-    if (pagination.pageIndex > lastPageIndex) {
-      setPagination((current) => ({
-        ...current,
-        pageIndex: lastPageIndex,
-      }));
-    }
-  }, [pagination.pageIndex, pagination.pageSize, apiKeys?.data?.total]);
+  }, [getApiKeys, search, cursor, pageSize]);
 
   const handleSearch = (query: string) => {
     setSearch(query);
-    setPagination({ pageIndex: 0, pageSize: DEFAULT_PAGE_SIZE });
+    reset();
   };
 
   return (
@@ -71,15 +53,8 @@ const APIKeysPage = () => {
       >
         <Table
           pagination
-          paginationOptions={{
-            defaultPageSize: DEFAULT_PAGE_SIZE,
-            pageIndex: pagination.pageIndex,
-            pageSize: pagination.pageSize,
-            totalItems: apiKeys?.data?.total,
-          }}
-          onPaginationChange={({ pageIndex, pageSize }) => {
-            setPagination({ pageIndex, pageSize });
-          }}
+          paginationOptions={options}
+          onPaginationChange={change}
           columns={columns}
           data={apiKeys?.data?.data ?? []}
           empty={apiKeys?.data?.data?.length === 0}

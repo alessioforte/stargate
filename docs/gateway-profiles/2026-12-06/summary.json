@@ -1,0 +1,293 @@
+{
+  "date": "2026-12-06",
+  "revision": "b71785207d004e90e00ed74203e4571c2032924e",
+  "platform": "Apple M1 Pro, 10 CPUs, 16 GiB, macOS 27.2.1 (26B131), aarch64",
+  "rust": "1.99.1",
+  "profiler": "Instruments Time Profiler, 1 ms CPU samples",
+  "workload_seconds": 30,
+  "workers": 16,
+  "profiles": [
+    {
+      "profile": "edge",
+      "path": "anonymous",
+      "binary_sha256": "bfdc553126623276a65a9281f3ecb07d44b6d47642cc6195cf173879371282fc",
+      "load1": 2.11572265625,
+      "started_at": "2026-12-06T20:17:48.024103+00:00",
+      "successful": 1853432,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "cpu_seconds": 58.792,
+      "gateway_stack_percent": 35.64940808273234,
+      "unattributed_leaf_percent": 1.9424411484555721,
+      "scopes_percent": {
+        "headers": 2.604,
+        "keys": 2.611,
+        "router": 0.097
+      },
+      "flamegraph": "edge-anonymous.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "api_key",
+      "binary_sha256": "bfdc553126623276a65a9281f3ecb07d44b6d47642cc6195cf173879371282fc",
+      "load1": 2.6337890625,
+      "started_at": "2026-12-06T20:18:27.900694+00:00",
+      "successful": 1674528,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "cpu_seconds": 58.899,
+      "gateway_stack_percent": 40.16197218968064,
+      "unattributed_leaf_percent": 2.006825243212958,
+      "scopes_percent": {
+        "serde": 0.424,
+        "keys": 3.99,
+        "headers": 2.452,
+        "router": 0.095
+      },
+      "flamegraph": "edge-api_key.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "session",
+      "binary_sha256": "bfdc553126623276a65a9281f3ecb07d44b6d47642cc6195cf173879371282fc",
+      "load1": 2.7001953125,
+      "started_at": "2026-12-06T20:19:04.738159+00:00",
+      "successful": 1402327,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "cpu_seconds": 59.217,
+      "gateway_stack_percent": 48.288498235304054,
+      "unattributed_leaf_percent": 1.776516878599051,
+      "scopes_percent": {
+        "jwt": 12.625,
+        "serde": 5.944,
+        "keys": 4.71,
+        "headers": 1.964,
+        "router": 0.138
+      },
+      "flamegraph": "edge-session.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "oauth",
+      "binary_sha256": "bfdc553126623276a65a9281f3ecb07d44b6d47642cc6195cf173879371282fc",
+      "load1": 2.77490234375,
+      "started_at": "2026-12-06T20:19:41.624512+00:00",
+      "successful": 1206574,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "cpu_seconds": 59.428,
+      "gateway_stack_percent": 56.030827219492494,
+      "unattributed_leaf_percent": 1.9586726795449956,
+      "scopes_percent": {
+        "jwt": 21.108,
+        "serde": 10.421,
+        "keys": 4.919,
+        "headers": 1.762,
+        "router": 0.099
+      },
+      "flamegraph": "edge-oauth.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "rate_limit",
+      "binary_sha256": "bfdc553126623276a65a9281f3ecb07d44b6d47642cc6195cf173879371282fc",
+      "load1": 3.23095703125,
+      "started_at": "2026-12-06T20:20:18.444529+00:00",
+      "successful": 1764315,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "cpu_seconds": 58.771,
+      "gateway_stack_percent": 37.68865596978102,
+      "unattributed_leaf_percent": 1.9363291419237378,
+      "scopes_percent": {
+        "headers": 2.518,
+        "keys": 2.517,
+        "router": 0.168,
+        "serde": 0.005
+      },
+      "flamegraph": "edge-rate_limit.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "quota",
+      "binary_sha256": "bfdc553126623276a65a9281f3ecb07d44b6d47642cc6195cf173879371282fc",
+      "load1": 2.91015625,
+      "started_at": "2026-12-06T20:20:55.368365+00:00",
+      "successful": 1606614,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "cpu_seconds": 59.132,
+      "gateway_stack_percent": 41.81492254616789,
+      "unattributed_leaf_percent": 1.9955354122979099,
+      "scopes_percent": {
+        "headers": 4.676,
+        "keys": 2.946,
+        "router": 0.129,
+        "serde": 0.003
+      },
+      "flamegraph": "edge-quota.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "durable_quota",
+      "binary_sha256": "bfdc553126623276a65a9281f3ecb07d44b6d47642cc6195cf173879371282fc",
+      "load1": 3.0263671875,
+      "started_at": "2026-12-06T20:21:32.217521+00:00",
+      "successful": 1476719,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "cpu_seconds": 58.916,
+      "gateway_stack_percent": 42.205852400027155,
+      "unattributed_leaf_percent": 2.0198248353588157,
+      "scopes_percent": {
+        "serde": 0.406,
+        "keys": 4.454,
+        "headers": 4.318,
+        "router": 0.076
+      },
+      "flamegraph": "edge-durable_quota.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "anonymous",
+      "binary_sha256": "759b5f7a918ef64a5fd47cd3fbf642848d957cf6479ad2478ee134a1c64041bd",
+      "load1": 2.08642578125,
+      "started_at": "2026-12-06T19:57:27.973002+00:00",
+      "successful": 319893,
+      "failed": 0,
+      "redis_round_trips": 2,
+      "cpu_seconds": 39.093,
+      "gateway_stack_percent": 30.184431995497917,
+      "unattributed_leaf_percent": 0.9080909625764203,
+      "scopes_percent": {
+        "headers": 1.379,
+        "keys": 1.131,
+        "router": 0.026,
+        "serde": 0.013,
+        "jwt": 0.003
+      },
+      "flamegraph": "cluster-anonymous.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "api_key",
+      "binary_sha256": "759b5f7a918ef64a5fd47cd3fbf642848d957cf6479ad2478ee134a1c64041bd",
+      "load1": 3.2197265625,
+      "started_at": "2026-12-06T19:59:14.941701+00:00",
+      "successful": 228823,
+      "failed": 0,
+      "redis_round_trips": 3,
+      "cpu_seconds": 36.426,
+      "gateway_stack_percent": 31.40888376434415,
+      "unattributed_leaf_percent": 1.0514467687915225,
+      "scopes_percent": {
+        "serde": 0.305,
+        "keys": 1.628,
+        "headers": 1.032,
+        "router": 0.044
+      },
+      "flamegraph": "cluster-api_key.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "session",
+      "binary_sha256": "759b5f7a918ef64a5fd47cd3fbf642848d957cf6479ad2478ee134a1c64041bd",
+      "load1": 3.9111328125,
+      "started_at": "2026-12-06T20:00:23.116438+00:00",
+      "successful": 223524,
+      "failed": 0,
+      "redis_round_trips": 3,
+      "cpu_seconds": 37.183,
+      "gateway_stack_percent": 35.53774574402281,
+      "unattributed_leaf_percent": 1.0031465992523465,
+      "scopes_percent": {
+        "jwt": 4.965,
+        "serde": 2.434,
+        "keys": 2.03,
+        "headers": 0.963,
+        "router": 0.048
+      },
+      "flamegraph": "cluster-session.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "oauth",
+      "binary_sha256": "759b5f7a918ef64a5fd47cd3fbf642848d957cf6479ad2478ee134a1c64041bd",
+      "load1": 2.9736328125,
+      "started_at": "2026-12-06T20:02:16.711708+00:00",
+      "successful": 206093,
+      "failed": 0,
+      "redis_round_trips": 4,
+      "cpu_seconds": 38.604,
+      "gateway_stack_percent": 38.87420992643249,
+      "unattributed_leaf_percent": 1.041342866024246,
+      "scopes_percent": {
+        "jwt": 7.533,
+        "serde": 4.101,
+        "keys": 2.158,
+        "headers": 0.997,
+        "router": 0.041
+      },
+      "flamegraph": "cluster-oauth.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "rate_limit",
+      "binary_sha256": "759b5f7a918ef64a5fd47cd3fbf642848d957cf6479ad2478ee134a1c64041bd",
+      "load1": 3.02978515625,
+      "started_at": "2026-12-06T20:03:55.427504+00:00",
+      "successful": 317940,
+      "failed": 0,
+      "redis_round_trips": 2,
+      "cpu_seconds": 38.512,
+      "gateway_stack_percent": 31.26298296634815,
+      "unattributed_leaf_percent": 0.9918986289987536,
+      "scopes_percent": {
+        "headers": 1.405,
+        "keys": 1.298,
+        "router": 0.073
+      },
+      "flamegraph": "cluster-rate_limit.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "quota",
+      "binary_sha256": "759b5f7a918ef64a5fd47cd3fbf642848d957cf6479ad2478ee134a1c64041bd",
+      "load1": 3.9345703125,
+      "started_at": "2026-12-06T20:05:03.950314+00:00",
+      "successful": 224073,
+      "failed": 0,
+      "redis_round_trips": 3,
+      "cpu_seconds": 36.018,
+      "gateway_stack_percent": 32.95019157088122,
+      "unattributed_leaf_percent": 1.0217113665389528,
+      "scopes_percent": {
+        "headers": 2.118,
+        "keys": 1.258,
+        "router": 0.036
+      },
+      "flamegraph": "cluster-quota.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "durable_quota",
+      "binary_sha256": "759b5f7a918ef64a5fd47cd3fbf642848d957cf6479ad2478ee134a1c64041bd",
+      "load1": 2.8896484375,
+      "started_at": "2026-12-06T20:07:12.513292+00:00",
+      "successful": 225180,
+      "failed": 0,
+      "redis_round_trips": 3,
+      "cpu_seconds": 36.393,
+      "gateway_stack_percent": 33.81694281867392,
+      "unattributed_leaf_percent": 1.0414090621822878,
+      "scopes_percent": {
+        "serde": 0.319,
+        "keys": 2.055,
+        "headers": 1.896,
+        "router": 0.036
+      },
+      "flamegraph": "cluster-durable_quota.svg"
+    }
+  ]
+}

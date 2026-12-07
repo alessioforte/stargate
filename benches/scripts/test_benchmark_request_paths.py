@@ -46,6 +46,9 @@ class RoundTripCapsTest(unittest.TestCase):
         for name in ALL_PATHS:
             self.assertIn(name, bench.ROUND_TRIP_CAPS)
 
+    def test_the_anonymous_path_costs_only_ingress(self):
+        self.assertEqual(bench.ROUND_TRIP_CAPS["anonymous"], 1)
+
     def test_the_default_selection_requires_every_capped_path(self):
         bench.enforce_round_trip_caps(all_paths())
         with self.assertRaises(SystemExit) as error:

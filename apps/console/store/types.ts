@@ -36,6 +36,8 @@ import type {
   CreateUserInvitationRequest,
   UpdateUserRequest,
   Query,
+  SearchQuery,
+  CursorList,
   JsonValue,
   UpdateAccessControlRulesRequest,
   ValidateAccessControlRulesRequest,
@@ -102,15 +104,19 @@ export interface State {
   accessControlEvaluation: StoreItem<EvaluateAccessControlResponse>;
   accessControlCapabilitiesEvaluation: StoreItem<EvaluateAccessControlCapabilitiesResponse>;
   adminKeys: StoreItem<List<AdminKey>>;
-  apiKeys: StoreItem<List<ApiKey>>;
+  apiKeys: StoreItem<CursorList<ApiKey>>;
+  apiKeysQuery: ApiKeyQuery;
   configuration: StoreItem<ConfigurationDocument>;
   configurationConflict: StoreItem<ConfigurationDocument> | null;
   accessControlRulesConflict: StoreItem<AccessControlRulesResponse> | null;
-  oauthClients: StoreItem<List<OAuthClient>>;
-  organizations: StoreItem<List<Organization>>;
-  serviceAccounts: StoreItem<List<ServiceAccount>>;
-  users: StoreItem<List<User>>;
-  usersQuery: Query;
+  oauthClients: StoreItem<CursorList<OAuthClient>>;
+  oauthClientsQuery: SearchQuery;
+  organizations: StoreItem<CursorList<Organization>>;
+  organizationsQuery: SearchQuery;
+  serviceAccounts: StoreItem<CursorList<ServiceAccount>>;
+  serviceAccountsQuery: SearchQuery;
+  users: StoreItem<CursorList<User>>;
+  usersQuery: SearchQuery;
   userOrganizations: StoreItem<UserOrganization[], string>;
   superAdminUsers: StoreItem<List<User>>;
   outboxEvents: StoreItem<List<OutboxEvent>>;
@@ -181,7 +187,7 @@ export interface Actions {
     request: EvaluateAccessControlCapabilitiesRequest,
   ) => Promise<EvaluateAccessControlCapabilitiesResponse | null>;
 
-  getOAuthClients: (query?: Query) => Promise<void>;
+  getOAuthClients: (query?: SearchQuery) => Promise<void>;
   createOAuthClient: (
     oauthClient: CreateOAuthClientRequest,
   ) => Promise<CreateOAuthClientResponse | null>;
@@ -196,7 +202,7 @@ export interface Actions {
     clientId: string,
   ) => Promise<RotateOAuthClientSecretResponse | null>;
 
-  getOrganizations: (query?: Query) => Promise<void>;
+  getOrganizations: (query?: SearchQuery) => Promise<void>;
   searchOrganizationOptions: (
     query: string,
     excludedIds?: string[],
@@ -209,7 +215,7 @@ export interface Actions {
     organization: UpdateOrganizationRequest,
   ) => Promise<void>;
 
-  getServiceAccounts: (query?: Query) => Promise<void>;
+  getServiceAccounts: (query?: SearchQuery) => Promise<void>;
   searchServiceAccountOptions: (query: string) => Promise<SelectOption[]>;
   createServiceAccount: (
     serviceAccount: CreateServiceAccountRequest,
@@ -220,7 +226,7 @@ export interface Actions {
   ) => Promise<void>;
   deleteServiceAccount: (id: string) => Promise<void>;
 
-  getUsers: (query?: Query) => Promise<void>;
+  getUsers: (query?: SearchQuery) => Promise<void>;
   searchUserOptions: (query: string) => Promise<SelectOption[]>;
   getSuperAdminUsers: (query?: Query) => Promise<void>;
   createUser: (user: CreateUserRequest) => Promise<void>;

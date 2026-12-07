@@ -3,6 +3,7 @@ mod admin_overview;
 mod api_key;
 mod config_document;
 mod credential;
+mod listing;
 mod oauth_client;
 mod oauth_consent;
 mod organization;

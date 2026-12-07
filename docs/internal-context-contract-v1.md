@@ -255,10 +255,11 @@ An upstream's `internal_context` setting alone does not enable caller identity.
 Attach an explicit router policy when identity is needed. A `rate_limit` policy
 with `limit: default` enables verification while allowing anonymous callers;
 an `auth` policy requires an accepted identity. The mandatory ingress limit is
-always a client-network check, independent of personal limits. On a router with
-no policies the implicit default resource limit is shared by the client network
-too; it is not the caller's personal allowance. See
-[gateway policies](config-v1.md#policies) for policy and quota configuration.
+always a client-network check, independent of personal limits. An anonymous
+request on a router without a `rate_limit` policy charges no resource rate
+limit: only ingress bounds its client network, because there is no subject to
+key. See [gateway policies](config-v1.md#policies) for policy and quota
+configuration.
 
 ## Request Binding and Facts
 

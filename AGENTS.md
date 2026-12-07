@@ -385,7 +385,10 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    An unmatched request returns `404` without verifying credentials.
 4. Verify API key / JWT / OAuth token only when the router has policies that use
    identity (auth, access control, rate limit or quota). Routes with no policies
-   use an anonymous identity, including for upstream context and default limits.
+   use an anonymous identity, including for upstream context. An anonymous
+   request charges no subject rate limit unless its route carries a `rate_limit`
+   policy: only ingress bounds its network. A verified subject on a route
+   without one still charges the implicit `default` limit, keyed by the subject.
    The `token`, `access_token`, and `jwt` query parameters are read only when an
    attached `auth` policy sets `allow_query_token: true`.
 5. Apply route middlewares (path rewrite, preserve host, header transforms).
@@ -1213,6 +1216,14 @@ immutable: never edit or squash them. Every schema change must be a new forward
 migration. Local databases created before the initial schema was consolidated
 must be recreated, because sqlx rejects a modified applied migration checksum.
 
+On SQLite, `users`, `organizations`, `service_accounts`, `oauth_clients` and
+`api_keys` each have an external-content FTS5 trigram index named
+`<table>_search`, keyed by the table's implicit `rowid` and maintained by
+insert/update/delete triggers. A migration that rebuilds one of these tables
+must recreate all three triggers and run
+`INSERT INTO <table>_search(<table>_search) VALUES ('rebuild')`
+to realign the index with the rebuilt table's rowids.
+
 User identity (`crates/db/src/ent/user.rs`, enforced by the users repository on
 every insert/update):
 
@@ -1489,6 +1500,14 @@ Console edits. Edge imports use `kubectl exec` in the existing pod. Docs: `docs/
 - `/signup/*`: registration + email verification
 - `/admin/*`: users (+ invitations), orgs, API/admin keys, OAuth clients, service accounts,
   config, access-control rules, sessions, outbox events, `me`, `overview`, `health`.
+  The searchable users, organizations, service accounts, OAuth clients and API keys
+  collections accept `limit`, `q` and an opaque `cursor`, returning `data`, `limit`
+  and `nextCursor`. They seek in descending `(created_at, primary key)` order,
+  without offsets or a total-count query. API-key owner filters combine with `q`.
+  PostgreSQL uses `pg_trgm` in the `public` schema and per-column GIN indexes;
+  SQLite uses trigger-maintained FTS5 trigram indexes as candidates for the
+  authoritative literal LIKE filter. Searches shorter than three characters
+  still work but cannot narrow candidates through trigrams. Guide: `docs/admin-search.md`.
   Admin credentials come only from `Authorization: Bearer` or `x-api-key`, including
   admin privileges on `/oauth/introspect` and `/oauth/revoke`. Session cookies and
   query parameters grant no admin privileges on any of these routes. Every admin
@@ -1577,7 +1596,12 @@ without allowance headers by default; `deny` returns `503 iam.limiter_unavailabl
 with `Retry-After: 10`. Invalid limit configuration remains `500`.
 Password verification reserves an attempt atomically in each applicable bucket
 (`iam/auth/login_guard.rs`): per client network, per account and network, and per
-account across networks. A valid password refunds its own reservations. The
+account across networks. JSON and OAuth form logins precheck the network bucket
+before querying the user without a signed, unexpired device cookie. A signed, unexpired cookie defers the complete check until after
+SQL, so a recognized browser can use its own allowance on a blocked network;
+foreign-account and superseded-generation entries still use the shared limits.
+The precheck charges nothing; the atomic reservation remains authoritative.
+A valid password refunds its own reservations. The
 account-wide bucket uses bounded progressive backoff. A completed password login
 (JSON, OAuth form or MFA completion) recognizes the server-resolved account/network
 pair for 30 days, so a rotated IPv6 privacy address in the same /64 stays
@@ -1812,7 +1836,9 @@ a new reusable primitive.
   keeps the quickstart and chart seeds equal to it; doc examples match) is burst 600,
   `replenish_1_per: 5ms` (200/s) per client network and plane: a flood defense
   sized for an office of 500 people behind one address, not a per-user share,
-  which the subject limits provide. Password attempts and passwordless codes keep
+  which the subject limits provide. An anonymous request on a route without a
+  `rate_limit` policy charges no other network limit, so ingress alone bounds it.
+  Password attempts and passwordless codes keep
   fixed per-network limits. Calculation and recomputation: `docs/sizing.md`,
   "Per-network limits".
 - `stargate.limits.store_errors` counts traffic limit failures by bounded `stargate.point`
