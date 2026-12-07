@@ -60,18 +60,8 @@ public configuration under `<CONSOLE_APP_BASE_PATH>/config.json`: the issuer,
 the hosted auth app URL, the Console OAuth client ID, and its callback. The
 Console fetches it before its first call; `/admin` is always called on the
 origin that served the Console. One image therefore serves the Console on any
-origin, and the deployment below only needs runtime variables:
-
-```bash
-docker run --rm \
-  --name stargate \
-  -p 5050:5050 \
-  -e CONSOLE_PUBLIC_URL=https://console.example.com \
-  --env-file .env.docker \
-  --mount source=stargate-data,target=/app/.stargate \
-  --mount type=bind,source="$(pwd)/config.yaml",target=/app/.stargate/config.yaml,readonly \
-  stargate:cluster
-```
+origin. Set these variables in the environment of the run section that fits
+your backend ([edge](#run-the-edge-image) or [cluster](#run-the-cluster-image)):
 
 - `CONSOLE_PUBLIC_URL`: the Console's public origin (default: the public base
   URL). The identity plane admits it on `/oauth/token`, `/oauth/revoke`,
