@@ -31,8 +31,9 @@ existing `ILIKE` (PostgreSQL) or `LIKE` (SQLite) behavior. The API-key
 `ownerType`, `userId` and `serviceAccountId` filters all combine with `q` and
 the cursor; contradictory owner filters yield an empty result.
 
-Each page reads at most the requested number of rows plus one to detect the
-next page, without running a count query. Composite indexes support ordered
+The SQL query returns at most the requested number of rows plus one to detect
+the next page, without running a count query. Finding and ordering matching
+rows may still require more database work. Composite indexes support ordered
 seeks at any page depth. PostgreSQL uses per-column GIN trigram indexes. Its
 migration installs the trusted `pg_trgm` extension in `public`; the migration
 role needs the database's `CREATE` privilege and permission to create in that
