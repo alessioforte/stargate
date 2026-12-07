@@ -14,7 +14,7 @@ pub(super) fn search(
         // FTS narrows candidates; LIKE remains authoritative, including its
         // literal wildcard escaping and backend-specific case semantics.
         #[cfg(feature = "sqlite")]
-        if query.chars().count() >= 3 && !query.contains('\0') {
+        if query.chars().count() >= 3 {
             sql.push(" AND e.rowid IN (SELECT rowid FROM ")
                 .push(table)
                 .push("_search WHERE ")

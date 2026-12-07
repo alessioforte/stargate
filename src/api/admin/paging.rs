@@ -13,6 +13,7 @@ pub struct SearchQuery {
 
 impl SearchQuery {
     pub fn position(&self) -> Result<Option<ListCursor>, ErrorResponse> {
+        validate_text(self.q.as_deref(), "q")?;
         self.cursor.as_deref().map(decode).transpose()
     }
 
@@ -29,6 +30,13 @@ impl SearchQuery {
     }
 }
 
+pub(super) fn validate_text(value: Option<&str>, field: &str) -> Result<(), ErrorResponse> {
+    if value.is_some_and(|value| value.contains('\0')) {
+        return Err(ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", field));
+    }
+    Ok(())
+}
+
 fn decode(value: &str) -> Result<ListCursor, ErrorResponse> {
     let invalid = || ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", "cursor");
     if value.len() > 1024 {
@@ -36,7 +44,7 @@ fn decode(value: &str) -> Result<ListCursor, ErrorResponse> {
     }
     let bytes = URL_SAFE_NO_PAD.decode(value).map_err(|_| invalid())?;
     let cursor: ListCursor = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    if cursor.id.is_empty() || cursor.id.len() > 255 {
+    if cursor.id.is_empty() || cursor.id.len() > 255 || cursor.id.contains('\0') {
         return Err(invalid());
     }
     Ok(cursor)
@@ -78,6 +86,26 @@ mod tests {
             assert!(decode(value).is_err());
         }
         assert!(serde_json::from_value::<SearchQuery>(serde_json::json!({"offset": 20})).is_err());
+        let cursor = ListCursor {
+            created_at: chrono::Utc::now(),
+            id: "nul\0id".into(),
+        };
+        let encoded = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&cursor).unwrap());
+        assert!(decode(&encoded).is_err());
+    }
+
+    #[test]
+    fn query_values_reject_nul_before_reaching_either_database() {
+        let query = SearchQuery {
+            limit: None,
+            cursor: None,
+            q: Some("nul\0query".into()),
+        };
+        assert!(query.position().is_err());
+        for field in ["userId", "serviceAccountId"] {
+            assert!(validate_text(Some("nul\0id"), field).is_err());
+        }
+        assert!(validate_text(Some("literal_%\\\"Ω"), "q").is_ok());
     }
 
     #[test]

@@ -91,6 +91,8 @@ pub struct ApiKeyAttrsRequest {
 pub async fn get_api_keys(req: Request) -> Result<Response, ErrorResponse> {
     authorization::require(&req, Permission::ApiKeysRead)?;
     let query: ListApiKeysQuery = extract_query(&req)?;
+    super::paging::validate_text(query.user_id.as_deref(), "userId")?;
+    super::paging::validate_text(query.service_account_id.as_deref(), "serviceAccountId")?;
     let owner = match query.owner_type.as_deref() {
         None => None,
         Some("user") => Some(db::ent::ApiKeyOwner::User),

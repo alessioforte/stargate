@@ -12,7 +12,8 @@ The response contains `data`, `limit`, and `nextCursor`. Pass a non-null
 `nextCursor` unchanged as `cursor` on the next request, keeping the same search
 and filters. A null cursor ends the listing. The default limit is 20 and the
 maximum is 100. Malformed cursors and unknown query parameters, including
-`offset`, return `400 request.invalid`.
+`offset`, return `400 request.invalid`. NUL characters in search text, owner
+filters or cursor IDs are rejected before the collection query reaches the database.
 
 Rows follow descending creation time, then descending ID (`clientId` for
 OAuth clients). The cursor is an exclusive position, so deleting its row does
@@ -45,8 +46,7 @@ rows by the migration and maintained by insert, update and delete triggers.
 The indexed phrase narrows candidates and the escaped LIKE predicate checks
 the final result. See the [FTS5 trigram tokenizer](https://www.sqlite.org/fts5.html#the_trigram_tokenizer).
 Queries shorter than three Unicode characters cannot use
-trigrams and may scan rows on either backend. SQLite queries containing a NUL
-also use the direct LIKE predicate. Search indexes add storage and write work;
+trigrams and may scan rows on either backend. Search indexes add storage and write work;
 they do not cache authorization or identity state.
 
 The separate membership, admin-key and outbox listings retain their own
