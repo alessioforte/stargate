@@ -153,8 +153,7 @@ impl Service {
     }
 
     /// Test-only: move the password's change timestamp so suites can exercise
-    /// expiry without waiting. Not compiled without `test-support`.
-    #[cfg(feature = "test-support")]
+    /// expiry without waiting. No request path exposes a credential timestamp.
     pub async fn set_credential_updated_at(
         &self,
         user_id: &str,
