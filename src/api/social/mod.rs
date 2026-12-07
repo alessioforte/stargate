@@ -300,12 +300,23 @@ async fn signed_in(
     locale: Option<tools::Locale>,
 ) -> Result<IssuedSession, ErrorResponse> {
     let user = provider.sign_in(code, audit_request, locale).await?;
+    start_federated_session(user).await
+}
+
+/// Sign a provider identity in. The generation is read as soon as the account
+/// is known, before any session state is written, so a full revocation cannot
+/// leave a session created by a callback that started before it.
+pub(crate) async fn start_federated_session(
+    user: db::ent::User,
+) -> Result<IssuedSession, ErrorResponse> {
+    let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id).await?;
     let auth_time = chrono::Utc::now().timestamp() as usize;
     start_user_session(
         user,
         auth_time,
         None,
         vec![oidc::authentication::AMR_FEDERATED.to_string()],
+        &generation,
     )
     .await
 }

@@ -1,3 +1,4 @@
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { useState, useEffect } from "react";
 import { useDisclosure } from "@mantine/hooks";
 import useStore from "@/store";
@@ -7,8 +8,6 @@ import { useTranslations } from "@/i18n";
 import CreateOrganization from "./create-organization";
 import EditOrganization from "./edit-organization";
 import { columns } from "./columns";
-
-const DEFAULT_PAGE_SIZE = 20;
 
 const OrganizationsPage = () => {
   const {
@@ -23,38 +22,21 @@ const OrganizationsPage = () => {
   const [selectedOrganization, setSelectedOrganization] =
     useState<Organization | null>(null);
   const [search, setSearch] = useState("");
-  const [pagination, setPagination] = useState({
-    pageIndex: 0,
-    pageSize: DEFAULT_PAGE_SIZE,
-  });
+  const { cursor, pageSize, options, reset, change } = useCursorPagination(
+    organizations.isSuccess() ? organizations.data?.nextCursor : null,
+  );
 
   useEffect(() => {
     getOrganizations({
       q: search || undefined,
-      limit: pagination.pageSize,
-      offset: pagination.pageIndex * pagination.pageSize,
+      limit: pageSize,
+      cursor,
     });
-  }, [getOrganizations, search, pagination.pageIndex, pagination.pageSize]);
-
-  useEffect(() => {
-    const total = organizations?.data?.total;
-    if (total === undefined) return;
-
-    const lastPageIndex = Math.max(
-      0,
-      Math.ceil(total / pagination.pageSize) - 1,
-    );
-    if (pagination.pageIndex > lastPageIndex) {
-      setPagination((current) => ({
-        ...current,
-        pageIndex: lastPageIndex,
-      }));
-    }
-  }, [pagination.pageIndex, pagination.pageSize, organizations?.data?.total]);
+  }, [getOrganizations, search, cursor, pageSize]);
 
   const handleSearch = (query: string) => {
     setSearch(query);
-    setPagination({ pageIndex: 0, pageSize: DEFAULT_PAGE_SIZE });
+    reset();
   };
 
   return (
@@ -70,15 +52,8 @@ const OrganizationsPage = () => {
       >
         <Table
           pagination
-          paginationOptions={{
-            defaultPageSize: DEFAULT_PAGE_SIZE,
-            pageIndex: pagination.pageIndex,
-            pageSize: pagination.pageSize,
-            totalItems: organizations?.data?.total,
-          }}
-          onPaginationChange={({ pageIndex, pageSize }) => {
-            setPagination({ pageIndex, pageSize });
-          }}
+          paginationOptions={options}
+          onPaginationChange={change}
           columns={columns}
           data={organizations?.data?.data ?? []}
           empty={organizations?.data?.data?.length === 0}

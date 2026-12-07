@@ -93,6 +93,9 @@ pub(crate) async fn seed_session(user_id: &str, sid: &str, org_id: Option<&str>)
             subject,
             authenticated_at_unix: registry::now_unix(),
             amr: vec!["pwd".to_string()],
+            login_generation: crate::iam::auth::login_generation::LoginGeneration::read(user_id)
+                .await
+                .unwrap(),
         },
         "refresh-jti",
         60,

@@ -136,46 +136,6 @@ impl ApiKeyRepository {
         Ok(rows)
     }
 
-    pub async fn get_all_by_user_type<'c, E>(
-        &self,
-        ex: E,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<ApiKey>>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let rows = sqlx::query_as::<_, ApiKey>(sqlx::AssertSqlSafe(format!(
-            "SELECT ak.* FROM {api_keys} ak
-                INNER JOIN {user_api_keys} uak ON ak.id = uak.api_key_id
-                ORDER BY ak.created_at DESC, ak.id DESC LIMIT $1 OFFSET $2",
-            api_keys = API_KEY,
-            user_api_keys = USER_API_KEY
-        )))
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(ex)
-        .await?;
-
-        Ok(rows)
-    }
-
-    pub async fn count_by_user_type<'c, E>(&self, ex: E) -> Result<i64>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let row: (i64,) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT COUNT(*) FROM {api_keys} ak
-                INNER JOIN {user_api_keys} uak ON ak.id = uak.api_key_id",
-            api_keys = API_KEY,
-            user_api_keys = USER_API_KEY
-        )))
-        .fetch_one(ex)
-        .await?;
-
-        Ok(row.0)
-    }
-
     pub async fn get_by_service_account_id<'c, E>(
         &self,
         ex: E,
@@ -199,46 +159,6 @@ impl ApiKeyRepository {
         .await?;
 
         Ok(rows)
-    }
-
-    pub async fn get_all_by_service_account_type<'c, E>(
-        &self,
-        ex: E,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<ApiKey>>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let rows = sqlx::query_as::<_, ApiKey>(sqlx::AssertSqlSafe(format!(
-            "SELECT ak.* FROM {api_keys} ak
-                INNER JOIN {sa_api_keys} sak ON ak.id = sak.api_key_id
-                ORDER BY ak.created_at DESC, ak.id DESC LIMIT $1 OFFSET $2",
-            api_keys = API_KEY,
-            sa_api_keys = SERVICE_ACCOUNT_API_KEY
-        )))
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(ex)
-        .await?;
-
-        Ok(rows)
-    }
-
-    pub async fn count_by_service_account_type<'c, E>(&self, ex: E) -> Result<i64>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let row: (i64,) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT COUNT(*) FROM {api_keys} ak
-                INNER JOIN {sa_api_keys} sak ON ak.id = sak.api_key_id",
-            api_keys = API_KEY,
-            sa_api_keys = SERVICE_ACCOUNT_API_KEY
-        )))
-        .fetch_one(ex)
-        .await?;
-
-        Ok(row.0)
     }
 
     pub async fn get_by_hash<'c, E>(&self, ex: E, key_hash: &str) -> Result<Option<ApiKey>>
@@ -496,75 +416,6 @@ impl ApiKeyRepository {
         Ok(row)
     }
 
-    pub async fn search<'c, E>(
-        &self,
-        ex: E,
-        query: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<ApiKey>>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let pattern = crate::backend::like_contains(query);
-        let rows = sqlx::query_as::<_, ApiKey>(sqlx::AssertSqlSafe(format!(
-            "
-            SELECT * FROM {api_keys}
-            WHERE label {like} $1 {esc}
-            ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3
-        ",
-            api_keys = API_KEY,
-            like = crate::backend::LIKE,
-            esc = crate::backend::LIKE_ESCAPE
-        )))
-        .bind(&pattern)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(ex)
-        .await?;
-
-        Ok(rows)
-    }
-
-    pub async fn count_search<'c, E>(&self, ex: E, query: &str) -> Result<i64>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let pattern = crate::backend::like_contains(query);
-        let row: (i64,) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "
-            SELECT COUNT(*) FROM {api_keys}
-            WHERE label {like} $1 {esc}
-        ",
-            api_keys = API_KEY,
-            like = crate::backend::LIKE,
-            esc = crate::backend::LIKE_ESCAPE
-        )))
-        .bind(&pattern)
-        .fetch_one(ex)
-        .await?;
-
-        Ok(row.0)
-    }
-
-    pub async fn get_all<'c, E>(&self, ex: E, limit: i64, offset: i64) -> Result<Vec<ApiKey>>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let rows = sqlx::query_as::<_, ApiKey>(sqlx::AssertSqlSafe(format!(
-            "
-            SELECT * FROM {api_keys} ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2
-        ",
-            api_keys = API_KEY
-        )))
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(ex)
-        .await?;
-
-        Ok(rows)
-    }
-
     pub async fn count<'c, E>(&self, ex: E) -> Result<i64>
     where
         E: crate::backend::ReadExecutor<'c>,
@@ -600,5 +451,22 @@ impl ApiKeyRepository {
         .await?;
 
         Ok(row)
+    }
+}
+
+impl ApiKeyRepository {
+    pub async fn page<'c, E>(
+        &self,
+        ex: E,
+        page: &crate::ent::SearchPage<'_>,
+        filter: &crate::ent::ApiKeyFilter<'_>,
+    ) -> Result<Vec<ApiKey>>
+    where
+        E: crate::backend::ReadExecutor<'c>,
+    {
+        let mut sql = super::listing::search("api_keys", "id", &["label"], page);
+        super::listing::api_key_filter(&mut sql, filter);
+        super::listing::finish(&mut sql, "id", page.limit);
+        Ok(sql.build_query_as::<ApiKey>().fetch_all(ex).await?)
     }
 }

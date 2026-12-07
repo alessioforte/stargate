@@ -173,6 +173,11 @@ impl Fixture {
                 subject,
                 authenticated_at_unix: 1,
                 amr: vec!["pwd".into()],
+                login_generation: crate::iam::auth::login_generation::LoginGeneration::read(
+                    &target.id,
+                )
+                .await
+                .unwrap(),
             },
             "refresh-jti",
             3600,
@@ -334,17 +339,24 @@ impl Fixture {
     async fn snapshot(&self) -> Value {
         let svc = crate::data::db::service();
         let mut memberships = Vec::new();
-        for org in svc.get_all_organizations(100, 0).await.unwrap() {
+        for org in svc
+            .page_organizations(&db::ent::SearchPage {
+                limit: 100,
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+        {
             memberships.push(
                 json!({"org":org,"members":svc.get_organization_users(&org.id).await.unwrap()}),
             );
         }
         json!({
-            "users":svc.get_all_users(100,0).await.unwrap(),
+            "users":svc.page_users(&db::ent::SearchPage { limit: 100, ..Default::default() }).await.unwrap(),
             "superAdmins":svc.get_super_admin_users().await.unwrap(),
-            "keys":svc.get_all_api_keys(100,0).await.unwrap(),
+            "keys":svc.page_api_keys(&db::ent::SearchPage { limit: 100, ..Default::default() }, &db::ent::ApiKeyFilter::default()).await.unwrap(),
             "memberships":memberships,
-            "clients":svc.get_all_oauth_clients(100,0).await.unwrap(),
+            "clients":svc.page_oauth_clients(&db::ent::SearchPage { limit: 100, ..Default::default() }).await.unwrap(),
             "credentials":svc.get_credential(&self.target.id, CredentialType::Password).await.unwrap(),
             "audit":svc.query_outbox_events(&OutboxEventFilter::default(),1000,0).await.unwrap().into_iter().map(|row| row.payload).collect::<Vec<_>>(),
             "session":crate::iam::sess::registry::get_session(&self.sid).await.unwrap(),

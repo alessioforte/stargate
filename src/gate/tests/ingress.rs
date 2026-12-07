@@ -21,13 +21,17 @@ use std::{
 use tower::ServiceExt;
 
 fn config(burst: u32) -> Config {
+    config_with(burst, 100)
+}
+
+fn config_with(ingress_burst: u32, default_burst: u32) -> Config {
     serde_json::from_value(json!({
         "schema": gate::cfg::SCHEMA,
         "ingress": {"limit":"ingress", "timeout":"50ms"},
         "runtime": {"primary_concurrency":1, "request_timeout":"2s"},
         "limits": {
-            "ingress": {"strategy":"gcra", "params":{"max_burst":burst, "replenish_1_per":"1h"}},
-            "default": {"strategy":"gcra", "params":{"max_burst":100, "replenish_1_per":"1h"}}
+            "ingress": {"strategy":"gcra", "params":{"max_burst":ingress_burst, "replenish_1_per":"1h"}},
+            "default": {"strategy":"gcra", "params":{"max_burst":default_burst, "replenish_1_per":"1h"}}
         },
         "http": {
             "services": {"local":{"kind":"direct_response", "status":200, "body":{"text":"ready"}}},
@@ -242,6 +246,94 @@ async fn the_same_named_ingress_and_resource_limit_use_distinct_buckets() {
         StatusCode::TOO_MANY_REQUESTS
     );
     assert_eq!(calls.counts(), (2, 0));
+}
+
+#[tokio::test]
+async fn anonymous_routes_without_a_rate_limit_policy_charge_only_ingress() {
+    // Ingress alone bounds the network: a whole office passes far more than the
+    // default resource burst, and responses carry no subject allowance.
+    let gate = Arc::new(test_support::gate(config_with(200, 1)));
+    let calls = Arc::new(AuthenticationCalls::default());
+    let auth = calls.boundary(VerifiedIdentity::anonymous());
+    for _ in 0..150 {
+        let response = send(request(&gate, &auth, "/open", "203.0.113.20:1000")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            !response
+                .headers()
+                .keys()
+                .any(|name| name.as_str().starts_with("x-ratelimit-"))
+        );
+    }
+    assert_eq!(calls.counts(), (0, 0));
+}
+
+#[tokio::test]
+async fn a_rate_limit_policy_still_charges_anonymous_requests_by_network() {
+    let mut config = config_with(10, 2);
+    config.http.policies.insert(
+        "resource".into(),
+        serde_json::from_value(json!({"kind":"rate_limit", "limit":"default"})).unwrap(),
+    );
+    config
+        .http
+        .routers
+        .get_mut("open")
+        .unwrap()
+        .policies
+        .push("resource".into());
+    let gate = Arc::new(test_support::gate(config));
+    let calls = Arc::new(AuthenticationCalls::default());
+    let auth = calls.boundary(VerifiedIdentity::anonymous());
+    for remaining in [1, 0] {
+        let response = send(request(&gate, &auth, "/open", "203.0.113.21:1000")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()["x-ratelimit-remaining"],
+            remaining.to_string()
+        );
+        assert_eq!(response.headers()["x-ratelimit-scope"], "subject");
+    }
+    // Another network behind the same route has its own bucket.
+    assert_eq!(
+        send(request(&gate, &auth, "/open", "203.0.113.22:1000"))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let denied = send(request(&gate, &auth, "/open", "203.0.113.21:1000")).await;
+    assert_eq!(denied.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(error_code(denied).await, "gateway.rate_limit_exceeded");
+}
+
+#[tokio::test]
+async fn an_authenticated_subject_without_attrs_keeps_the_default_rate_limit() {
+    let gate = Arc::new(test_support::gate(config_with(10, 2)));
+    let calls = Arc::new(AuthenticationCalls::default());
+    let auth = calls.boundary(VerifiedIdentity::test_jwt(
+        Subject::new("subject".into(), SubjectType::User, None),
+        "sid".into(),
+        None,
+    ));
+    for remaining in [1, 0] {
+        let response = send(request(&gate, &auth, "/protected", "203.0.113.23:1000")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()["x-ratelimit-remaining"],
+            remaining.to_string()
+        );
+        assert_eq!(response.headers()["x-ratelimit-scope"], "subject");
+    }
+    let denied = send(request(&gate, &auth, "/protected", "203.0.113.23:1000")).await;
+    assert_eq!(denied.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(error_code(denied).await, "gateway.rate_limit_exceeded");
+    // The bucket belongs to the subject, not to the client network.
+    assert_eq!(
+        send(request(&gate, &auth, "/protected", "203.0.113.24:1000"))
+            .await
+            .status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
 }
 
 #[tokio::test]
@@ -570,8 +662,8 @@ async fn probes_are_exempt_and_each_plane_charges_its_own_ingress_allowance() {
         send("/docs/errors", "203.0.113.10:1000").await.status(),
         StatusCode::OK
     );
-    // Only the three admitted gateway requests charged the address's resource
-    // bucket.
+    // Only ingress admitted the three gateway requests: an anonymous route
+    // without a rate-limit policy charges no resource bucket.
     let resource = gate
         .snapshot()
         .core
@@ -583,6 +675,6 @@ async fn probes_are_exempt_and_each_plane_charges_its_own_ingress_allowance() {
         )
         .await
         .unwrap();
-    assert_eq!(resource.remaining, 96);
+    assert_eq!(resource.remaining, 99);
     assert_eq!(calls.counts(), (0, 0));
 }

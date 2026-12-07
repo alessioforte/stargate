@@ -36,6 +36,8 @@ import type {
   Organization,
   OutboxEvent,
   Query,
+  SearchQuery,
+  CursorList,
   RotateOAuthClientSecretResponse,
   SessionRevocationResponse,
   ServiceAccount,
@@ -215,7 +217,7 @@ export default class AdminApiService {
   }
 
   getApiKeys(query?: ApiKeyQuery) {
-    return this.request<List<ApiKey>>({
+    return this.request<CursorList<ApiKey>>({
       url: "/api-keys",
       method: "GET",
       params: query,
@@ -252,8 +254,8 @@ export default class AdminApiService {
     });
   }
 
-  getOAuthClients(query?: Query) {
-    return this.request<List<OAuthClient>>({
+  getOAuthClients(query?: SearchQuery) {
+    return this.request<CursorList<OAuthClient>>({
       url: "/oauth/clients",
       method: "GET",
       params: query,
@@ -304,8 +306,8 @@ export default class AdminApiService {
     });
   }
 
-  getOrganizations(query?: Query) {
-    return this.request<List<Organization>>({
+  getOrganizations(query?: SearchQuery) {
+    return this.request<CursorList<Organization>>({
       url: "/organizations",
       method: "GET",
       params: query,
@@ -328,8 +330,8 @@ export default class AdminApiService {
     });
   }
 
-  getServiceAccounts(query?: Query) {
-    return this.request<List<ServiceAccount>>({
+  getServiceAccounts(query?: SearchQuery) {
+    return this.request<CursorList<ServiceAccount>>({
       url: "/service-accounts",
       method: "GET",
       params: query,
@@ -359,8 +361,8 @@ export default class AdminApiService {
     });
   }
 
-  getUsers(query?: Query) {
-    return this.request<List<User>>({
+  getUsers(query?: SearchQuery) {
+    return this.request<CursorList<User>>({
       url: "/users",
       method: "GET",
       params: query,

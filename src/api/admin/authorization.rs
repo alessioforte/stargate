@@ -302,13 +302,14 @@ impl AdminAuthorization {
     }
 
     pub async fn require_organization_mutation(&self, org_id: &str) -> Result<(), ErrorResponse> {
-        if !self.super_admin {
-            for member in crate::data::db::get_organization_users(org_id)
+        if !self.super_admin
+            && crate::data::db::organization_has_super_admin(org_id)
                 .await
                 .map_err(ErrorResponse::internal)?
-            {
-                self.require_user_mutation(&member.user.id).await?;
-            }
+        {
+            return Err(ErrorResponse::new(
+                ErrorCode::UserSuperAdminMutationForbidden,
+            ));
         }
         Ok(())
     }

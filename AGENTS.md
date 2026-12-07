@@ -385,7 +385,10 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    An unmatched request returns `404` without verifying credentials.
 4. Verify API key / JWT / OAuth token only when the router has policies that use
    identity (auth, access control, rate limit or quota). Routes with no policies
-   use an anonymous identity, including for upstream context and default limits.
+   use an anonymous identity, including for upstream context. An anonymous
+   request charges no subject rate limit unless its route carries a `rate_limit`
+   policy: only ingress bounds its network. A verified subject on a route
+   without one still charges the implicit `default` limit, keyed by the subject.
    The `token`, `access_token`, and `jwt` query parameters are read only when an
    attached `auth` policy sets `allow_query_token: true`.
 5. Apply route middlewares (path rewrite, preserve host, header transforms).
@@ -596,7 +599,7 @@ Super-admins list pending rows with `GET /admin/store-cleanup` and bypass backof
 `commit_confirmed_rebuilt` is explicit caller consent for one dropped-socket retry on
 standalone or Sentinel Redis; with Sentinel the retry opens its socket through discovery,
 so it reaches the rediscovered primary, never the old one. Its constructor rebuilds the atomic transaction and optional WAIT
-pipeline for every attempt. `login_generation::invalidate` generates a fresh nonce in
+pipeline for every attempt. `login_generation::invalidate_with_ttl` generates a fresh nonce in
 that constructor: a retry cannot restore a value observed before another revocation.
 Conditional transactions are rejected; counters, CAS and arbitrary partial pipelines
 are not retryable. Worker retries also start a fresh invalidation. Bulk revocations
@@ -609,7 +612,7 @@ Each login has a stable JWT `sid`, shared by native access/refresh tokens and
 linked user OAuth/OIDC tokens. A session's state shares the `{s:<sid>}` tag
 (`store::keys::session`): the subject (`:subject`), the current native refresh
 `jti` (`:refresh`) and the record (`:session`: owner, org, times, linked OAuth
-client ids, `amr`). The per-user index `{u:<user_id>}:sessions` (sid → org,
+client ids, `amr`, login generation). The per-user index `{u:<user_id>}:sessions` (sid → org,
 expiry) names a user's sessions; no key lists every session.
 Registration, native renewal (refresh `jti`, record times and subject TTL),
 record updates (`touch_session`, `register_session_client`, `add_otp_factor`),
@@ -621,12 +624,18 @@ renewal extends the entry first and revocation removes it last, so an entry may
 outlive its session but a usable session is always indexed. `revoke_claims`
 ends a refresh token's (or `jti`-less token's) session through the registry.
 Password logins read the persistent per-user `{u:<user_id>}:login-generation`
-before loading their credential. Full revocation atomically replaces that generation
-and deletes `login-known` before reading the session index. After registration and
-reconciliation, a password login compares its generation and records its client
-network in one transaction before returning tokens. A stale login fails with invalid
-credentials and revokes its newly registered session. Pending login MFA challenges
-carry the generation through completion; JSON and OAuth form logins use the same fence.
+before loading their credential. Every session record keeps the generation it was
+confirmed with; an organization switch inherits it from the old session, passwordless
+challenges read it when the background task stores them, and social callbacks read it
+once the provider returns the account. Full revocation atomically replaces that
+generation and deletes `login-known` before reading the session index. After
+registration and reconciliation every path that creates a session confirms the
+generation before returning tokens: a password login does so while writing its client
+network, the others only compare. A stale login fails and revokes its newly registered
+session. Pending login MFA challenges carry the generation through completion; JSON
+and OAuth form logins use the same fence. Deleting a user makes the next cleanup
+write the generation with a lifetime longer than any in-flight challenge, so the
+marker does not outlive the user forever.
 User-delegated OAuth access tokens need a `sid` for a live session owned by the
 token's `sub_id` on the admin API, profile, UserInfo, introspection, and gateway.
 The record must be unexpired and the versioned subject under the same `sid` must
@@ -1218,6 +1227,14 @@ immutable: never edit or squash them. Every schema change must be a new forward
 migration. Local databases created before the initial schema was consolidated
 must be recreated, because sqlx rejects a modified applied migration checksum.
 
+On SQLite, `users`, `organizations`, `service_accounts`, `oauth_clients` and
+`api_keys` each have an external-content FTS5 trigram index named
+`<table>_search`, keyed by the table's implicit `rowid` and maintained by
+insert/update/delete triggers. A migration that rebuilds one of these tables
+must recreate all three triggers and run
+`INSERT INTO <table>_search(<table>_search) VALUES ('rebuild')`
+to realign the index with the rebuilt table's rowids.
+
 User identity (`crates/db/src/ent/user.rs`, enforced by the users repository on
 every insert/update):
 
@@ -1494,6 +1511,14 @@ Console edits. Edge imports use `kubectl exec` in the existing pod. Docs: `docs/
 - `/signup/*`: registration + email verification
 - `/admin/*`: users (+ invitations), orgs, API/admin keys, OAuth clients, service accounts,
   config, access-control rules, sessions, outbox events, `me`, `overview`, `health`.
+  The searchable users, organizations, service accounts, OAuth clients and API keys
+  collections accept `limit`, `q` and an opaque `cursor`, returning `data`, `limit`
+  and `nextCursor`. They seek in descending `(created_at, primary key)` order,
+  without offsets or a total-count query. API-key owner filters combine with `q`.
+  PostgreSQL uses `pg_trgm` in the `public` schema and per-column GIN indexes;
+  SQLite uses trigger-maintained FTS5 trigram indexes as candidates for the
+  authoritative literal LIKE filter. Searches shorter than three characters
+  still work but cannot narrow candidates through trigrams. Guide: `docs/admin-search.md`.
   Admin credentials come only from `Authorization: Bearer` or `x-api-key`, including
   admin privileges on `/oauth/introspect` and `/oauth/revoke`. Session cookies and
   query parameters grant no admin privileges on any of these routes. Every admin
@@ -1582,7 +1607,12 @@ without allowance headers by default; `deny` returns `503 iam.limiter_unavailabl
 with `Retry-After: 10`. Invalid limit configuration remains `500`.
 Password verification reserves an attempt atomically in each applicable bucket
 (`iam/auth/login_guard.rs`): per client network, per account and network, and per
-account across networks. A valid password refunds its own reservations. The
+account across networks. JSON and OAuth form logins precheck the network bucket
+before querying the user without a signed, unexpired device cookie. A signed, unexpired cookie defers the complete check until after
+SQL, so a recognized browser can use its own allowance on a blocked network;
+foreign-account and superseded-generation entries still use the shared limits.
+The precheck charges nothing; the atomic reservation remains authoritative.
+A valid password refunds its own reservations. The
 account-wide bucket uses bounded progressive backoff. A completed password login
 (JSON, OAuth form or MFA completion) recognizes the server-resolved account/network
 pair for 30 days, so a rotated IPv6 privacy address in the same /64 stays
@@ -1809,7 +1839,9 @@ a new reusable primitive.
   keeps the quickstart and chart seeds equal to it; doc examples match) is burst 600,
   `replenish_1_per: 5ms` (200/s) per client network and plane: a flood defense
   sized for an office of 500 people behind one address, not a per-user share,
-  which the subject limits provide. Password attempts and passwordless codes keep
+  which the subject limits provide. An anonymous request on a route without a
+  `rate_limit` policy charges no other network limit, so ingress alone bounds it.
+  Password attempts and passwordless codes keep
   fixed per-network limits. Calculation and recomputation: `docs/sizing.md`,
   "Per-network limits".
 - `stargate.limits.store_errors` counts traffic limit failures by bounded `stargate.point`

@@ -85,6 +85,9 @@ pub(crate) struct StoredOtpChallenge {
     pub(crate) method: OtpMethod,
     pub(crate) purpose: String,
     pub(crate) record: ::otp::MessageOtpRecord,
+    /// The full-revocation fence a passwordless challenge carries until it
+    /// becomes a session. Authenticated step-up challenges leave it unset.
+    pub(crate) login_generation: Option<crate::iam::auth::login_generation::LoginGeneration>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,7 +137,7 @@ pub(crate) struct EmailOtpDelivery {
 }
 
 pub(crate) enum VerifiedChallenge {
-    Valid(StoredOtpChallenge),
+    Valid(Box<StoredOtpChallenge>),
     Rejected(::otp::MessageOtpVerification),
 }
 

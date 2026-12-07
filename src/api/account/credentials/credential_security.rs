@@ -66,11 +66,15 @@ async fn create_user_with_password_hash(hash: &str) -> User {
 }
 
 async fn session(user: &User) -> crate::iam::sess::issuance::IssuedSession {
+    let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id)
+        .await
+        .unwrap();
     crate::iam::sess::issuance::start_user_session(
         user.clone(),
         chrono::Utc::now().timestamp() as usize,
         None,
         vec!["pwd".to_string()],
+        &generation,
     )
     .await
     .unwrap()
@@ -805,6 +809,7 @@ async fn completed_password_login_suite() {
             method: crate::iam::otp::OtpMethod::Email,
             purpose: DEFAULT_MFA_PURPOSE.into(),
             record: issued.record,
+            login_generation: None,
         },
         auth_time: now as usize,
         requested_org_id: None,

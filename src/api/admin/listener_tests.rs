@@ -106,7 +106,9 @@ async fn restricted_keys_are_checked_before_mutation_and_principal_limits() {
             .route("/admin/me", get(me::get_admin_me))
             .layer(from_fn(extract_admin_authorization));
         for listener in [Some("admin"), Some("default"), None] {
-            let before = crate::data::db::count_service_accounts().await.unwrap();
+            let before = db::DbStore::count_service_accounts(&crate::data::db::service())
+                .await
+                .unwrap();
             for path in ["/admin/service-accounts", "/admin/me"] {
                 let call = |key: &str| {
                     let mut req = request(key, listener);
@@ -135,7 +137,9 @@ async fn restricted_keys_are_checked_before_mutation_and_principal_limits() {
                 }
             }
             assert_eq!(
-                crate::data::db::count_service_accounts().await.unwrap(),
+                db::DbStore::count_service_accounts(&crate::data::db::service())
+                    .await
+                    .unwrap(),
                 before
             );
         }

@@ -46,6 +46,10 @@ example hostname, CIDR, Secret name and image tag.
       changing `PASSWORD_PEPPER` invalidates every stored password hash.
 - [ ] **Migration Secret** (`migrations.job.existingSecret`) with a schema-owner role
       (`POSTGRES_USERNAME`, `POSTGRES_PASSWORD`); the runtime role has DML only.
+      The migration role also needs `CREATE` on the database to install the trusted
+      `pg_trgm` extension in `public`, unless it is already installed in `public`.
+      Enable the extension in the managed service when required. See
+      [admin search prerequisites](admin-search.md).
 - [ ] **Redis memory policy**: set `maxmemory` and `maxmemory-policy noeviction`.
       An eviction policy, `volatile-lru` included, can delete sessions and
       revocations, because Stargate sets an expiry on them; an evicted revocation

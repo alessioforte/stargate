@@ -1,3 +1,4 @@
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { useEffect, useState } from "react";
 import { useDisclosure } from "@mantine/hooks";
 import { Page, Panel, Table, SearchInput } from "@/components";
@@ -7,8 +8,6 @@ import useStore from "@/store";
 import { columns } from "./columns";
 import CreateOAuthClient from "./create-oauth-client";
 import EditOAuthClient from "./edit-oauth-client";
-
-const DEFAULT_PAGE_SIZE = 20;
 
 const OAuthClientsPage = () => {
   const {
@@ -27,38 +26,21 @@ const OAuthClientsPage = () => {
   const [selectedOAuthClient, setSelectedOAuthClient] =
     useState<OAuthClient | null>(null);
   const [search, setSearch] = useState("");
-  const [pagination, setPagination] = useState({
-    pageIndex: 0,
-    pageSize: DEFAULT_PAGE_SIZE,
-  });
+  const { cursor, pageSize, options, reset, change } = useCursorPagination(
+    oauthClients.isSuccess() ? oauthClients.data?.nextCursor : null,
+  );
 
   useEffect(() => {
     getOAuthClients({
       q: search || undefined,
-      limit: pagination.pageSize,
-      offset: pagination.pageIndex * pagination.pageSize,
+      limit: pageSize,
+      cursor,
     });
-  }, [getOAuthClients, search, pagination.pageIndex, pagination.pageSize]);
-
-  useEffect(() => {
-    const total = oauthClients?.data?.total;
-    if (total === undefined) return;
-
-    const lastPageIndex = Math.max(
-      0,
-      Math.ceil(total / pagination.pageSize) - 1,
-    );
-    if (pagination.pageIndex > lastPageIndex) {
-      setPagination((current) => ({
-        ...current,
-        pageIndex: lastPageIndex,
-      }));
-    }
-  }, [pagination.pageIndex, pagination.pageSize, oauthClients?.data?.total]);
+  }, [getOAuthClients, search, cursor, pageSize]);
 
   const handleSearch = (query: string) => {
     setSearch(query);
-    setPagination({ pageIndex: 0, pageSize: DEFAULT_PAGE_SIZE });
+    reset();
   };
 
   return (
@@ -74,15 +56,8 @@ const OAuthClientsPage = () => {
       >
         <Table
           pagination
-          paginationOptions={{
-            defaultPageSize: DEFAULT_PAGE_SIZE,
-            pageIndex: pagination.pageIndex,
-            pageSize: pagination.pageSize,
-            totalItems: oauthClients?.data?.total,
-          }}
-          onPaginationChange={({ pageIndex, pageSize }) => {
-            setPagination({ pageIndex, pageSize });
-          }}
+          paginationOptions={options}
+          onPaginationChange={change}
           columns={columns}
           data={oauthClients?.data?.data ?? []}
           empty={oauthClients?.data?.data?.length === 0}

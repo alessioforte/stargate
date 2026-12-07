@@ -195,6 +195,7 @@ async fn park_mfa_login(user: &User, ip: &str) -> (String, String) {
             method: OtpMethod::Email,
             purpose: DEFAULT_MFA_PURPOSE.into(),
             record: issued.record,
+            login_generation: None,
         },
         auth_time: now as usize,
         requested_org_id: None,

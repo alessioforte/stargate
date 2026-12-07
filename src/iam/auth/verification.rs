@@ -217,6 +217,11 @@ mod tests {
                     subject: Subject::new(user.clone(), SubjectType::User, None),
                     authenticated_at_unix: now as u64,
                     amr: vec!["pwd".into()],
+                    login_generation: crate::iam::auth::login_generation::LoginGeneration::read(
+                        &user,
+                    )
+                    .await
+                    .unwrap(),
                 },
                 "refresh",
                 60,

@@ -1,4 +1,9 @@
 mod cleanup;
+mod listing;
+#[cfg(test)]
+mod listing_tests;
+#[cfg(test)]
+mod organization_tests;
 use super::repo::{
     AdminKeyRepository, AdminOverviewRepository, ApiKeyRepository, ConfigDocumentRepository,
     CredentialRepository, OAuthClientRepository, OAuthConsentRepository, OrganizationRepository,
@@ -1254,10 +1259,6 @@ impl DbStore for Service {
         self.user.get_by_id(&self.pool, id).await
     }
 
-    async fn get_all_users(&self, limit: i64, offset: i64) -> Result<Vec<User>> {
-        self.user.get_all(&self.pool, limit, offset).await
-    }
-
     async fn count_users(&self) -> Result<i64> {
         self.user.count(&self.pool).await
     }
@@ -1272,16 +1273,6 @@ impl DbStore for Service {
 
     async fn super_admin_exists(&self) -> Result<bool> {
         Ok(self.super_admin.count_active(&self.pool).await? > 0)
-    }
-
-    async fn search_users(&self, query: &str, limit: i64, offset: i64) -> Result<Vec<User>> {
-        self.user
-            .search_with_pagination(&self.pool, query, limit, offset)
-            .await
-    }
-
-    async fn count_search_users(&self, query: &str) -> Result<i64> {
-        self.user.count_search(&self.pool, query).await
     }
 
     async fn update_user(&self, user: User, context: TrustedAuditContext) -> Result<User> {
@@ -1550,27 +1541,8 @@ impl DbStore for Service {
             .await
     }
 
-    async fn get_all_oauth_clients(&self, limit: i64, offset: i64) -> Result<Vec<OAuthClient>> {
-        self.oauth_client.get_all(&self.pool, limit, offset).await
-    }
-
     async fn count_oauth_clients(&self) -> Result<i64> {
         self.oauth_client.count(&self.pool).await
-    }
-
-    async fn search_oauth_clients(
-        &self,
-        query: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<OAuthClient>> {
-        self.oauth_client
-            .search(&self.pool, query, limit, offset)
-            .await
-    }
-
-    async fn count_search_oauth_clients(&self, query: &str) -> Result<i64> {
-        self.oauth_client.count_search(&self.pool, query).await
     }
 
     async fn update_oauth_client(
@@ -1893,22 +1865,8 @@ impl DbStore for Service {
         self.api_key.get_by_id(&self.pool, id).await
     }
 
-    async fn get_all_api_keys(&self, limit: i64, offset: i64) -> Result<Vec<ApiKey>> {
-        self.api_key.get_all(&self.pool, limit, offset).await
-    }
-
     async fn get_api_keys_by_user_id(&self, user_id: &str) -> Result<Vec<ApiKey>> {
         self.api_key.get_by_user_id(&self.pool, user_id).await
-    }
-
-    async fn get_all_user_api_keys(&self, limit: i64, offset: i64) -> Result<Vec<ApiKey>> {
-        self.api_key
-            .get_all_by_user_type(&self.pool, limit, offset)
-            .await
-    }
-
-    async fn count_user_api_keys(&self) -> Result<i64> {
-        self.api_key.count_by_user_type(&self.pool).await
     }
 
     async fn get_api_keys_by_service_account_id(
@@ -1920,30 +1878,8 @@ impl DbStore for Service {
             .await
     }
 
-    async fn get_all_service_account_api_keys(
-        &self,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<ApiKey>> {
-        self.api_key
-            .get_all_by_service_account_type(&self.pool, limit, offset)
-            .await
-    }
-
-    async fn count_service_account_api_keys(&self) -> Result<i64> {
-        self.api_key.count_by_service_account_type(&self.pool).await
-    }
-
     async fn count_api_keys(&self) -> Result<i64> {
         self.api_key.count(&self.pool).await
-    }
-
-    async fn search_api_keys(&self, query: &str, limit: i64, offset: i64) -> Result<Vec<ApiKey>> {
-        self.api_key.search(&self.pool, query, limit, offset).await
-    }
-
-    async fn count_search_api_keys(&self, query: &str) -> Result<i64> {
-        self.api_key.count_search(&self.pool, query).await
     }
 
     async fn update_api_key(
@@ -2239,33 +2175,8 @@ impl DbStore for Service {
         self.service_account.get_by_id(&self.pool, id).await
     }
 
-    async fn get_all_service_accounts(
-        &self,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<ServiceAccount>> {
-        self.service_account
-            .get_all(&self.pool, limit, offset)
-            .await
-    }
-
     async fn count_service_accounts(&self) -> Result<i64> {
         self.service_account.count(&self.pool).await
-    }
-
-    async fn search_service_accounts(
-        &self,
-        query: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<ServiceAccount>> {
-        self.service_account
-            .search(&self.pool, query, limit, offset)
-            .await
-    }
-
-    async fn count_search_service_accounts(&self, query: &str) -> Result<i64> {
-        self.service_account.count_search(&self.pool, query).await
     }
 
     async fn update_service_account(
@@ -2380,27 +2291,8 @@ impl DbStore for Service {
         self.organization.get_by_id(&self.pool, id).await
     }
 
-    async fn get_all_organizations(&self, limit: i64, offset: i64) -> Result<Vec<Organization>> {
-        self.organization.get_all(&self.pool, limit, offset).await
-    }
-
     async fn count_organizations(&self) -> Result<i64> {
         self.organization.count(&self.pool).await
-    }
-
-    async fn search_organizations(
-        &self,
-        query: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<Organization>> {
-        self.organization
-            .search(&self.pool, query, limit, offset)
-            .await
-    }
-
-    async fn count_search_organizations(&self, query: &str) -> Result<i64> {
-        self.organization.count_search(&self.pool, query).await
     }
 
     async fn update_organization(
@@ -2620,6 +2512,10 @@ impl DbStore for Service {
         .await?;
         tx.commit().await?;
         Ok(revoked_key_hashes)
+    }
+
+    async fn organization_has_super_admin(&self, org_id: &str) -> Result<bool> {
+        self.organization.has_super_admin(&self.pool, org_id).await
     }
 
     async fn get_organization_users(&self, org_id: &str) -> Result<Vec<OrgMember>> {
@@ -4880,10 +4776,14 @@ mod sqlite_tests {
                 .contains("request.user_agent exceeds 512")
         );
         assert!(
-            svc.search_service_accounts("rollback-service-account", 10, 0)
-                .await
-                .expect("query service accounts")
-                .is_empty()
+            svc.page_service_accounts(&crate::ent::SearchPage {
+                query: Some("rollback-service-account"),
+                limit: 10,
+                ..Default::default()
+            })
+            .await
+            .expect("query service accounts")
+            .is_empty()
         );
         assert_eq!(audit_payloads(&svc).await.len(), baseline);
     }
@@ -4974,10 +4874,14 @@ mod sqlite_tests {
                 .contains("request.user_agent exceeds 512")
         );
         assert!(
-            svc.search_service_accounts("a6-rolled-back", 10, 0)
-                .await
-                .expect("query rolled-back service account")
-                .is_empty()
+            svc.page_service_accounts(&crate::ent::SearchPage {
+                query: Some("a6-rolled-back"),
+                limit: 10,
+                ..Default::default()
+            })
+            .await
+            .expect("query rolled-back service account")
+            .is_empty()
         );
         assert_eq!(audit_payloads(&svc).await.len(), 7);
     }
