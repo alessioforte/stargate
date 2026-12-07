@@ -354,9 +354,10 @@ input. If the chart is published to an OCI or Helm repository, replace
 
 The post-install/post-upgrade hook runs the idempotent bootstrap command. It
 creates the first administrator and `stargate_console` OAuth client, or verifies
-the existing resources. The Console is compiled into the image, so
-`console_oauth_client_id` and the callback must match its
-`VITE_OAUTH_CLIENT_ID` and `VITE_OAUTH_REDIRECT_URI` build arguments.
+the existing resources. The chart passes `bootstrap.oauthClientId` and
+`bootstrap.oauthRedirectUri` to the server as `CONSOLE_OAUTH_CLIENT_ID` and
+`CONSOLE_OAUTH_REDIRECT_URI`, so the browser receives the same client and
+callback that the hook registers; the Console image embeds no deployment URLs.
 
 ## Ingress and NetworkPolicy
 

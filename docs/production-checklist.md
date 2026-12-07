@@ -24,13 +24,17 @@ example hostname, CIDR, Secret name and image tag.
       identity URL. It decides `Secure` cookies and HSTS behind Traefik.
 - [ ] **Console origin**: with the Console served by the admin listener, set
       `traefik.adminHost`; the chart sets `CONSOLE_PUBLIC_URL` to its public
-      `https://` origin. The identity plane admits that origin on
+      `https://` origin and passes `bootstrap.oauthClientId` /
+      `bootstrap.oauthRedirectUri` to the server as `CONSOLE_OAUTH_CLIENT_ID` /
+      `CONSOLE_OAUTH_REDIRECT_URI`. The identity plane admits that origin on
       `/oauth/token`, `/oauth/revoke`, `GET /i18n/{locale}`, and
       `GET`/`PUT /account/profile` only, and `admin bootstrap` registers the Console
-      callback and `post_logout_redirect_uri` from it. Build the image with
-      `VITE_API_URL` and `VITE_OAUTH_REDIRECT_URI` on the Console origin, and
-      `VITE_ISSUER_URL` and `VITE_AUTH_URL` on the identity origin. With one origin,
-      `CONSOLE_PUBLIC_URL` may stay on the identity URL.
+      callback and `post_logout_redirect_uri` from the same values. The released
+      image embeds no deployment URLs: the server publishes them at
+      `<CONSOLE_APP_BASE_PATH>/config.json` and the Console reads them before its
+      first call, so the same tag serves a single-origin and a split-origin
+      deployment. With one origin, `CONSOLE_PUBLIC_URL` may stay on the identity
+      URL.
 - [ ] **Trusted proxies**: each `listeners[].trustedProxies` lists only the
       ingress pod network of that listener; internal listeners list none.
 - [ ] Recalculate SQL connections for replicas, rollout surge and overlapping Job

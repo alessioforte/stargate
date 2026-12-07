@@ -1,7 +1,7 @@
 import { appPath } from "@/lib/base-path";
 
 export interface ConsoleAppConfig {
-  /** Origin of the admin API (`/admin/*`). */
+  /** Origin of the admin API (`/admin/*`): the origin the Console is served from. */
   apiUrl: string;
   /** OAuth/OIDC issuer: authorize, token, revoke, and logout. */
   issuerUrl: string;
@@ -10,52 +10,61 @@ export interface ConsoleAppConfig {
   oauthRedirectUri: string;
 }
 
-function cleanValue(value: string | undefined) {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : null;
+/** The deployment values the server publishes under the Console's path. */
+interface ConsoleRuntimeConfig {
+  issuer: string;
+  authUrl: string;
+  clientId: string;
+  redirectUri: string;
 }
 
-function cleanUrl(value: string | undefined) {
-  return cleanValue(value)?.replace(/\/+$/, "") ?? null;
+// One image serves the Console on any origin: the server tells the browser
+// where the provider and the hosted auth app live, so a deployment needs no
+// build-time URLs.
+const CONFIG_PATH = appPath("/config.json");
+
+let config: ConsoleAppConfig | null = null;
+
+function required(value: unknown, name: string) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`The Console configuration is missing ${name}`);
+  }
+
+  return value.trim();
 }
 
-function browserOrigin() {
-  if (typeof window === "undefined") {
+function withoutTrailingSlash(value: string) {
+  return value.replace(/\/+$/, "");
+}
+
+/**
+ * Reads the deployment configuration from the server. Called once before the
+ * first render, so every later call can read it synchronously.
+ */
+export async function loadConsoleAppConfig(): Promise<ConsoleAppConfig> {
+  const response = await fetch(CONFIG_PATH, { cache: "no-cache" });
+  if (!response.ok) {
     throw new Error(
-      "VITE_API_URL is required when window.location is unavailable",
+      `The Console configuration is unavailable (HTTP ${response.status})`,
     );
   }
 
-  return window.location.origin;
-}
+  const runtime = (await response.json()) as Partial<ConsoleRuntimeConfig>;
+  config = {
+    apiUrl: window.location.origin,
+    issuerUrl: withoutTrailingSlash(required(runtime.issuer, "issuer")),
+    authUrl: withoutTrailingSlash(required(runtime.authUrl, "authUrl")),
+    oauthClientId: required(runtime.clientId, "clientId"),
+    oauthRedirectUri: required(runtime.redirectUri, "redirectUri"),
+  };
 
-function requiredEnv(key: string, value: string | undefined) {
-  const cleaned = cleanValue(value);
-  if (!cleaned) {
-    throw new Error(`Missing env value: ${key}`);
-  }
-
-  return cleaned;
+  return config;
 }
 
 export function getConsoleAppConfig(): ConsoleAppConfig {
-  const origin = browserOrigin();
-  // Without an explicit admin API the Console calls its own origin; without
-  // an explicit issuer OAuth stays there too, which is the single-origin
-  // deployment both apps have always served.
-  const apiUrl = cleanUrl(import.meta.env.VITE_API_URL) ?? origin;
-  const issuerUrl = cleanUrl(import.meta.env.VITE_ISSUER_URL) ?? apiUrl;
+  if (!config) {
+    throw new Error("The Console configuration has not been loaded");
+  }
 
-  return {
-    apiUrl,
-    issuerUrl,
-    authUrl: cleanUrl(import.meta.env.VITE_AUTH_URL) ?? `${issuerUrl}/auth`,
-    oauthClientId: requiredEnv(
-      "VITE_OAUTH_CLIENT_ID",
-      import.meta.env.VITE_OAUTH_CLIENT_ID,
-    ),
-    oauthRedirectUri:
-      cleanUrl(import.meta.env.VITE_OAUTH_REDIRECT_URI) ??
-      `${origin}${appPath("/auth/callback")}`,
-  };
+  return config;
 }

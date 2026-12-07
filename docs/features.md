@@ -149,11 +149,16 @@ is called on the Console's origin. `CONSOLE_PUBLIC_URL`
 is the Console's public origin: it derives the callback and
 `post_logout_redirect_uri` registered by `admin bootstrap`, and the identity
 plane admits it on `/oauth/token`, `/oauth/revoke`, `GET /i18n/{locale}`, and
-`GET`/`PUT /account/profile` only. Build the Console with `VITE_API_URL` and
-`VITE_OAUTH_REDIRECT_URI` on the Console origin, and `VITE_ISSUER_URL` and
-`VITE_AUTH_URL` on the identity origin. With one origin, leave the split values
-unset: the built URLs and the runtime origin default to the same deployment as
-before.
+`GET`/`PUT /account/profile` only. The Console image embeds no deployment URLs:
+at startup the browser reads the issuer, the hosted auth app URL, the OAuth
+client ID, and the callback from the server's
+`<CONSOLE_APP_BASE_PATH>/config.json`, so one released image serves both a
+single-origin and a split-origin deployment. With one origin, leave
+`CONSOLE_PUBLIC_URL` unset: the runtime configuration defaults to the same
+deployment as before. While the Console is enabled, an invalid
+`CONSOLE_OAUTH_CLIENT_ID` or a callback that is neither HTTPS nor loopback HTTP
+(also when it is derived) stops startup; use an HTTPS `CONSOLE_PUBLIC_URL` or
+set `CONSOLE_ENABLED=false`.
 
 ## What is not switchable
 
