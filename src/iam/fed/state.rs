@@ -2,7 +2,7 @@ use crate::data::store::use_store;
 use serde::{Deserialize, Serialize};
 use store::Store;
 
-const TTL_SECS: u64 = 300; // 5 minutes
+pub(crate) const TTL_SECS: u64 = 300; // 5 minutes
 
 /// What a social sign-in `state` was issued for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

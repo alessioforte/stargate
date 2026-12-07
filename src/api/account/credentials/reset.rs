@@ -75,6 +75,12 @@ pub async fn put_credentials(req: Request) -> Result<Json<MessageWithContinuatio
         return Err(ErrorResponse::new(ErrorCode::PasswordResetRequestInvalid));
     }
 
+    #[cfg(test)]
+    crate::iam::sess::test_support::pause_at(
+        crate::iam::sess::test_support::Stage::ResetRequestConsumed,
+    )
+    .await;
+
     let audit_context = db::ent::TrustedAuditContext::application(
         db::ent::TrustedAuditActor::user(&user.id),
         audit_request,
@@ -85,6 +91,14 @@ pub async fn put_credentials(req: Request) -> Result<Json<MessageWithContinuatio
             error!("Could not update password: {:?}", e);
             ErrorResponse::new(ErrorCode::PasswordUpdateFailed)
         })?;
+
+    // A password-expired login that verified the previous password can have
+    // recreated the request between the consumption above and this commit.
+    // Delete again: from here the login's recheck sees the new credential, and
+    // the request it may have just renewed must not outlive the reset. A crash
+    // between the commit and this deletion is the only remaining window until
+    // that request expires.
+    let _ = pwd::reset::delete_change_password_request(&email).await?;
 
     crate::iam::cleanup::retry_resource("user", &user.id).await?;
 

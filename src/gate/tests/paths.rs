@@ -155,9 +155,18 @@ impl Fixtures {
         .unwrap();
 
         let auth_time = chrono::Utc::now().timestamp() as usize;
-        let issued = start_user_session(user.clone(), auth_time, None, vec!["pwd".to_string()])
+        let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id)
             .await
             .unwrap();
+        let issued = start_user_session(
+            user.clone(),
+            auth_time,
+            None,
+            vec!["pwd".to_string()],
+            &generation,
+        )
+        .await
+        .unwrap();
         let claims = session_jwt::jwt_config()
             .validate_session_access_token(&issued.access_token)
             .unwrap();
