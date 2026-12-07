@@ -385,7 +385,10 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    An unmatched request returns `404` without verifying credentials.
 4. Verify API key / JWT / OAuth token only when the router has policies that use
    identity (auth, access control, rate limit or quota). Routes with no policies
-   use an anonymous identity, including for upstream context and default limits.
+   use an anonymous identity, including for upstream context. An anonymous
+   request charges no subject rate limit unless its route carries a `rate_limit`
+   policy: only ingress bounds its network. A verified subject on a route
+   without one still charges the implicit `default` limit, keyed by the subject.
    The `token`, `access_token`, and `jwt` query parameters are read only when an
    attached `auth` policy sets `allow_query_token: true`.
 5. Apply route middlewares (path rewrite, preserve host, header transforms).
@@ -1804,7 +1807,9 @@ a new reusable primitive.
   keeps the quickstart and chart seeds equal to it; doc examples match) is burst 600,
   `replenish_1_per: 5ms` (200/s) per client network and plane: a flood defense
   sized for an office of 500 people behind one address, not a per-user share,
-  which the subject limits provide. Password attempts and passwordless codes keep
+  which the subject limits provide. An anonymous request on a route without a
+  `rate_limit` policy charges no other network limit, so ingress alone bounds it.
+  Password attempts and passwordless codes keep
   fixed per-network limits. Calculation and recomputation: `docs/sizing.md`,
   "Per-network limits".
 - `stargate.limits.store_errors` counts traffic limit failures by bounded `stargate.point`
