@@ -35,6 +35,63 @@ fn rss_bytes() -> u64 {
         * 1024
 }
 
+async fn fill(store: &store::MemoryStore) -> u64 {
+    let small = "s".repeat(64);
+    let large = "l".repeat(1024);
+    let field = "h".repeat(32);
+    let mut index = 0_u64;
+    loop {
+        let key = store::keys::scoped(&format!("benchmark:{index}"), "fill");
+        let result = if index % 4 == 3 {
+            let mut result = Ok(());
+            for name in ["a", "b", "c", "d"] {
+                result = store.hset(&key, name, &field, None).await.map(|_| ());
+                if result.is_err() {
+                    break;
+                }
+            }
+            result
+        } else {
+            store
+                .set(&key, if index % 4 == 2 { &large } else { &small }, None)
+                .await
+        };
+        match result {
+            Ok(()) => {}
+            Err(store::StoreError::Full) => {
+                break if store.exists(&key).await.unwrap() {
+                    index
+                } else {
+                    index.checked_sub(1).expect("at least one filler fits")
+                };
+            }
+            Err(error) => panic!("fill: {error}"),
+        }
+        index += 1;
+    }
+}
+
+async fn leave_headroom(store: &store::MemoryStore, last: &mut u64, bytes: usize) {
+    assert!(bytes < store.memory_limit_bytes());
+    let target = store.memory_limit_bytes() - bytes;
+    let mut projected = store.used_memory_bytes();
+    while projected > target {
+        let key = store::keys::scoped(&format!("benchmark:{last}"), "fill");
+        let size = store.probe_entry_size(&key).expect("filler entry exists");
+        assert!(store.delete(&key).await.unwrap());
+        projected = projected
+            .checked_sub(size)
+            .expect("entry is included in capacity");
+        *last = last
+            .checked_sub(1)
+            .expect("enough filler entries for headroom");
+    }
+    // Deletions are credited only by a sweep. Never wait for `used` to drop
+    // inside the deletion loop, where it deliberately remains unchanged.
+    store.sweep();
+    assert!(store.used_memory_bytes() <= target);
+}
+
 impl Profile {
     pub(super) async fn prepare(
         client: &Client<HttpConnector, Body>,
@@ -76,42 +133,12 @@ impl Profile {
         }
         let store = use_store();
         let rss_before = rss_bytes();
-        let small = "s".repeat(64);
-        let large = "l".repeat(1024);
-        let field = "h".repeat(32);
-        let mut index = 0_u64;
-        let mut last = loop {
-            let key = store::keys::scoped(&format!("benchmark:{index}"), "fill");
-            let result = if index % 4 == 3 {
-                let mut result = Ok(());
-                for name in ["a", "b", "c", "d"] {
-                    result = store.hset(&key, name, &field, None).await.map(|_| ());
-                    if result.is_err() {
-                        break;
-                    }
-                }
-                result
-            } else {
-                store
-                    .set(&key, if index % 4 == 2 { &large } else { &small }, None)
-                    .await
-            };
-            match result {
-                Ok(()) => {}
-                Err(store::StoreError::Full) => break index,
-                Err(error) => panic!("fill: {error}"),
-            }
-            index += 1;
-        };
+        let mut last = fill(store).await;
         let full = store.used_memory_bytes();
         assert!(full > store.memory_limit_bytes() * 99 / 100);
         // Traffic keys can expire between scenarios. Leave only 64 KiB for
         // their recreation after proving the capacity refuses another entry.
-        while store.memory_limit_bytes() - store.used_memory_bytes() < 64 * 1024 {
-            let key = store::keys::scoped(&format!("benchmark:{last}"), "fill");
-            store.delete(&key).await.unwrap();
-            last -= 1;
-        }
+        leave_headroom(store, &mut last, 64 * 1024).await;
         let stats = store.get_storage_stats();
         let mut health_request = Request::new(Body::empty());
         health_request.extensions_mut().insert(gate.clone());
@@ -261,4 +288,29 @@ impl Profile {
         }
         filled
     }
+}
+
+#[tokio::test]
+async fn prepared_store_retains_headroom_after_capacity_is_recounted() {
+    let store = store::MemoryStore::with_config(store::memory::MemoryStoreConfig {
+        max_memory_usage: 256 * 1024,
+        ..Default::default()
+    });
+    let mut last = fill(&store).await;
+    let full = store.used_memory_bytes();
+    assert!(full > store.memory_limit_bytes() * 99 / 100);
+    leave_headroom(&store, &mut last, 64 * 1024).await;
+    let measured = store.get_storage_stats().estimated_memory_bytes;
+    assert_eq!(store.used_memory_bytes(), measured);
+    assert!(store.memory_limit_bytes() - measured >= 64 * 1024);
+    assert!(
+        store
+            .exists(&store::keys::scoped("benchmark:0", "fill"))
+            .await
+            .unwrap()
+    );
+    store
+        .set("traffic-headroom", &"x".repeat(60 * 1024), None)
+        .await
+        .unwrap();
 }

@@ -1779,6 +1779,15 @@ impl MemoryStore {
         elapsed
     }
 
+    /// The same per-entry estimate used by the capacity sweep. Workloads use
+    /// it to remove a bounded amount of fixture data before measuring.
+    #[cfg(feature = "test-support")]
+    pub fn probe_entry_size(&self, key: &str) -> Option<usize> {
+        self.data
+            .get(key)
+            .map(|entry| entry_size(entry.key(), entry.value()))
+    }
+
     /// Get detailed performance metrics - MemoryStore specific
     pub fn get_performance_metrics(&self) -> MemoryStorePerformanceMetrics {
         let stats = self.stats.to_operation_stats();
