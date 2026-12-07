@@ -47,10 +47,11 @@ pub(crate) async fn issue_user_session(
     auth_time: usize,
     requested_org_id: Option<&str>,
     amr: Vec<String>,
+    generation: &crate::iam::auth::login_generation::LoginGeneration,
     secure: bool,
 ) -> Result<Response, ErrorResponse> {
     session_response(
-        start_user_session(user, auth_time, requested_org_id, amr).await?,
+        start_user_session(user, auth_time, requested_org_id, amr, generation).await?,
         secure,
     )
 }

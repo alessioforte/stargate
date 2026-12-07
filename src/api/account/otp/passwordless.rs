@@ -58,12 +58,14 @@ pub async fn post_login_email_otp(
 pub async fn put_login_email_otp(req: Request) -> Result<Response, ErrorResponse> {
     let secure = req.is_https();
     let body = crate::web::body::json_body::<PasswordlessEmailOtpVerifyRequestBody>(req).await?;
-    let (user, auth_time) = complete_passwordless_email_otp(&body.challenge_id, &body.code).await?;
+    let (user, auth_time, generation) =
+        complete_passwordless_email_otp(&body.challenge_id, &body.code).await?;
     crate::api::account::session::issue_user_session(
         user,
         auth_time,
         None,
         vec![oidc::authentication::AMR_OTP.to_string()],
+        &generation,
         secure,
     )
     .await

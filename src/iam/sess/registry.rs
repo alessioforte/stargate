@@ -29,6 +29,7 @@ use crate::data::store::{
 };
 use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::auth::jwt::jwt_config;
+use crate::iam::auth::login_generation::LoginGeneration;
 use crate::iam::auth::revocation::RevocationConfirmations;
 use crate::iam::auth::subject::{Subject, SubjectType};
 use crate::iam::oidc::backchannel_logout::{self, LogoutDelivery};
@@ -58,6 +59,11 @@ pub struct SessionRecord {
     /// How the user authenticated (OIDC `amr`); an email OTP verified in the
     /// session adds `otp` and, after another factor, `mfa`.
     pub amr: Vec<String>,
+    /// The full-revocation marker this session was created with. An
+    /// organization switch inherits it from the old session, so a revocation
+    /// that advances the marker after this session was confirmed still fences
+    /// the switch.
+    pub(crate) login_generation: LoginGeneration,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -151,6 +157,8 @@ pub struct NewSession<'a> {
     pub subject: Subject,
     pub authenticated_at_unix: u64,
     pub amr: Vec<String>,
+    /// The marker the flow read before creating the session.
+    pub(crate) login_generation: LoginGeneration,
 }
 
 /// Register a newly authenticated login under its stable session id, then
@@ -171,6 +179,7 @@ pub async fn register_session(
         expires_at_unix: now.saturating_add(ttl_secs),
         client_ids: Vec::new(),
         amr: session.amr,
+        login_generation: session.login_generation,
     };
     let create = Transaction::new()
         .set(
@@ -390,15 +399,27 @@ pub async fn end_token_session(claims: &jwt::Claims) -> Result<(), StoreError> {
 
 /// Delete the user's indexed sessions and notify linked clients when their
 /// records are readable. A session registered meanwhile keeps its index entry,
-/// because only the observed fields are removed.
+/// because only the observed fields are removed. The marker keeps fencing
+/// in-flight authentications; `generation_ttl_secs` lets it expire once the
+/// user no longer exists.
 pub async fn revoke_all_sessions(user_id: &str) -> Result<usize, StoreError> {
+    revoke_all_sessions_with_generation_ttl(user_id, None).await
+}
+
+pub(crate) async fn revoke_all_sessions_with_generation_ttl(
+    user_id: &str,
+    generation_ttl_secs: Option<u64>,
+) -> Result<usize, StoreError> {
     with_revocation_retries(without_security_budget(async {
         let store = use_store();
         let key = index_key(user_id);
         let mut revoked = 0;
         let mut records = Vec::new();
         let mut confirmations = RevocationConfirmations::default();
-        confirmations.record(crate::iam::auth::login_generation::invalidate(user_id).await)?;
+        confirmations.record(
+            crate::iam::auth::login_generation::invalidate_with_ttl(user_id, generation_ttl_secs)
+                .await,
+        )?;
         for sid in store.hkeys(&key).await? {
             let (record, counted) = revocable(&sid).await?;
             if record

@@ -599,7 +599,7 @@ Super-admins list pending rows with `GET /admin/store-cleanup` and bypass backof
 `commit_confirmed_rebuilt` is explicit caller consent for one dropped-socket retry on
 standalone or Sentinel Redis; with Sentinel the retry opens its socket through discovery,
 so it reaches the rediscovered primary, never the old one. Its constructor rebuilds the atomic transaction and optional WAIT
-pipeline for every attempt. `login_generation::invalidate` generates a fresh nonce in
+pipeline for every attempt. `login_generation::invalidate_with_ttl` generates a fresh nonce in
 that constructor: a retry cannot restore a value observed before another revocation.
 Conditional transactions are rejected; counters, CAS and arbitrary partial pipelines
 are not retryable. Worker retries also start a fresh invalidation. Bulk revocations
@@ -612,7 +612,7 @@ Each login has a stable JWT `sid`, shared by native access/refresh tokens and
 linked user OAuth/OIDC tokens. A session's state shares the `{s:<sid>}` tag
 (`store::keys::session`): the subject (`:subject`), the current native refresh
 `jti` (`:refresh`) and the record (`:session`: owner, org, times, linked OAuth
-client ids, `amr`). The per-user index `{u:<user_id>}:sessions` (sid → org,
+client ids, `amr`, login generation). The per-user index `{u:<user_id>}:sessions` (sid → org,
 expiry) names a user's sessions; no key lists every session.
 Registration, native renewal (refresh `jti`, record times and subject TTL),
 record updates (`touch_session`, `register_session_client`, `add_otp_factor`),
@@ -624,12 +624,18 @@ renewal extends the entry first and revocation removes it last, so an entry may
 outlive its session but a usable session is always indexed. `revoke_claims`
 ends a refresh token's (or `jti`-less token's) session through the registry.
 Password logins read the persistent per-user `{u:<user_id>}:login-generation`
-before loading their credential. Full revocation atomically replaces that generation
-and deletes `login-known` before reading the session index. After registration and
-reconciliation, a password login compares its generation and records its client
-network in one transaction before returning tokens. A stale login fails with invalid
-credentials and revokes its newly registered session. Pending login MFA challenges
-carry the generation through completion; JSON and OAuth form logins use the same fence.
+before loading their credential. Every session record keeps the generation it was
+confirmed with; an organization switch inherits it from the old session, passwordless
+challenges read it when the background task stores them, and social callbacks read it
+once the provider returns the account. Full revocation atomically replaces that
+generation and deletes `login-known` before reading the session index. After
+registration and reconciliation every path that creates a session confirms the
+generation before returning tokens: a password login does so while writing its client
+network, the others only compare. A stale login fails and revokes its newly registered
+session. Pending login MFA challenges carry the generation through completion; JSON
+and OAuth form logins use the same fence. Deleting a user makes the next cleanup
+write the generation with a lifetime longer than any in-flight challenge, so the
+marker does not outlive the user forever.
 User-delegated OAuth access tokens need a `sid` for a live session owned by the
 token's `sub_id` on the admin API, profile, UserInfo, introspection, and gateway.
 The record must be unexpired and the versioned subject under the same `sid` must

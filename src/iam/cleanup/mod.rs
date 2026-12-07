@@ -59,27 +59,55 @@ async fn update_status(db: &Service) {
     }
 }
 
-async fn execute(action: &StoreCleanupAction) -> store::StoreResult<()> {
+/// How long the marker of a deleted user outlives the longest authentication
+/// that may still be in flight: a passwordless or login-MFA challenge, or a
+/// social callback's state. The margin covers the request that completes it.
+pub(crate) fn deleted_user_generation_ttl_secs() -> u64 {
+    const MARGIN_SECS: u64 = 300;
+    crate::iam::otp::util::email_otp_config()
+        .ttl_seconds
+        .max(crate::iam::fed::state::TTL_SECS)
+        .saturating_add(MARGIN_SECS)
+}
+
+async fn execute(
+    action: &StoreCleanupAction,
+    claim: &mut StoreCleanupClaim,
+) -> Result<(), ErrorResponse> {
     match action {
         StoreCleanupAction::UserSessions { user_id } => {
-            super::sess::registry::revoke_all_sessions(user_id)
+            // A deletion commits its SQL row before this cleanup runs, so an
+            // absent user means no later login can restore the marker: let it
+            // expire after every in-flight authentication has ended. Read the
+            // row on the claim's own transaction: the claim holds a pool
+            // connection for its lifetime.
+            let user_exists = claim
+                .user_exists(user_id)
+                .await
+                .map_err(ErrorResponse::internal)?;
+            let ttl = (!user_exists).then(deleted_user_generation_ttl_secs);
+            super::sess::registry::revoke_all_sessions_with_generation_ttl(user_id, ttl)
                 .await
                 .map(drop)
+                .map_err(Into::into)
         }
         StoreCleanupAction::OrganizationSessions { user_id, org_id } => {
             super::sess::registry::revoke_org_sessions(user_id, org_id)
                 .await
                 .map(drop)
+                .map_err(Into::into)
         }
         StoreCleanupAction::ApiKeys { hashes } => {
-            super::auth::verification::purge_revoked_api_keys(hashes).await
+            super::auth::verification::purge_revoked_api_keys(hashes)
+                .await
+                .map_err(Into::into)
         }
     }
 }
 
-async fn run_claim(claim: StoreCleanupClaim) -> Result<(), ErrorResponse> {
+async fn run_claim(mut claim: StoreCleanupClaim) -> Result<(), ErrorResponse> {
     let result = match serde_json::from_str::<StoreCleanupAction>(&claim.row.payload) {
-        Ok(action) => execute(&action).await.map_err(ErrorResponse::from),
+        Ok(action) => execute(&action, &mut claim).await,
         Err(error) => Err(ErrorResponse::internal(error)),
     };
     finish_claim(claim, result).await

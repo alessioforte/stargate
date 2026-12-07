@@ -11,6 +11,19 @@ pub struct StoreCleanupClaim {
 }
 
 impl StoreCleanupClaim {
+    /// Whether the user row still exists. The check runs on the claim's
+    /// transaction so executing a cleanup never needs a second pool
+    /// connection while the row lock is held.
+    pub async fn user_exists(&mut self, user_id: &str) -> Result<bool> {
+        Ok(
+            sqlx::query_scalar::<_, String>("SELECT id FROM users WHERE id = $1")
+                .bind(user_id)
+                .fetch_optional(&mut *self.tx)
+                .await?
+                .is_some(),
+        )
+    }
+
     pub async fn finish(mut self, succeeded: bool) -> Result<()> {
         let now = Utc::now();
         let delay = 2_i64.pow(self.row.attempts.min(9) as u32).min(300);
