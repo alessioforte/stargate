@@ -245,14 +245,18 @@ commands are `EVALSHA`, `TIME`, `HGET`, `HSET` and `EXPIRE`; the client still
 issues one round trip.
 
 The Redis CI job runs this workload in a short configuration with
-`--check-round-trips`: a path above the current caps (2 anonymous and
-rate limit, 3 API key, quota, durable quota and session, 4 OAuth) fails the
-job. Only the round-trip counts are gated; latency in CI is not.
+`--check-round-trips`: a path above the current caps (1 anonymous, 2 rate
+limit, 3 API key, quota, durable quota and session, 4 OAuth) fails the job.
+Only the round-trip counts are gated; latency in CI is not.
 
 The historical paths above compose: every request pays the ingress admission
-check and the subject rate check (two round trips, both GCRA scripts), and then:
+check. A route with a `rate_limit` policy pays the subject rate check as well,
+and so does an authenticated subject on a route without one; both are GCRA
+scripts. Then:
 
-- `anonymous` adds nothing: unauthenticated credentials cost no store command.
+- `anonymous` adds nothing: a route without a rate-limit policy charges no
+  subject rate check to an anonymous request, so the recorded two round trips
+  became one (the table above predates the change).
 - `api_key` adds the cached subject `GET`. A cold key adds a PostgreSQL lookup
   and the cache `SET`; the warmup resolves it, so the row is the steady state.
 - `session` adds the revocation `EXISTS` on the token `jti` and the subject
@@ -261,11 +265,12 @@ check and the subject rate check (two round trips, both GCRA scripts), and then:
   directory `EXISTS` and `HGET`, and the subject `GET`, plus a PostgreSQL
   client lookup that was not a Redis round trip. Current sessions have no
   global directory; OAuth checks a session record and its current subject.
-- `rate_limit` selects a named bucket for the existing subject rate check
-  instead of the default one. It adds no round trip; only the bucket differs.
+- `rate_limit` adds the subject rate check and selects a named bucket instead
+  of the default one.
 - `quota` adds the quota tracker script (`EVALSHA`, `GET`, `SET`, `INCRBY`,
-  `TTL`, `TIME`) on top of the default rate check. It measures a short quota
-  (one-hour window), whose counter lives in Redis.
+  `TTL`, `TIME`) to the ingress check: its route selects a quota but no rate
+  limit, so an anonymous request pays no subject rate check. It measures a
+  short quota (one-hour window), whose counter lives in Redis.
 - `durable_quota` adds a calendar quota (one-day window) to the `api_key`
   path, because a long quota needs an authenticated subject. Its balance lives
   in PostgreSQL and is reserved in batches, so it adds no Redis round trip.

@@ -224,10 +224,11 @@ behind an address and does not share capacity among them. The limits that run
 after authentication do: the `default` limit and `rate_limit`/`quota` policies
 count each authenticated subject (or organization) separately, and
 authenticated admin principals charge their own `default` bucket. A gateway
-request without an authenticated subject is counted by its client network in
-those limits too. The seeds' `default` (burst 100, 1/s) is a per-user budget,
-so an anonymous route used by a whole office needs a `rate_limit` policy sized
-like ingress.
+request without an authenticated subject charges no implicit `default` limit: on
+a route without a `rate_limit` policy only ingress bounds its network. The
+seeds' `default` (burst 100, 1/s) is a per-user budget, so an anonymous route
+that needs a tighter network cap than ingress takes a `rate_limit` policy sized
+for it.
 
 The code default, the chart, the quickstart and the examples in
 [Config v1](config-v1.md) use **burst 600 and 200 requests/s** per network and
