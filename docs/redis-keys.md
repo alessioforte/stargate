@@ -43,7 +43,7 @@ IPv4-mapped address (`::ffff:203.0.113.7`) counts as its IPv4 form.
 |:--|:--|:--|
 | `{s:<sid>}:subject` | Signed-in subject of a session | refresh-token TTL |
 | `{s:<sid>}:refresh` | Current native refresh-token `jti` | refresh-token TTL |
-| `{s:<sid>}:session` | Session record: owner, org, times, linked clients, `amr` | refresh-token TTL |
+| `{s:<sid>}:session` | Session record: owner, org, times, linked clients, `amr`, login generation | refresh-token TTL |
 | `{u:<user_id>}:sessions` | The user's session index (sid → org, expiry) | per-field TTL |
 | `{s:<sid>}:revoked:<jti>` | A revoked JWT `jti` bound to this session | token expiry |
 | `{j:<jti>}:revoked` | A revoked sessionless JWT `jti` | token expiry |
@@ -140,13 +140,15 @@ revocation either finds the session or prevents its confirmation, and a delayed
 login cannot restore a forgotten network. Missing generation means no prior full
 revocation.
 
-Organization switches read the generation before validating the old session.
-Passwordless challenges carry the generation from the request that issued them, and
-social callbacks read it once the provider returns the account. After indexing and
-reconciling their new session, these paths compare the generation without writing
-`login-known`; a mismatch deletes the unconfirmed session. A refresh or OAuth
-refresh only extends an existing session and fails once its record is gone, so it
-needs no separate fence.
+Every session record keeps the generation it was confirmed with; an
+organization switch inherits it from the old session and compares the new session
+against it, so a revocation that advances the marker after the old session was
+confirmed still fences the switch. Passwordless challenges read the marker when the
+background task stores them, before the code can be verified, and social callbacks
+read it once the provider returns the account. After indexing and reconciling their
+new session, these paths compare the generation without writing `login-known`; a
+mismatch deletes the unconfirmed session. A refresh or OAuth refresh only extends an
+existing session and fails once its record is gone, so it needs no separate fence.
 
 For a live account the marker has no expiry: expiring it could make an arbitrarily
 delayed login appear current again. Never clear it during ordinary state cleanup.

@@ -65,32 +65,6 @@ async fn session_for(
     (sid, issued)
 }
 
-async fn reset_password(user: &User) {
-    let sid = pwd::reset::issue_change_password_request(&user.email, None)
-        .await
-        .unwrap();
-    let token = jwt_config()
-        .generate_password_reset_token(
-            jwt::Claims::default()
-                .sub_id(user.id.clone())
-                .email(user.email.clone())
-                .sid(sid),
-        )
-        .unwrap();
-    let _ = crate::api::account::credentials::reset::put_credentials(
-        Request::builder()
-            .method("PUT")
-            .uri("/account/credentials")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                json!({"token": token, "password": PASSWORD}).to_string(),
-            ))
-            .unwrap(),
-    )
-    .await
-    .unwrap();
-}
-
 async fn assert_no_sessions(user: &User) {
     assert_eq!(
         use_store()
@@ -101,15 +75,25 @@ async fn assert_no_sessions(user: &User) {
     );
 }
 
-/// `PUT /account/session/organization` reads the generation before validating
-/// the old session; a reset that lands while the new session is registering
-/// must prevent its confirmation.
+/// A revocation advances the generation after the old session was confirmed.
+/// The switch inherits that generation from the old session record, so it must
+/// fail even while the old session is still alive and its index entry is the
+/// one the revocation read.
 async fn organization_switch_race() {
     let user = user_with_password().await;
     let first = organization_with(&user).await;
     let second = organization_with(&user).await;
-    let (_, issued) = session_for(&user, Some(&first)).await;
+    let (old_sid, issued) = session_for(&user, Some(&first)).await;
     let access = issued.access_token;
+
+    crate::iam::auth::login_generation::invalidate_with_ttl(&user.id, None)
+        .await
+        .unwrap();
+    let index = store::keys::session::index(&user.id);
+    let mut snapshot = use_store().hkeys(&index).await.unwrap();
+    snapshot.sort_unstable();
+    assert_eq!(snapshot.len(), 1);
+    assert!(snapshot.contains(&old_sid));
 
     let request = Request::builder()
         .method("PUT")
@@ -118,21 +102,17 @@ async fn organization_switch_race() {
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(json!({"orgId": second}).to_string()))
         .unwrap();
-    let pause = Pause::new(Stage::Registration);
-    let (result, ()) = tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::join!(
-            pause.scope(crate::api::account::organizations::put_session_organization(request)),
-            async {
-                pause.wait().await;
-                reset_password(&user).await;
-                pause.resume();
-            }
-        )
-    })
-    .await
-    .expect("the organization switch reached its concurrency barrier");
+    let result = crate::api::account::organizations::put_session_organization(request).await;
 
     assert_eq!(result.unwrap_err().code, ErrorCode::AuthTokenInvalid);
+    // The failed switch left only the old session in the index.
+    let mut remaining = use_store().hkeys(&index).await.unwrap();
+    remaining.sort_unstable();
+    assert_eq!(remaining, snapshot);
+    // Removing exactly the sessions the revocation observed leaves nothing.
+    for sid in snapshot {
+        registry::revoke_session(&sid).await.unwrap();
+    }
     assert_no_sessions(&user).await;
 }
 

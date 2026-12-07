@@ -60,13 +60,12 @@ pub(crate) async fn start_passwordless_email_otp(
         config,
         pepper.as_bytes(),
     )?;
-    let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id).await?;
     let challenge = StoredOtpChallenge {
         user_id: user.id.clone(),
         method: OtpMethod::Email,
         purpose: DEFAULT_PASSWORDLESS_PURPOSE.to_string(),
         record: issued.record.clone(),
-        login_generation: Some(generation),
+        login_generation: None,
     };
     let response = challenge_response(&challenge);
     spawn_passwordless_challenge(user, challenge, issued, now);
@@ -80,11 +79,28 @@ pub(crate) async fn start_passwordless_email_otp(
 /// again.
 fn spawn_passwordless_challenge(
     user: db::ent::User,
-    challenge: StoredOtpChallenge,
+    mut challenge: StoredOtpChallenge,
     issued: ::otp::IssuedMessageOtp,
     now: u64,
 ) {
     std::mem::drop(tokio::spawn(async move {
+        // Read the fence before the challenge exists: a revocation that
+        // advances it later makes the stored code unusable. This read stays
+        // off the response path so a failing user slot cannot reveal that the
+        // address belongs to an account.
+        let generation =
+            match crate::iam::auth::login_generation::LoginGeneration::read(&user.id).await {
+                Ok(generation) => generation,
+                Err(error) => {
+                    tracing::error!(
+                        %error,
+                        flow = crate::iam::email_throttle::EmailFlow::PasswordlessOtp.name(),
+                        "failed to read the passwordless login generation"
+                    );
+                    return;
+                }
+            };
+        challenge.login_generation = Some(generation);
         let key = passwordless_email_key(&challenge.record.id_hex());
         let ttl = ttl_until(challenge.record.expires_at_unix, now);
         if let Err(error) = crate::data::store::use_store()

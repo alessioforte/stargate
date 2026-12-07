@@ -70,16 +70,22 @@ pub(crate) fn deleted_user_generation_ttl_secs() -> u64 {
         .saturating_add(MARGIN_SECS)
 }
 
-async fn execute(action: &StoreCleanupAction) -> Result<(), ErrorResponse> {
+async fn execute(
+    action: &StoreCleanupAction,
+    claim: &mut StoreCleanupClaim,
+) -> Result<(), ErrorResponse> {
     match action {
         StoreCleanupAction::UserSessions { user_id } => {
             // A deletion commits its SQL row before this cleanup runs, so an
             // absent user means no later login can restore the marker: let it
-            // expire after every in-flight authentication has ended.
-            let user = crate::data::db::get_user_by_id(user_id)
+            // expire after every in-flight authentication has ended. Read the
+            // row on the claim's own transaction: the claim holds a pool
+            // connection for its lifetime.
+            let user_exists = claim
+                .user_exists(user_id)
                 .await
                 .map_err(ErrorResponse::internal)?;
-            let ttl = user.is_none().then(deleted_user_generation_ttl_secs);
+            let ttl = (!user_exists).then(deleted_user_generation_ttl_secs);
             super::sess::registry::revoke_all_sessions_with_generation_ttl(user_id, ttl)
                 .await
                 .map(drop)
@@ -99,9 +105,9 @@ async fn execute(action: &StoreCleanupAction) -> Result<(), ErrorResponse> {
     }
 }
 
-async fn run_claim(claim: StoreCleanupClaim) -> Result<(), ErrorResponse> {
+async fn run_claim(mut claim: StoreCleanupClaim) -> Result<(), ErrorResponse> {
     let result = match serde_json::from_str::<StoreCleanupAction>(&claim.row.payload) {
-        Ok(action) => execute(&action).await,
+        Ok(action) => execute(&action, &mut claim).await,
         Err(error) => Err(ErrorResponse::internal(error)),
     };
     finish_claim(claim, result).await

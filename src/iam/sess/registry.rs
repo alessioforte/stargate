@@ -29,6 +29,7 @@ use crate::data::store::{
 };
 use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::auth::jwt::jwt_config;
+use crate::iam::auth::login_generation::LoginGeneration;
 use crate::iam::auth::revocation::RevocationConfirmations;
 use crate::iam::auth::subject::{Subject, SubjectType};
 use crate::iam::oidc::backchannel_logout::{self, LogoutDelivery};
@@ -58,6 +59,11 @@ pub struct SessionRecord {
     /// How the user authenticated (OIDC `amr`); an email OTP verified in the
     /// session adds `otp` and, after another factor, `mfa`.
     pub amr: Vec<String>,
+    /// The full-revocation marker this session was created with. An
+    /// organization switch inherits it from the old session, so a revocation
+    /// that advances the marker after this session was confirmed still fences
+    /// the switch.
+    pub(crate) login_generation: LoginGeneration,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -151,6 +157,8 @@ pub struct NewSession<'a> {
     pub subject: Subject,
     pub authenticated_at_unix: u64,
     pub amr: Vec<String>,
+    /// The marker the flow read before creating the session.
+    pub(crate) login_generation: LoginGeneration,
 }
 
 /// Register a newly authenticated login under its stable session id, then
@@ -171,6 +179,7 @@ pub async fn register_session(
         expires_at_unix: now.saturating_add(ttl_secs),
         client_ids: Vec::new(),
         amr: session.amr,
+        login_generation: session.login_generation,
     };
     let create = Transaction::new()
         .set(
@@ -550,27 +559,13 @@ pub struct AuthenticatedSession {
 pub async fn authenticated_session(
     token: Option<String>,
 ) -> Result<AuthenticatedSession, ErrorResponse> {
-    let claims = session_claims(token)?;
-    authenticated_session_from_claims(claims).await
-}
-
-/// Verify the session access token itself, before any live state is read.
-/// Callers that must fence their work with the login generation read it after
-/// this and before [`authenticated_session_from_claims`].
-pub(crate) fn session_claims(token: Option<String>) -> Result<jwt::Claims, ErrorResponse> {
     let invalid = || ErrorResponse::new(ErrorCode::AuthTokenInvalid);
+
     let token = token.ok_or_else(|| ErrorResponse::new(ErrorCode::AuthTokenMissing))?;
-    jwt_config()
-        .validate_session_access_token(&token)
-        .map_err(|_| invalid())
-}
 
-/// The live state behind verified session claims: revocation marker, subject
-/// and user. The claims must come from [`session_claims`].
-pub(crate) async fn authenticated_session_from_claims(
-    claims: jwt::Claims,
-) -> Result<AuthenticatedSession, ErrorResponse> {
-    let invalid = || ErrorResponse::new(ErrorCode::AuthTokenInvalid);
+    let claims = jwt_config()
+        .validate_session_access_token(&token)
+        .map_err(|_| invalid())?;
 
     if crate::iam::auth::revocation::is_revoked(&claims).await? {
         return Err(invalid());

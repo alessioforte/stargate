@@ -173,6 +173,11 @@ impl Fixture {
                 subject,
                 authenticated_at_unix: 1,
                 amr: vec!["pwd".into()],
+                login_generation: crate::iam::auth::login_generation::LoginGeneration::read(
+                    &target.id,
+                )
+                .await
+                .unwrap(),
             },
             "refresh-jti",
             3600,

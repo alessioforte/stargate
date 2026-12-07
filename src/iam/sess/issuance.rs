@@ -56,6 +56,15 @@ enum SessionConfirmation<'a> {
     Generation(&'a LoginGeneration),
 }
 
+impl SessionConfirmation<'_> {
+    fn generation(&self) -> &LoginGeneration {
+        match self {
+            Self::Password(login) => login.generation,
+            Self::Generation(generation) => generation,
+        }
+    }
+}
+
 pub(crate) async fn start_password_session(
     user: db::ent::User,
     auth_time: usize,
@@ -127,6 +136,7 @@ async fn start_session(
             subject,
             authenticated_at_unix: auth_time as u64,
             amr,
+            login_generation: confirmation.generation().clone(),
         },
         &tokens.refresh_jti,
         sttl,
