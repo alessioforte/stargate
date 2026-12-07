@@ -1,0 +1,79 @@
+use crate::backend::Db;
+use crate::ent::{ApiKeyFilter, ApiKeyOwner, SearchPage};
+use sqlx::QueryBuilder;
+
+pub(super) fn search(
+    table: &'static str,
+    key: &'static str,
+    columns: &[&'static str],
+    page: &SearchPage<'_>,
+) -> QueryBuilder<Db> {
+    let mut sql = QueryBuilder::new("SELECT e.* FROM ");
+    sql.push(table).push(" e WHERE TRUE");
+    if let Some(query) = page.query.filter(|q| !q.trim().is_empty()) {
+        // FTS narrows candidates; LIKE remains authoritative, including its
+        // literal wildcard escaping and backend-specific case semantics.
+        #[cfg(feature = "sqlite")]
+        if query.chars().count() >= 3 && !query.contains('\0') {
+            sql.push(" AND e.rowid IN (SELECT rowid FROM ")
+                .push(table)
+                .push("_search WHERE ")
+                .push(table)
+                .push("_search MATCH ")
+                .push_bind(format!("\"{}\"", query.replace('"', "\"\"")))
+                .push(")");
+        }
+        sql.push(" AND (");
+        for (index, column) in columns.iter().enumerate() {
+            if index != 0 {
+                sql.push(" OR ");
+            }
+            sql.push("e.")
+                .push(*column)
+                .push(" ")
+                .push(crate::backend::LIKE)
+                .push(" ")
+                .push_bind(crate::backend::like_contains(query))
+                .push(" ")
+                .push(crate::backend::LIKE_ESCAPE);
+        }
+        sql.push(")");
+    }
+    if let Some(before) = page.before {
+        sql.push(" AND (e.created_at, e.")
+            .push(key)
+            .push(") < (")
+            .push_bind(before.created_at)
+            .push(", ")
+            .push_bind(before.id.clone())
+            .push(")");
+    }
+    sql
+}
+
+pub(super) fn api_key_filter(sql: &mut QueryBuilder<Db>, filter: &ApiKeyFilter<'_>) {
+    if filter.user_id.is_some() || matches!(filter.owner, Some(ApiKeyOwner::User)) {
+        sql.push(" AND EXISTS (SELECT 1 FROM user_api_keys owner WHERE owner.api_key_id = e.id");
+        if let Some(id) = filter.user_id {
+            sql.push(" AND owner.user_id = ").push_bind(id.to_owned());
+        }
+        sql.push(")");
+    }
+    if filter.service_account_id.is_some()
+        || matches!(filter.owner, Some(ApiKeyOwner::ServiceAccount))
+    {
+        sql.push(" AND EXISTS (SELECT 1 FROM service_account_api_keys owner WHERE owner.api_key_id = e.id");
+        if let Some(id) = filter.service_account_id {
+            sql.push(" AND owner.service_account_id = ")
+                .push_bind(id.to_owned());
+        }
+        sql.push(")");
+    }
+}
+
+pub(super) fn finish(sql: &mut QueryBuilder<Db>, key: &'static str, limit: i64) {
+    sql.push(" ORDER BY e.created_at DESC, e.")
+        .push(key)
+        .push(" DESC LIMIT ")
+        .push_bind(limit);
+}

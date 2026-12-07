@@ -99,22 +99,6 @@ impl OrganizationRepository {
         Ok(row)
     }
 
-    pub async fn get_all<'c, E>(&self, ex: E, limit: i64, offset: i64) -> Result<Vec<Organization>>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let rows = sqlx::query_as::<_, Organization>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {tbl} ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
-            tbl = ORGANIZATION
-        )))
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(ex)
-        .await?;
-
-        Ok(rows)
-    }
-
     pub async fn count<'c, E>(&self, ex: E) -> Result<i64>
     where
         E: crate::backend::ReadExecutor<'c>,
@@ -123,57 +107,6 @@ impl OrganizationRepository {
             "SELECT COUNT(*) FROM {tbl}",
             tbl = ORGANIZATION
         )))
-        .fetch_one(ex)
-        .await?;
-
-        Ok(row.0)
-    }
-
-    pub async fn search<'c, E>(
-        &self,
-        ex: E,
-        query: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<Organization>>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let pattern = crate::backend::like_contains(query);
-        let rows = sqlx::query_as::<_, Organization>(sqlx::AssertSqlSafe(format!(
-            "
-            SELECT * FROM {tbl}
-            WHERE name {like} $1 {esc} OR description {like} $1 {esc}
-            ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3
-        ",
-            tbl = ORGANIZATION,
-            like = crate::backend::LIKE,
-            esc = crate::backend::LIKE_ESCAPE
-        )))
-        .bind(&pattern)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(ex)
-        .await?;
-
-        Ok(rows)
-    }
-
-    pub async fn count_search<'c, E>(&self, ex: E, query: &str) -> Result<i64>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let pattern = crate::backend::like_contains(query);
-        let row: (i64,) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "
-            SELECT COUNT(*) FROM {tbl}
-            WHERE name {like} $1 {esc} OR description {like} $1 {esc}
-        ",
-            tbl = ORGANIZATION,
-            like = crate::backend::LIKE,
-            esc = crate::backend::LIKE_ESCAPE
-        )))
-        .bind(&pattern)
         .fetch_one(ex)
         .await?;
 
@@ -400,5 +333,20 @@ impl OrganizationRepository {
         .await?;
 
         Ok(row)
+    }
+}
+
+impl OrganizationRepository {
+    pub async fn page<'c, E>(
+        &self,
+        ex: E,
+        page: &crate::ent::SearchPage<'_>,
+    ) -> Result<Vec<Organization>>
+    where
+        E: crate::backend::ReadExecutor<'c>,
+    {
+        let mut sql = super::listing::search("organizations", "id", &["name", "description"], page);
+        super::listing::finish(&mut sql, "id", page.limit);
+        Ok(sql.build_query_as::<Organization>().fetch_all(ex).await?)
     }
 }

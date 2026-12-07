@@ -40,6 +40,8 @@ import type {
   ServiceAccount,
   User,
   Query,
+  SearchQuery,
+  CursorList,
   JsonValue,
   CreateOrganizationRequest,
   CreateServiceAccountRequest,
@@ -99,14 +101,18 @@ const initialState: State = {
   accessControlCapabilitiesEvaluation:
     new StoreItem<EvaluateAccessControlCapabilitiesResponse>(null),
   adminKeys: new StoreItem<List<AdminKey>>(null),
-  apiKeys: new StoreItem<List<ApiKey>>(null),
+  apiKeys: new StoreItem<CursorList<ApiKey>>(null),
+  apiKeysQuery: {},
   configuration: new StoreItem<ConfigurationDocument>(null),
   configurationConflict: null,
   accessControlRulesConflict: null,
-  oauthClients: new StoreItem<List<OAuthClient>>(null),
-  organizations: new StoreItem<List<Organization>>(null),
-  serviceAccounts: new StoreItem<List<ServiceAccount>>(null),
-  users: new StoreItem<List<User>>(null),
+  oauthClients: new StoreItem<CursorList<OAuthClient>>(null),
+  oauthClientsQuery: {},
+  organizations: new StoreItem<CursorList<Organization>>(null),
+  organizationsQuery: {},
+  serviceAccounts: new StoreItem<CursorList<ServiceAccount>>(null),
+  serviceAccountsQuery: {},
+  users: new StoreItem<CursorList<User>>(null),
   usersQuery: {},
   userOrganizations: new StoreItem<UserOrganization[], string>(null, null),
   superAdminUsers: new StoreItem<List<User>>(null),
@@ -672,12 +678,14 @@ const store: StateCreator<State & Actions> = (set, get) => ({
   },
 
   getApiKeys: async (query?: ApiKeyQuery) => {
+    const apiKeysQuery = { ...(query ?? get().apiKeysQuery) };
     const apiKeys = get().apiKeys;
-    set({ apiKeys: apiKeys.setLoading() });
+    set({ apiKeys: apiKeys.setLoading(), apiKeysQuery });
     const { data, error, message } = await localizedApiResponse(
       get().language,
-      services.admin.getApiKeys(query),
+      services.admin.getApiKeys(apiKeysQuery),
     );
+    if (get().apiKeysQuery !== apiKeysQuery) return;
     if (error) {
       set({ apiKeys: apiKeys.setError(message) });
       return;
@@ -1090,13 +1098,15 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     return data;
   },
 
-  getOAuthClients: async (query?: Query) => {
+  getOAuthClients: async (query?: SearchQuery) => {
+    const oauthClientsQuery = { ...(query ?? get().oauthClientsQuery) };
     const oauthClients = get().oauthClients;
-    set({ oauthClients: oauthClients.setLoading() });
+    set({ oauthClients: oauthClients.setLoading(), oauthClientsQuery });
     const { data, error, message } = await localizedApiResponse(
       get().language,
-      services.admin.getOAuthClients(query),
+      services.admin.getOAuthClients(oauthClientsQuery),
     );
+    if (get().oauthClientsQuery !== oauthClientsQuery) return;
     if (error) {
       set({ oauthClients: oauthClients.setError(message) });
       return;
@@ -1289,13 +1299,15 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     return data;
   },
 
-  getOrganizations: async (query?: Query) => {
+  getOrganizations: async (query?: SearchQuery) => {
+    const organizationsQuery = { ...(query ?? get().organizationsQuery) };
     const organizations = get().organizations;
-    set({ organizations: organizations.setLoading() });
+    set({ organizations: organizations.setLoading(), organizationsQuery });
     const { data, error, message } = await localizedApiResponse(
       get().language,
-      services.admin.getOrganizations(query),
+      services.admin.getOrganizations(organizationsQuery),
     );
+    if (get().organizationsQuery !== organizationsQuery) return;
     if (error) {
       set({ organizations: organizations.setError(message) });
       return;
@@ -1385,13 +1397,18 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     get().getOrganizations();
   },
 
-  getServiceAccounts: async (query?: Query) => {
+  getServiceAccounts: async (query?: SearchQuery) => {
+    const serviceAccountsQuery = { ...(query ?? get().serviceAccountsQuery) };
     const serviceAccounts = get().serviceAccounts;
-    set({ serviceAccounts: serviceAccounts.setLoading() });
+    set({
+      serviceAccounts: serviceAccounts.setLoading(),
+      serviceAccountsQuery,
+    });
     const { data, error, message } = await localizedApiResponse(
       get().language,
-      services.admin.getServiceAccounts(query),
+      services.admin.getServiceAccounts(serviceAccountsQuery),
     );
+    if (get().serviceAccountsQuery !== serviceAccountsQuery) return;
     if (error) {
       set({ serviceAccounts: serviceAccounts.setError(message) });
       return;
@@ -1511,14 +1528,15 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     get().getServiceAccounts();
   },
 
-  getUsers: async (query?: Query) => {
-    const usersQuery = query ?? get().usersQuery;
+  getUsers: async (query?: SearchQuery) => {
+    const usersQuery = { ...(query ?? get().usersQuery) };
     const users = get().users;
     set({ users: users.setLoading(), usersQuery });
     const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.getUsers(usersQuery),
     );
+    if (get().usersQuery !== usersQuery) return;
     if (error) {
       set({ users: users.setError(message) });
       return;

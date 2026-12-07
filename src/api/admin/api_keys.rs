@@ -1,3 +1,4 @@
+use super::paging::{CursorResponse, SearchQuery};
 use super::{
     authorization::{self, Permission},
     extract_json, extract_path, extract_query,
@@ -11,9 +12,6 @@ use axum::response::{IntoResponse, Response};
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-const DEFAULT_LIMIT: i64 = 20;
-const MAX_LIMIT: i64 = 100;
 
 #[derive(Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -39,12 +37,12 @@ pub struct CreateApiKeyResponse {
 }
 
 #[derive(Deserialize, Debug, utoipa::IntoParams)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ListApiKeysQuery {
     #[serde(default)]
     pub limit: Option<i64>,
     #[serde(default)]
-    pub offset: Option<i64>,
+    pub cursor: Option<String>,
     #[serde(default)]
     pub q: Option<String>,
     #[serde(default)]
@@ -53,15 +51,6 @@ pub struct ListApiKeysQuery {
     pub user_id: Option<String>,
     #[serde(default)]
     pub service_account_id: Option<String>,
-}
-
-#[derive(Serialize, Debug, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PaginatedResponse<T> {
-    pub data: Vec<T>,
-    pub total: i64,
-    pub limit: i64,
-    pub offset: i64,
 }
 
 #[derive(Serialize, Deserialize, Debug, utoipa::ToSchema)]
@@ -92,7 +81,7 @@ pub struct ApiKeyAttrsRequest {
     params(ListApiKeysQuery),
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
-        (status = 200, description = "List of API keys retrieved successfully", body = PaginatedResponse<ApiKeySchema>),
+        (status = 200, description = "List of API keys retrieved successfully", body = CursorResponse<ApiKeySchema>),
         (status = 400, description = "Bad request", body = ErrorResponse),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
@@ -101,76 +90,33 @@ pub struct ApiKeyAttrsRequest {
 )]
 pub async fn get_api_keys(req: Request) -> Result<Response, ErrorResponse> {
     authorization::require(&req, Permission::ApiKeysRead)?;
-
     let query: ListApiKeysQuery = extract_query(&req)?;
-    let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let offset = query.offset.unwrap_or(0).max(0);
-
-    let (keys, total) = match &query.q {
-        Some(q) if !q.trim().is_empty() => {
-            let keys = crate::data::db::search_api_keys(q, limit, offset)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            let total = crate::data::db::count_search_api_keys(q)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            (keys, total)
-        }
-        _ => {
-            if let Some(user_id) = &query.user_id {
-                let keys = crate::data::db::get_api_keys_by_user_id(user_id)
-                    .await
-                    .map_err(ErrorResponse::internal)?;
-                let total = keys.len() as i64;
-                (keys, total)
-            } else if let Some(sa_id) = &query.service_account_id {
-                let keys = crate::data::db::get_api_keys_by_service_account_id(sa_id)
-                    .await
-                    .map_err(ErrorResponse::internal)?;
-                let total = keys.len() as i64;
-                (keys, total)
-            } else if let Some(owner_type) = &query.owner_type {
-                match owner_type.as_str() {
-                    "user" => {
-                        let keys = crate::data::db::get_all_user_api_keys(limit, offset)
-                            .await
-                            .map_err(ErrorResponse::internal)?;
-                        let total = crate::data::db::count_user_api_keys()
-                            .await
-                            .map_err(ErrorResponse::internal)?;
-                        (keys, total)
-                    }
-                    "service_account" => {
-                        let keys = crate::data::db::get_all_service_account_api_keys(limit, offset)
-                            .await
-                            .map_err(ErrorResponse::internal)?;
-                        let total = crate::data::db::count_service_account_api_keys()
-                            .await
-                            .map_err(ErrorResponse::internal)?;
-                        (keys, total)
-                    }
-                    _ => {
-                        return Err(ErrorResponse::new(ErrorCode::ApiKeyOwnerTypeInvalid));
-                    }
-                }
-            } else {
-                let keys = crate::data::db::get_all_api_keys(limit, offset)
-                    .await
-                    .map_err(ErrorResponse::internal)?;
-                let total = crate::data::db::count_api_keys()
-                    .await
-                    .map_err(ErrorResponse::internal)?;
-                (keys, total)
-            }
-        }
+    let owner = match query.owner_type.as_deref() {
+        None => None,
+        Some("user") => Some(db::ent::ApiKeyOwner::User),
+        Some("service_account") => Some(db::ent::ApiKeyOwner::ServiceAccount),
+        Some(_) => return Err(ErrorResponse::new(ErrorCode::ApiKeyOwnerTypeInvalid)),
     };
-
-    Ok(Json(PaginatedResponse {
-        data: keys,
-        total,
-        limit,
-        offset,
-    })
+    let filter = db::ent::ApiKeyFilter {
+        owner,
+        user_id: query.user_id.as_deref(),
+        service_account_id: query.service_account_id.as_deref(),
+    };
+    let query = SearchQuery {
+        limit: query.limit,
+        cursor: query.cursor,
+        q: query.q,
+    };
+    let before = query.position()?;
+    let rows = crate::data::db::page_api_keys(&query.page(before.as_ref()), &filter)
+        .await
+        .map_err(ErrorResponse::internal)?;
+    Ok(Json(CursorResponse::new(rows, query.limit(), |row| {
+        db::ent::ListCursor {
+            created_at: row.created_at,
+            id: row.id.clone(),
+        }
+    }))
     .into_response())
 }
 

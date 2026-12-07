@@ -104,16 +104,6 @@ pub async fn get_user_by_id(id: &str) -> Result<Option<User>> {
     svc.get_user_by_id(id).await
 }
 
-pub async fn get_all_users(limit: i64, offset: i64) -> Result<Vec<User>> {
-    let svc = service();
-    svc.get_all_users(limit, offset).await
-}
-
-pub async fn count_users() -> Result<i64> {
-    let svc = service();
-    svc.count_users().await
-}
-
 pub async fn get_super_admin_users() -> Result<Vec<User>> {
     let svc = service();
     svc.get_super_admin_users().await
@@ -131,16 +121,6 @@ pub async fn is_super_admin_user_id(user_id: &str) -> Result<bool> {
 pub async fn super_admin_exists() -> Result<bool> {
     let svc = service();
     svc.super_admin_exists().await
-}
-
-pub async fn search_users(query: &str, limit: i64, offset: i64) -> Result<Vec<User>> {
-    let svc = service();
-    svc.search_users(query, limit, offset).await
-}
-
-pub async fn count_search_users(query: &str) -> Result<i64> {
-    let svc = service();
-    svc.count_search_users(query).await
 }
 
 pub async fn update_user(user: User, ctx: TrustedAuditContext) -> Result<User> {
@@ -239,30 +219,6 @@ pub async fn create_oauth_client(
 pub async fn get_oauth_client_by_client_id(client_id: &str) -> Result<Option<OAuthClient>> {
     let svc = service();
     svc.get_oauth_client_by_client_id(client_id).await
-}
-
-pub async fn get_all_oauth_clients(limit: i64, offset: i64) -> Result<Vec<OAuthClient>> {
-    let svc = service();
-    svc.get_all_oauth_clients(limit, offset).await
-}
-
-pub async fn count_oauth_clients() -> Result<i64> {
-    let svc = service();
-    svc.count_oauth_clients().await
-}
-
-pub async fn search_oauth_clients(
-    query: &str,
-    limit: i64,
-    offset: i64,
-) -> Result<Vec<OAuthClient>> {
-    let svc = service();
-    svc.search_oauth_clients(query, limit, offset).await
-}
-
-pub async fn count_search_oauth_clients(query: &str) -> Result<i64> {
-    let svc = service();
-    svc.count_search_oauth_clients(query).await
 }
 
 pub async fn update_oauth_client(
@@ -385,57 +341,6 @@ pub async fn get_api_key_user_id(id: &str) -> Result<Option<String>> {
     service().get_api_key_user_id(id).await
 }
 
-pub async fn get_all_api_keys(limit: i64, offset: i64) -> Result<Vec<ApiKey>> {
-    let svc = service();
-    svc.get_all_api_keys(limit, offset).await
-}
-
-pub async fn get_api_keys_by_user_id(user_id: &str) -> Result<Vec<ApiKey>> {
-    let svc = service();
-    svc.get_api_keys_by_user_id(user_id).await
-}
-
-pub async fn get_all_user_api_keys(limit: i64, offset: i64) -> Result<Vec<ApiKey>> {
-    let svc = service();
-    svc.get_all_user_api_keys(limit, offset).await
-}
-
-pub async fn count_user_api_keys() -> Result<i64> {
-    let svc = service();
-    svc.count_user_api_keys().await
-}
-
-pub async fn get_api_keys_by_service_account_id(service_account_id: &str) -> Result<Vec<ApiKey>> {
-    let svc = service();
-    svc.get_api_keys_by_service_account_id(service_account_id)
-        .await
-}
-
-pub async fn get_all_service_account_api_keys(limit: i64, offset: i64) -> Result<Vec<ApiKey>> {
-    let svc = service();
-    svc.get_all_service_account_api_keys(limit, offset).await
-}
-
-pub async fn count_service_account_api_keys() -> Result<i64> {
-    let svc = service();
-    svc.count_service_account_api_keys().await
-}
-
-pub async fn count_api_keys() -> Result<i64> {
-    let svc = service();
-    svc.count_api_keys().await
-}
-
-pub async fn search_api_keys(query: &str, limit: i64, offset: i64) -> Result<Vec<ApiKey>> {
-    let svc = service();
-    svc.search_api_keys(query, limit, offset).await
-}
-
-pub async fn count_search_api_keys(query: &str) -> Result<i64> {
-    let svc = service();
-    svc.count_search_api_keys(query).await
-}
-
 pub async fn update_api_key(api_key: ApiKey, ctx: TrustedAuditContext) -> Result<ApiKey> {
     service()
         .update_api_key(api_key, ctx)
@@ -532,30 +437,6 @@ pub async fn get_service_account_by_id(id: &str) -> Result<Option<ServiceAccount
     svc.get_service_account_by_id(id).await
 }
 
-pub async fn get_all_service_accounts(limit: i64, offset: i64) -> Result<Vec<ServiceAccount>> {
-    let svc = service();
-    svc.get_all_service_accounts(limit, offset).await
-}
-
-pub async fn count_service_accounts() -> Result<i64> {
-    let svc = service();
-    svc.count_service_accounts().await
-}
-
-pub async fn search_service_accounts(
-    query: &str,
-    limit: i64,
-    offset: i64,
-) -> Result<Vec<ServiceAccount>> {
-    let svc = service();
-    svc.search_service_accounts(query, limit, offset).await
-}
-
-pub async fn count_search_service_accounts(query: &str) -> Result<i64> {
-    let svc = service();
-    svc.count_search_service_accounts(query).await
-}
-
 pub async fn update_service_account(
     id: &str,
     name: &str,
@@ -592,30 +473,6 @@ pub async fn create_organization(
 pub async fn get_organization_by_id(id: &str) -> Result<Option<Organization>> {
     let svc = service();
     svc.get_organization_by_id(id).await
-}
-
-pub async fn get_all_organizations(limit: i64, offset: i64) -> Result<Vec<Organization>> {
-    let svc = service();
-    svc.get_all_organizations(limit, offset).await
-}
-
-pub async fn count_organizations() -> Result<i64> {
-    let svc = service();
-    svc.count_organizations().await
-}
-
-pub async fn search_organizations(
-    query: &str,
-    limit: i64,
-    offset: i64,
-) -> Result<Vec<Organization>> {
-    let svc = service();
-    svc.search_organizations(query, limit, offset).await
-}
-
-pub async fn count_search_organizations(query: &str) -> Result<i64> {
-    let svc = service();
-    svc.count_search_organizations(query).await
 }
 
 pub async fn update_organization(
@@ -694,4 +551,27 @@ pub async fn get_user_organizations(user_id: &str) -> Result<Vec<OrgMembership>>
 pub async fn get_user_organization(user_id: &str, org_id: &str) -> Result<Option<OrgMembership>> {
     let svc = service();
     svc.get_user_organization(user_id, org_id).await
+}
+
+pub async fn page_users(page: &db::ent::SearchPage<'_>) -> Result<Vec<User>> {
+    service().page_users(page).await
+}
+
+pub async fn page_organizations(page: &db::ent::SearchPage<'_>) -> Result<Vec<Organization>> {
+    service().page_organizations(page).await
+}
+
+pub async fn page_service_accounts(page: &db::ent::SearchPage<'_>) -> Result<Vec<ServiceAccount>> {
+    service().page_service_accounts(page).await
+}
+
+pub async fn page_oauth_clients(page: &db::ent::SearchPage<'_>) -> Result<Vec<OAuthClient>> {
+    service().page_oauth_clients(page).await
+}
+
+pub async fn page_api_keys(
+    page: &db::ent::SearchPage<'_>,
+    filter: &db::ent::ApiKeyFilter<'_>,
+) -> Result<Vec<ApiKey>> {
+    service().page_api_keys(page, filter).await
 }

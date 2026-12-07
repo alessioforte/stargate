@@ -53,29 +53,6 @@ impl UserRepository {
         Ok(row)
     }
 
-    pub async fn search<'c, E>(&self, ex: E, query: &str) -> Result<Vec<User>>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let rows = sqlx::query_as::<_, User>(
-            sqlx::AssertSqlSafe(format!(
-                "
-            SELECT * FROM {users}
-            WHERE email {like} $1 {esc} OR given_name {like} $1 {esc} OR family_name {like} $1 {esc} OR nickname {like} $1 {esc}
-            ORDER BY created_at DESC, id DESC
-        ",
-                users = USER,
-                like = crate::backend::LIKE,
-                esc = crate::backend::LIKE_ESCAPE
-            )),
-        )
-        .bind(crate::backend::like_contains(query))
-        .fetch_all(ex)
-        .await?;
-
-        Ok(rows)
-    }
-
     pub async fn get_by_nickname<'c, E>(&self, ex: E, nickname: &str) -> Result<Option<User>>
     where
         E: crate::backend::ReadExecutor<'c>,
@@ -155,22 +132,6 @@ impl UserRepository {
         .await?)
     }
 
-    pub async fn get_all<'c, E>(&self, ex: E, limit: i64, offset: i64) -> Result<Vec<User>>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let rows = sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {users} ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
-            users = USER
-        )))
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(ex)
-        .await?;
-
-        Ok(rows)
-    }
-
     /// Users in descending id order, strictly before `before`, optionally only
     /// the members of `org_id`. A keyset page costs the same at any depth.
     pub async fn page_by_id<'c, E>(
@@ -238,57 +199,6 @@ impl UserRepository {
             "SELECT COUNT(*) FROM {users}",
             users = USER
         )))
-        .fetch_one(ex)
-        .await?;
-
-        Ok(row.0)
-    }
-
-    pub async fn search_with_pagination<'c, E>(
-        &self,
-        ex: E,
-        query: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<User>>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let pattern = crate::backend::like_contains(query);
-        let rows = sqlx::query_as::<_, User>(
-            sqlx::AssertSqlSafe(format!(
-                "SELECT * FROM {users}
-                 WHERE email {like} $1 {esc} OR given_name {like} $1 {esc} OR family_name {like} $1 {esc} OR nickname {like} $1 {esc}
-                 ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
-                users = USER,
-                like = crate::backend::LIKE,
-                esc = crate::backend::LIKE_ESCAPE
-            )),
-        )
-        .bind(&pattern)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(ex)
-        .await?;
-
-        Ok(rows)
-    }
-
-    pub async fn count_search<'c, E>(&self, ex: E, query: &str) -> Result<i64>
-    where
-        E: crate::backend::ReadExecutor<'c>,
-    {
-        let pattern = crate::backend::like_contains(query);
-        let row: (i64,) = sqlx::query_as(
-            sqlx::AssertSqlSafe(format!(
-                "SELECT COUNT(*) FROM {users}
-                 WHERE email {like} $1 {esc} OR given_name {like} $1 {esc} OR family_name {like} $1 {esc} OR nickname {like} $1 {esc}",
-                users = USER,
-                like = crate::backend::LIKE,
-                esc = crate::backend::LIKE_ESCAPE
-            )),
-        )
-        .bind(&pattern)
         .fetch_one(ex)
         .await?;
 
@@ -368,4 +278,20 @@ fn ensure_display_names_are_valid(user: &User) -> Result<()> {
         "given and family names must not contain control characters, line separators, or invisible formatting characters"
     );
     Ok(())
+}
+
+impl UserRepository {
+    pub async fn page<'c, E>(&self, ex: E, page: &crate::ent::SearchPage<'_>) -> Result<Vec<User>>
+    where
+        E: crate::backend::ReadExecutor<'c>,
+    {
+        let mut sql = super::listing::search(
+            "users",
+            "id",
+            &["email", "given_name", "family_name", "nickname"],
+            page,
+        );
+        super::listing::finish(&mut sql, "id", page.limit);
+        Ok(sql.build_query_as::<User>().fetch_all(ex).await?)
+    }
 }
