@@ -232,7 +232,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [auth, console, mail]
+        include:
+          - app: auth
+            path: apps/auth
+          - app: console
+            path: apps/console
+          - app: mail
+            path: apps/mail
+          - app: browser-forms
+            path: .github/browser-forms
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -240,7 +248,7 @@ jobs:
           node-version: 22.23.4
       # Like the daily audit, this reads only the lockfile and must not save an
       # empty npm cache under the app jobs' key.
-      - run: python3 -I .github/scripts/check-npm-audit.py apps/${{ matrix.app }}
+      - run: python3 -I .github/scripts/check-npm-audit.py ${{ matrix.path }}
 
   audit-summary:
     name: Dependency audits
