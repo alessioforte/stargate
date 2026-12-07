@@ -245,9 +245,9 @@ commands are `EVALSHA`, `TIME`, `HGET`, `HSET` and `EXPIRE`; the client still
 issues one round trip.
 
 The Redis CI job runs this workload in a short configuration with
-`--check-round-trips`: a path above the current caps (1 anonymous, 2 rate
-limit, 3 API key, quota, durable quota and session, 4 OAuth) fails the job.
-Only the round-trip counts are gated; latency in CI is not.
+`--check-round-trips`: a path above the current caps (1 anonymous, 2 rate limit
+and quota, 3 API key, durable quota and session, 4 OAuth) fails the job. Only
+the round-trip counts are gated; latency in CI is not.
 
 The historical paths above compose: every request pays the ingress admission
 check. A route with a `rate_limit` policy pays the subject rate check as well,
@@ -270,7 +270,8 @@ scripts. Then:
 - `quota` adds the quota tracker script (`EVALSHA`, `GET`, `SET`, `INCRBY`,
   `TTL`, `TIME`) to the ingress check: its route selects a quota but no rate
   limit, so an anonymous request pays no subject rate check. It measures a
-  short quota (one-hour window), whose counter lives in Redis.
+  short quota (one-hour window), whose counter lives in Redis. The recorded
+  three round trips became two (the table above predates the change).
 - `durable_quota` adds a calendar quota (one-day window) to the `api_key`
   path, because a long quota needs an authenticated subject. Its balance lives
   in PostgreSQL and is reserved in batches, so it adds no Redis round trip.

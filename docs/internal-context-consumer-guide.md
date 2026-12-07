@@ -172,9 +172,9 @@ verification while still allowing anonymous requests. Use an `auth` policy when
 every request must carry an accepted identity, including routes that require
 personal billing-quota accounting. The mandatory ingress limit counts the client
 network independently of personal limits. On a router without policies, the
-implicit default resource bucket is also shared by that network, even by
-logged-in users. See [gateway policies](config-v1.md#policies) for
-configuration.
+request stays anonymous even for a logged-in user and no resource limit charges
+it: ingress alone bounds its client network. See
+[gateway policies](config-v1.md#policies) for configuration.
 
 ```rust,ignore
 use ctx_sdk::{ActorType, DispatchKind};

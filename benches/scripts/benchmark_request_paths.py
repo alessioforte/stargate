@@ -33,7 +33,7 @@ ROUND_TRIP_CAPS = {
     "anonymous": 1,
     "rate_limit": 2,
     "api_key": 3,
-    "quota": 3,
+    "quota": 2,
     "durable_quota": 3,
     "session": 3,
     "oauth": 4,

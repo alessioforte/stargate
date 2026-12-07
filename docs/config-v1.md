@@ -1391,8 +1391,8 @@ Policy order in the runtime is fixed: auth, access control, rate limit, quota. T
 
 Gateway requests with a verified subject run through rate-limit selection. If no
 router policy selects a limit, the gateway uses the named `default` limit. A
-router `rate_limit` policy is the resource-specific override and applies to
-anonymous callers too:
+subject-scoped `rate_limit` policy is the resource-specific override and applies
+to anonymous callers too:
 
 ```yaml
 http:
@@ -1414,12 +1414,16 @@ must reference `quota_tracker`.
 The mandatory ingress check is separate from this resource check: ingress
 counts the client network on every request before credential verification,
 regardless of any personal limit. An anonymous request on a router without a
-`rate_limit` policy charges no resource rate limit: only ingress bounds its
-network. A verified subject on such a router still charges the implicit
-`default` bucket, keyed by the subject. A router `rate_limit` policy applies to
-any caller and keys an anonymous one by its client network. Both traffic checks
-still access the state store and follow their traffic-limit failure settings;
-skipping credential verification does not disable ingress.
+subject-scoped `rate_limit` policy charges no resource rate limit: only ingress
+bounds its network. A verified subject on such a router still charges the
+implicit `default` bucket, keyed by the subject. A subject-scoped `rate_limit`
+policy applies to any caller and keys an anonymous one by its client network. A
+policy with `scope: org` handles callers without an organization according to
+`on_missing` (see [Org-scoped limits](#org-scoped-limits)): `skip` leaves them
+with ingress alone, `ip_fallback` charges the organization's network bucket, and
+`deny` rejects them. Both traffic checks still access the state store and follow
+their traffic-limit failure settings; skipping credential verification does not
+disable ingress.
 
 Users and API keys identified through an attached policy can select a rate limit
 by setting `attrs.rate_limit` to a named limit. This overrides the implicit
