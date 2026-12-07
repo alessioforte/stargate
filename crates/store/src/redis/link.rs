@@ -315,7 +315,8 @@ impl Slot {
             Err(error)
                 if error.is_connection_dropped()
                     || (connector.is_sentinel()
-                        && (error.is_timeout() || error.code() == Some("READONLY"))) =>
+                        && (error.is_timeout()
+                            || matches!(error.code(), Some("READONLY" | "NOREPLICAS")))) =>
             {
                 self.forget(&link)
             }

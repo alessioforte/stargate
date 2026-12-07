@@ -424,6 +424,9 @@ fn client_response(
 /// An HTML page whose form posts `params` to `action` as soon as it loads;
 /// without JavaScript the user presses the button. The response allows the
 /// page's one inline script by hash and posts only to the action's origin.
+/// `strict-origin` keeps paths and queries out of the referrer while the post
+/// still carries its real `Origin`, so the relying party can tell where it
+/// came from (a `no-referrer` page sends `Origin: null`).
 fn form_post_response(action: &str, params: &[(&str, &str)]) -> OAuthResult<Response> {
     let inputs = params
         .iter()
@@ -438,7 +441,7 @@ fn form_post_response(action: &str, params: &[(&str, &str)]) -> OAuthResult<Resp
     let body = format!(
         r#"<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Continue</title></head>
+<head><meta charset="utf-8"><meta name="referrer" content="strict-origin"><title>Continue</title></head>
 <body>
 <form method="post" action="{action}">{inputs}<noscript><button type="submit">Continue</button></noscript></form>
 <script>{FORM_POST_SCRIPT}</script>
@@ -456,7 +459,7 @@ fn form_post_response(action: &str, params: &[(&str, &str)]) -> OAuthResult<Resp
         .header(CACHE_CONTROL, "no-store")
         .header(PRAGMA, "no-cache")
         .header(CONTENT_SECURITY_POLICY, csp)
-        .header(REFERRER_POLICY, "no-referrer")
+        .header(REFERRER_POLICY, "strict-origin")
         .body(Body::from(body))
         .map_err(OAuthErrorResponse::internal)
 }
@@ -976,7 +979,7 @@ mod tests {
             "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
              script-src 'sha256-ePniVEkSivX/c7XWBGafqh8tSpiRrKiqYeqbG7N1TOE='"
         );
-        assert_eq!(response.headers()[REFERRER_POLICY], "no-referrer");
+        assert_eq!(response.headers()[REFERRER_POLICY], "strict-origin");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .unwrap();
@@ -988,6 +991,7 @@ mod tests {
         assert!(body.contains(r#"<input type="hidden" name="code" value="c&lt;1&gt;">"#));
         assert!(body.contains(r#"<input type="hidden" name="state" value="s&#39;&amp;&quot;">"#));
         assert!(body.contains("<script>document.forms[0].submit()</script>"));
+        assert!(body.contains(r#"<meta name="referrer" content="strict-origin">"#));
         assert!(!body.contains("onload"));
     }
 

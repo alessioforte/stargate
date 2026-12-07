@@ -90,8 +90,9 @@ Calendar-window quotas (day and longer) keep their balance in SQL instead and
 never touch a Redis key.
 
 Client networks may be IPv6 (`{ip:2001:db8:1:2::/64}:ingress:gateway`): the
-colons and the slash belong to the tag and do not change slot selection. An
-anonymous gateway subject is its client network too (`{sub:<net>}:rate`).
+colons and the slash belong to the tag and do not change slot selection. When a
+rate-limit policy charges an anonymous gateway request, its subject is the
+client network too (`{sub:<net>}:rate`).
 
 No key lists every session. A session's subject, refresh rotation and record
 share its `{s:<sid>}` tag and change together: registration, renewal, record

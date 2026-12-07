@@ -545,9 +545,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_file_operations() -> StoreResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let binary_path =
-            temp_dir.join(format!("test_store_{}.bin", chrono::Utc::now().timestamp()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_store_operations_{}", ulid::Ulid::generate()));
+        let binary_path = temp_dir.join("store.bin");
 
         // Create a store with some data
         let store = MemoryStore::new();
@@ -576,6 +576,7 @@ mod tests {
         // Verify simple export file exists
         assert!(MemoryStore::file_info(&simple_path).await?.is_some());
 
+        tokio::fs::remove_dir_all(&temp_dir).await?;
         Ok(())
     }
 

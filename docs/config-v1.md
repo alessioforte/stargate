@@ -255,16 +255,16 @@ binding and deadline with its runtime snapshot.
 Ingress is a flood defense: it cannot tell apart the users behind one address.
 Sharing capacity among them is the job of the limits that run after
 authentication: the `default` limit and `rate_limit`/`quota` policies count each
-authenticated subject or organization separately. A request without an
-authenticated subject is counted by its client network there too, so an
-anonymous route used by a whole office needs a `rate_limit` policy sized like
-ingress rather than a per-user `default`. Three fixed limits do not depend on
-this document: password attempts (20 failures per network in five minutes, see
-the [password login guard](#password-login-guard)), passwordless sign-in codes
-(30 requests per network in five minutes), and login MFA and step-up codes (10
-requests per user in five minutes, across networks and shared by the two flows;
-they do not consume the 30 passwordless codes per network, which only
-passwordless sign-in charges). See
+authenticated subject or organization separately. An anonymous request charges
+no implicit `default` limit: on a route without a `rate_limit` policy only
+ingress bounds its network, and a route that needs a tighter cap adds a
+`rate_limit` policy, which charges anonymous callers by client network. Three
+fixed limits do not depend on this document: password attempts (20 failures per
+network in five minutes, see the [password login guard](#password-login-guard)),
+passwordless sign-in codes (30 requests per network in five minutes), and login
+MFA and step-up codes (10 requests per user in five minutes, across networks and
+shared by the two flows; they do not consume the 30 passwordless codes per
+network, which only passwordless sign-in charges). See
 [Cluster sizing](sizing.md#limits-that-do-not-depend-on-the-configuration). A
 password attempt from a browser with a valid device cookie for the account
 counts towards neither the 20 per-network failures nor the account/network
@@ -1398,9 +1398,10 @@ http:
 
 Policy order in the runtime is fixed: auth, access control, rate limit, quota. The list on the router declares which policies apply.
 
-Gateway requests always run through rate-limit selection. If no router policy
-selects a limit, the gateway uses the named `default` limit. A router
-`rate_limit` policy is the resource-specific override:
+Gateway requests with a verified subject run through rate-limit selection. If no
+router policy selects a limit, the gateway uses the named `default` limit. A
+subject-scoped `rate_limit` policy is the resource-specific override and applies
+to anonymous callers too:
 
 ```yaml
 http:
@@ -1411,9 +1412,9 @@ http:
 ```
 
 Every supplied config must include `limits.default`, using GCRA or a positive,
-representable token bucket. The implicit resource check and the per-principal
-`/admin/*` limit select this default by name; deleting it is a compile error.
-Generated configs
+representable token bucket. The implicit resource check for a verified subject
+and the per-principal `/admin/*` limit select this default by name; deleting it
+is a compile error. Generated configs
 provide GCRA burst `100` replenishing one request per `1s`, alongside the separate
 mandatory ingress limit. There is no allow-on-missing or resource rate-limit
 disable switch. Rate policies must reference rate strategies, and quota policies
@@ -1421,13 +1422,17 @@ must reference `quota_tracker`.
 
 The mandatory ingress check is separate from this resource check: ingress
 counts the client network on every request before credential verification,
-regardless of any personal limit. On a router without policies the implicit
-`default` resource bucket is also keyed by client network. Logged-in users
-behind the same IPv4 address or configured IPv6 prefix therefore share that
-bucket (with the seed defaults, burst 100 and one request per second), in
-addition to ingress. It is not a personal allowance. Both traffic checks still
-access the state store and follow their traffic-limit failure settings; skipping
-credential verification does not disable them.
+regardless of any personal limit. An anonymous request on a router without a
+subject-scoped `rate_limit` policy charges no resource rate limit: only ingress
+bounds its network. A verified subject on such a router still charges the
+implicit `default` bucket, keyed by the subject. A subject-scoped `rate_limit`
+policy applies to any caller and keys an anonymous one by its client network. A
+policy with `scope: org` handles callers without an organization according to
+`on_missing` (see [Org-scoped limits](#org-scoped-limits)): `skip` leaves them
+with ingress alone, `ip_fallback` charges the organization's network bucket, and
+`deny` rejects them. Both traffic checks still access the state store and follow
+their traffic-limit failure settings; skipping credential verification does not
+disable ingress.
 
 Users and API keys identified through an attached policy can select a rate limit
 by setting `attrs.rate_limit` to a named limit. This overrides the implicit

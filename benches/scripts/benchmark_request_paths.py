@@ -30,10 +30,10 @@ POSTGRES_IMAGE = "postgres:17@sha256:3b0cda93be7c8dba2ed484d19393d93845dc3dafb88
 # Maximum Redis round trips one request may cost on each measured path.
 # docs/gateway-performance.md records the baseline these caps protect.
 ROUND_TRIP_CAPS = {
-    "anonymous": 2,
+    "anonymous": 1,
     "rate_limit": 2,
     "api_key": 3,
-    "quota": 3,
+    "quota": 2,
     "durable_quota": 3,
     "session": 3,
     "oauth": 4,

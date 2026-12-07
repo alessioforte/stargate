@@ -1,0 +1,11 @@
+# Files that require the native form browser check, using GitHub Actions path
+# globs. They cover the hosted auth app's pages, the response headers and origin
+# guard a native form depends on, and the provider endpoints the forms post to.
+.github/browser-forms/**
+.github/paths/browser-forms.txt
+.github/workflows/browser-forms.yml
+apps/auth/**
+src/api/apps/**
+src/api/oidc/**
+src/web/headers.rs
+src/web/origin.rs

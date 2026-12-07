@@ -134,7 +134,9 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   `IAM_HOSTS`, validated once at startup), and feature toggles (`features.rs`, below).
   Tests of process-wide state rerun one test of the binary through
   `conf::child_test::run`, which starts the child in its own empty working directory
-  (never the parent's `.stargate`, so no shared JWT keyring).
+  (never the parent's `.stargate`, so no shared JWT keyring) and fails unless the child
+  reports exactly one test, so a mistyped test path cannot pass on a child that ran
+  nothing.
 - `ctx/`: request metadata and ingress headers (`request.rs`), lazy GeoIP; signed-context
   drafts (`propagation.rs`) and audit/authorization projections (`adapters.rs`).
   `ctx/sign/`: internal-context signer runtime, `settings.rs`, `material.rs` key/JWKS
@@ -166,7 +168,18 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   seed URLs from `REDIS_URL`, discovers all nodes and routes to the master of each
   slot. `sentinel` resolves `REDIS_SENTINEL_MASTER` through the comma-separated
   `REDIS_SENTINEL_URLS`, verifies `ROLE` and closes every old-primary socket
-  when discovery changes primary. Reconnection and `READONLY` resolve again.
+  when discovery changes primary. Reconnection, `READONLY` and `NOREPLICAS` resolve again.
+  After first use, a shared monitor polls every Sentinel independently every 500 ms,
+  reusing one connection per seed until an error or timeout. It checks the address
+  and `SENTINEL master` configuration epoch so a stale minority cannot restore an
+  older primary. Discovery and the monitor accept a lower epoch only after a fresh
+  round where a majority of configured Sentinels replies with lower epochs and
+  none with an equal or higher epoch; missing seeds supply no vote. New data
+  sockets still require `ROLE`. New announcements close all old sockets before
+  a replacement opens. With the default 250 ms connect timeout, no new command goes
+  to the old primary after 750 ms from the first announcement, provided an updated
+  Sentinel answers within that timeout; the full poll shares it. For timeout T the
+  bound is max(500 ms, T) + T. Already dispatched commands retain their existing retry rules.
   While a primary opens, each Sentinel is polled about every 50 ms; another
   announced address cancels that opening. A failed address is tried only once
   per discovery pass.
@@ -182,7 +195,8 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   Node sockets use the same
   capability checks, TLS and credentials as standalone sockets. The positive
   `REDIS_CONNECT_TIMEOUT_MS` (default 250) bounds opening each socket, including
-  TCP, TLS and authentication; request budgets also include that wait. The response
+  TCP, TLS and authentication, and the entire Sentinel poll; request budgets
+  also include that wait. The response
   timeout remains 5s and also bounds cluster retries. Silent sockets are probed
   before reuse after a second without replies, and replaced if the probe fails or
   stays unanswered for another second. RESP3 disconnect notifications invalidate
@@ -371,7 +385,10 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    An unmatched request returns `404` without verifying credentials.
 4. Verify API key / JWT / OAuth token only when the router has policies that use
    identity (auth, access control, rate limit or quota). Routes with no policies
-   use an anonymous identity, including for upstream context and default limits.
+   use an anonymous identity, including for upstream context. An anonymous
+   request charges no subject rate limit unless its route carries a `rate_limit`
+   policy: only ingress bounds its network. A verified subject on a route
+   without one still charges the implicit `default` limit, keyed by the subject.
    The `token`, `access_token`, and `jwt` query parameters are read only when an
    attached `auth` policy sets `allow_query_token: true`.
 5. Apply route middlewares (path rewrite, preserve host, header transforms).
@@ -930,6 +947,10 @@ Signing keys (`src/iam/auth/jwt_keyring.rs`, `crates/jwt/src/keyring.rs`):
   first) and accepted for tokens with its `kid`. Verification picks the key by `kid`
   and uses that key's algorithm; unknown `kid` is rejected. Private/public pairs are
   probe-checked at load; inactive keys need only `public.pem`.
+- HMAC (`JWT_ALGORITHM=HS*`) without `JWT_SECRET` keeps its secret in
+  `.stargate/jwks/secret.key`. It is generated once, written in full to a staging file
+  and linked into place, so replicas starting together on a fresh keyring use the same
+  secret and nobody reads a partial file; an existing secret is never replaced.
 - First start generates `keys/<JWT_KID>/` (and `keys/<JWT_ID_TOKEN_KID>/`, RS256) only on
   a fresh keyring; afterwards a missing named key fails startup (no silent new keys).
   Each key is staged beside `keys/` and renamed into place, so nodes starting together
@@ -1302,7 +1323,7 @@ the same logical columns on PostgreSQL and SQLite.
 | `REDIS_SENTINEL_URLS` / `_MASTER` | - | Required Sentinel seed URLs and monitored service name in sentinel mode |
 | `REDIS_SENTINEL_USERNAME` / `_PASSWORD` / `_CA_FILE` | - | Separate Sentinel credentials and private TLS roots; CA requires rediss:// seeds |
 | `REDIS_URL` | redis://localhost:6379 | One endpoint, or comma-separated seed URLs in cluster mode; `rediss://` verifies TLS |
-| `REDIS_CONNECT_TIMEOUT_MS` | 250 | Positive milliseconds for each connection opening, TCP/TLS/authentication included; request budgets also apply |
+| `REDIS_CONNECT_TIMEOUT_MS` | 250 | Positive milliseconds for each connection opening (TCP/TLS/authentication) and the entire Sentinel poll; request budgets also apply |
 | `REDIS_KEY_PREFIX` | empty | Literal prefix before the `stargate:v1:` schema root, including limiter Lua keys; braces are rejected; excludes audit stream names. Coordinate changes across replicas (`docs/redis-keys.md`). |
 | `REDIS_POOL_SIZE` | 4 | Positive connections per Redis pool; invalid values stop startup |
 | `REDIS_USERNAME` / `REDIS_PASSWORD`                                                    | -                                      | Optional ACL credentials, passed without URL encoding; cannot be combined with URL credentials                                      |
@@ -1403,6 +1424,7 @@ creates.
 | `ci.yml` | Every pull request, weekly on `main` (Monday at 03:43 UTC), and as the reusable test job of `release.yml` (tags and manual release runs). |
 | `oidc-conformance.yml` | Every pull request and manual dispatch. The suite runs only when the changes match `.github/paths/oidc-conformance.txt`; otherwise the required `OIDC conformance` summary job reports success. |
 | `redis-failures.yml` | Every pull request and manual dispatch. The suites run only when the changes match `.github/paths/redis-failures.txt`; otherwise the required `Redis suites` summary job reports success. |
+| `browser-forms.yml` | Every pull request and manual dispatch. Headless Chromium drives the hosted auth app's native forms only when the changes match `.github/paths/browser-forms.txt`; otherwise the `Browser forms` summary job reports success. See `.github/browser-forms/README.md`. |
 | `dependency-audit.yml` | Daily at 04:17 UTC and manual dispatch: `cargo audit` and `.github/scripts/check-npm-audit.py` for `apps/auth`, `apps/console` and `apps/mail`. |
 | `release.yml` | Tags `v*.*.*` and manual dispatch. |
 
@@ -1806,7 +1828,9 @@ a new reusable primitive.
   keeps the quickstart and chart seeds equal to it; doc examples match) is burst 600,
   `replenish_1_per: 5ms` (200/s) per client network and plane: a flood defense
   sized for an office of 500 people behind one address, not a per-user share,
-  which the subject limits provide. Password attempts and passwordless codes keep
+  which the subject limits provide. An anonymous request on a route without a
+  `rate_limit` policy charges no other network limit, so ingress alone bounds it.
+  Password attempts and passwordless codes keep
   fixed per-network limits. Calculation and recomputation: `docs/sizing.md`,
   "Per-network limits".
 - `stargate.limits.store_errors` counts traffic limit failures by bounded `stargate.point`
