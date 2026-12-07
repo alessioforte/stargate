@@ -643,6 +643,127 @@ as the request-path workload. Set `STARGATE_BENCH_SECONDS=5` and
 `STARGATE_BENCH_WORKERS=16`. Alternate the toggles in the order above without
 rebuilding between runs. Its JSON retains raw probe/sweep intervals for audit.
 
+## Release profile and allocator short workloads (2026-12-07)
+
+These are short-load results, with the allocator choice still pending RSS,
+cold-build and image-size measurements. The experiment uses source `643a11f`,
+Rust 1.99.1 and native Linux arm64 executables on the Apple M1 Pro above. Docker
+Desktop supplies ten vCPUs and 8,214,786,048 bytes to its Linux VM. Client and
+gateway share the test process and its allocator, so these changes describe the
+whole workload process. They do not isolate production server CPU or memory.
+
+The runtime is Debian bookworm with glibc `2.36-9+deb12u14`; it is frozen
+separately from the compiler image. Backends use the request-path runner's
+pinned native Redis and PostgreSQL images, on a private Docker bridge. This
+Linux transport and libc differ from the historical macOS request-path table;
+compare candidates with their paired Linux controls, rather than subtracting
+those historical values. The absolute p99 ceilings remain listed in the JSON.
+
+A is the previous release profile (local ThinLTO only, sixteen codegen units)
+and B enables cross-crate `lto = "thin"` with `codegen-units = 1`, retaining
+unwinding. Cargo documents the distinction between local and cross-crate
+optimization in its [LTO profile reference](https://doc.rust-lang.org/cargo/reference/profiles.html#lto).
+Allocator comparisons then use the optimized glibc build as A and mimalloc,
+jemalloc or mimalloc secure as B. Targets and frozen binaries are
+separate for every variant. Each comparison has six A/B pairs, in three ABBA
+blocks; the previous and optimized glibc controls each have three A/A pairs in
+the same quiet session. All sixty runs completed: 45,970,140 successful requests,
+zero failures, and starting one-minute loads from 3.382 to 3.998. The runner
+waited between runs whenever load reached four; no wait reached five minutes.
+Every path retained its Redis round-trip cap.
+
+Each run uses the baseline's seven paths, five seconds per path and sixteen
+closed-loop clients on a two-worker Tokio runtime. Responses are empty local
+200s. Credentials last three hours to cover the later sustained workload;
+that changes no authentication checks. Only Rust allocations use the selected
+global allocator; native libraries keep their existing allocation paths.
+
+The candidates are `mimalloc 0.1.52` / `libmimalloc-sys 0.1.49` (native 3.3.2,
+`MI_SECURE=4` for the secure build), and `tikv-jemallocator 0.8.0` /
+`tikv-jemalloc-sys 0.8.0` (native 5.4.0-1, commit `27ab18cd`). The
+[jemalloc upstream](https://github.com/jemalloc/jemalloc) and
+[TiKV wrapper](https://github.com/tikv/jemallocator) were active when checked on
+7 December; neither repository was archived. Use the locked versions and native
+revision above when interpreting the numbers.
+
+[The JSON summary](gateway-profiles/2026-12-07/release-allocators-short.json)
+contains each run's load, binary hashes, counts and percentiles, the six paired
+changes, three-pair noise bounds and absolute candidate medians. Raw logs remain
+with the experiment recordings.
+
+In each table, absolute figures are medians of the six paired A or B runs.
+Changes are medians of the six percentage differences, rather than percentages
+computed from the two absolute medians. A/A bounds are maximum absolute paired
+changes. Negative latency and positive throughput changes improve the result.
+A regression means median worsening exceeds that bound, or every A/B pair
+worsens; the same rule is checked for p50 as well as p99 and throughput.
+
+### Thin LTO and one codegen unit
+
+| Path | A req/s; p50 / p99 ms | B req/s; p50 / p99 ms | p99 change | req/s change | A/A p99 / req/s bound |
+|:--|--:|--:|--:|--:|--:|
+| `anonymous` | 32,130; 0.477 / 0.877 | 33,229; 0.464 / 0.829 | -2.07% | +1.88% | 3.25% / 2.07% |
+| `api_key` | 19,926; 0.777 / 1.322 | 21,005; 0.739 / 1.253 | -4.19% | +5.25% | 2.06% / 0.50% |
+| `session` | 17,465; 0.893 / 1.444 | 18,164; 0.856 / 1.416 | -3.77% | +4.68% | 1.76% / 0.92% |
+| `oauth` | 14,573; 1.073 / 1.701 | 15,407; 1.016 / 1.608 | -5.79% | +5.41% | 4.88% / 1.45% |
+| `rate_limit` | 22,836; 0.678 / 1.175 | 23,776; 0.654 / 1.113 | -4.05% | +3.89% | 3.07% / 1.27% |
+| `quota` | 22,792; 0.680 / 1.171 | 23,664; 0.657 / 1.118 | -3.81% | +3.43% | 5.15% / 1.25% |
+| `durable_quota` | 18,412; 0.832 / 1.705 | 19,450; 0.795 / 1.432 | -11.49% | +4.71% | 7.21% / 2.75% |
+
+### mimalloc
+
+| Path | A req/s; p50 / p99 ms | B req/s; p50 / p99 ms | p99 change | req/s change | A/A p99 / req/s bound |
+|:--|--:|--:|--:|--:|--:|
+| `anonymous` | 33,290; 0.463 / 0.825 | 33,263; 0.464 / 0.829 | +0.58% | -0.36% | 4.73% / 1.56% |
+| `api_key` | 20,865; 0.743 / 1.265 | 21,544; 0.717 / 1.222 | -1.29% | +2.70% | 7.99% / 2.51% |
+| `session` | 18,173; 0.855 / 1.410 | 18,736; 0.829 / 1.373 | -3.37% | +3.08% | 5.29% / 1.56% |
+| `oauth` | 15,248; 1.020 / 1.649 | 15,809; 0.981 / 1.572 | -5.08% | +4.30% | 4.74% / 1.73% |
+| `rate_limit` | 23,518; 0.657 / 1.133 | 24,374; 0.637 / 1.085 | -3.82% | +3.11% | 4.11% / 0.32% |
+| `quota` | 23,388; 0.662 / 1.144 | 24,296; 0.639 / 1.090 | -4.32% | +3.55% | 4.37% / 1.25% |
+| `durable_quota` | 19,286; 0.799 / 1.470 | 20,262; 0.752 / 1.387 | -5.01% | +5.24% | 6.59% / 2.27% |
+
+### jemalloc
+
+| Path | A req/s; p50 / p99 ms | B req/s; p50 / p99 ms | p99 change | req/s change | A/A p99 / req/s bound |
+|:--|--:|--:|--:|--:|--:|
+| `anonymous` | 33,057; 0.466 / 0.843 | 34,328; 0.451 / 0.779 | -8.05% | +4.46% | 4.73% / 1.56% |
+| `api_key` | 20,849; 0.743 / 1.270 | 21,986; 0.705 / 1.166 | -9.45% | +5.39% | 7.99% / 2.51% |
+| `session` | 18,086; 0.857 / 1.446 | 19,052; 0.823 / 1.297 | -9.10% | +4.62% | 5.29% / 1.56% |
+| `oauth` | 15,429; 1.013 / 1.610 | 15,940; 0.981 / 1.516 | -6.71% | +3.81% | 4.74% / 1.73% |
+| `rate_limit` | 23,724; 0.655 / 1.113 | 24,692; 0.631 / 1.043 | -6.45% | +4.17% | 4.11% / 0.32% |
+| `quota` | 23,689; 0.656 / 1.118 | 24,665; 0.633 / 1.047 | -6.35% | +4.16% | 4.37% / 1.25% |
+| `durable_quota` | 19,319; 0.798 / 1.469 | 20,912; 0.739 / 1.323 | -9.81% | +8.71% | 6.59% / 2.27% |
+
+### mimalloc secure
+
+| Path | A req/s; p50 / p99 ms | B req/s; p50 / p99 ms | p99 change | req/s change | A/A p99 / req/s bound |
+|:--|--:|--:|--:|--:|--:|
+| `anonymous` | 33,173; 0.464 / 0.839 | 31,687; 0.486 / 0.865 | +2.23% | -3.98% | 4.73% / 1.56% |
+| `api_key` | 21,007; 0.738 / 1.273 | 20,092; 0.770 / 1.307 | +0.75% | -3.42% | 7.99% / 2.51% |
+| `session` | 18,319; 0.849 / 1.410 | 17,426; 0.892 / 1.471 | +4.69% | -4.90% | 5.29% / 1.56% |
+| `oauth` | 15,337; 1.017 / 1.647 | 14,742; 1.055 / 1.694 | +4.04% | -4.05% | 4.74% / 1.73% |
+| `rate_limit` | 23,764; 0.653 / 1.126 | 22,650; 0.685 / 1.176 | +4.35% | -4.60% | 4.11% / 0.32% |
+| `quota` | 23,846; 0.652 / 1.111 | 22,665; 0.685 / 1.180 | +5.21% | -5.24% | 4.37% / 1.25% |
+| `durable_quota` | 19,371; 0.796 / 1.449 | 19,037; 0.804 / 1.522 | +3.68% | -1.62% | 6.59% / 2.27% |
+
+Thin LTO produces no relative regression in these paths. API-key and OAuth
+throughput improve by 5.25% and 5.41%; durable-quota p99 improves by 11.49%.
+The allocator comparisons also find no relative regression for ordinary
+mimalloc or jemalloc. Ordinary mimalloc crosses the five-percent gate on OAuth
+p99 (-5.08%) and durable-quota throughput (+5.24%). Jemalloc p99 improves by
+6.35–9.81% across all seven paths, beyond the corresponding A/A bounds; its
+throughput changes are +3.81–8.71%.
+
+Mimalloc secure crosses no five-percent improvement gate and lowers throughput
+in every path. All seven paths meet a throughput regression rule, including the
+all-six-pairs rule where applicable. Its candidate p99 medians still satisfy
+the numerical absolute ceilings; that does not remove the relative regressions.
+No allocator is selected from these short runs alone. The three ordinary
+variants still need their one-hour RSS and load-decline measurements, cold
+compilation costs and final image sizes before applying the complete selection
+rule. These are measurements of the pinned Linux test workload, rather than a
+performance guarantee for another architecture or deployment.
+
 ## Sustained bounded work
 
 Fifteen seconds per case, one continuous process:
