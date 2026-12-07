@@ -18,16 +18,18 @@ def sample(name, at, done, status=200, **extra):
 
 
 class FailoverWindowsTest(unittest.TestCase):
-    def windows(self, samples):
-        with patch.object(bench.time, "monotonic", return_value=15):
-            return bench.failover_windows(samples, 9, 10, 10.8, 12)
+    def windows(self, samples, reference=None, now=16.2):
+        with patch.object(bench.time, "monotonic", return_value=now):
+            return bench.failover_windows(
+                samples, 9, 10, 10.8, 11.0, reference
+            )
 
     def test_security_reads_completing_after_promotion_keep_their_budget_checks(self):
         samples = [
             sample(name, 10.4, 11.4, 503, retry_after="10")
             for name in ("profile", "jwt", "api_key", "oauth", "userinfo")
         ]
-        _, during, disturbed, _ = self.windows(samples)
+        _, during, _, disturbed, _ = self.windows(samples)
         self.assertEqual(during, samples)
         self.assertEqual(disturbed, samples)
         self.assertTrue(all(bench.failover_sample(item) for item in during))
@@ -37,7 +39,7 @@ class FailoverWindowsTest(unittest.TestCase):
 
     def test_public_crossing_promotion_keeps_the_transition_check(self):
         mixed = sample("public", 10.6, 10.85, quota=False)
-        _, during, disturbed, _ = self.windows([mixed])
+        _, during, _, disturbed, _ = self.windows([mixed])
         self.assertEqual(during, [])
         self.assertEqual(disturbed, [mixed])
         self.assertTrue(bench.promotion_sample(mixed))
@@ -48,12 +50,37 @@ class FailoverWindowsTest(unittest.TestCase):
         inside = sample("public", 10.4, 10.5)
         self.assertEqual(self.windows(outside + [inside])[1], [inside])
 
+    def test_documented_failures_are_accepted_until_the_recovery_bound(self):
+        transient = sample(
+            "deny", 11.0, 11.1, 503, retry_after="10",
+            code="gateway.limiter_unavailable",
+        )
+        windows = self.windows([transient])
+        self.assertEqual(windows[2], [transient])
+        self.assertEqual(windows[4], [])
+        self.assertTrue(bench.promotion_sample(transient))
+        self.assertFalse(bench.healthy_sample(transient))
+
+    def test_failures_after_the_recovery_bound_are_rejected(self):
+        late = sample("api_key", 15.9, 16.0, 500)
+        windows = self.windows([late])
+        self.assertEqual(windows[2], [])
+        self.assertEqual(windows[4], [late])
+        self.assertFalse(bench.healthy_sample(late))
+
+    def test_the_bound_runs_from_the_sentinel_announcement(self):
+        announced = sample("profile", 11.6, 11.7, 503, retry_after="10")
+        healed = sample("profile", 16.6, 16.65)
+        windows = self.windows([announced, healed], reference=11.5, now=16.7)
+        self.assertEqual(windows[2], [announced])
+        self.assertEqual(windows[4], [healed])
+
     def test_before_and_after_still_require_healthy_responses(self):
         before = sample("profile", 9.5, 9.6, 401)
-        after = sample("api_key", 12.4, 12.5, 500)
+        after = sample("api_key", 15.9, 16.0, 500)
         windows = self.windows([before, after])
         self.assertEqual(windows[0], [before])
-        self.assertEqual(windows[3], [after])
+        self.assertEqual(windows[4], [after])
         self.assertFalse(bench.healthy_sample(before))
         self.assertFalse(bench.healthy_sample(after))
 
