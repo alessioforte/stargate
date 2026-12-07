@@ -476,6 +476,166 @@ changed settings explicitly with `--env NAME=value`; omit empty assignments.
 Decode frame/backtrace references in the exported XML, reverse leaf-to-root
 stacks, and sum each row's sample weight before rendering the flamegraph.
 
+## Allocation profiles of the request paths (2026-12-07)
+
+All seven paths were captured separately on edge and cluster using Instruments
+Allocations 27.2, with the same machine, native backend images, 16 clients and
+HS256 fixtures as the CPU profiles. Each workload lasts five seconds. Source
+revision `b3c9199` adds admin-query work and the full-store diagnostic to the
+CPU-profile revision; the gateway verification path retains the same logic.
+Every request succeeded, every run started with load below 4, and cluster
+round-trip caps held. Optimization and allocator settings remained unchanged.
+Copies of the diagnostic binaries were ad hoc signed with `get-task-allow`;
+this allowed recording without changing machine-wide security settings.
+
+The recorded trace keeps allocations that are later freed. For analysis,
+Instruments' living-objects-only display filter was disabled on copies of the
+capture bundles. Original recordings remain intact. Each flamegraph uses a
+requested one-second interior selection, beginning three seconds before the
+recording's end, to exclude fixture initialization and teardown. It weights
+each exported heap allocation once. Anonymous VM mappings are excluded from
+these graphs; their backing bytes must not be added to heap block sizes.
+The [allocation data](gateway-profiles/2026-12-07/allocations.json) retain the
+requested selection, emitted timestamp range, visible caller scopes, full
+five-second-capture heap statistics, hashes and starting loads.
+
+The capture includes the benchmark client and server. Native logging changes
+scheduling and can introduce long pauses: the edge anonymous capture's
+maximum request duration was 1.664 seconds, despite millisecond p99 under the
+same instrumentation. Its interior selection emitted only 18,834 allocations.
+These are call-site diagnostics; allocation-profile latency and throughput
+must not be compared to the uninstrumented sweep runs. Counts below describe
+the exported selections, not an allocation budget per production request.
+Native stack-depth limits and inlining also constrain caller attribution.
+
+| Profile | Path / allocation-count flamegraph | Heap allocations in selection | Heap MiB in selection | JWT events | Key events | Limit-header events |
+|:--|:--|--:|--:|--:|--:|--:|
+| edge | [anonymous](gateway-profiles/2026-12-07/edge-anonymous-allocations.svg) | 18,834 | 9.6 | 0.00% | 8.67% | 11.79% |
+| edge | [api_key](gateway-profiles/2026-12-07/edge-api_key-allocations.svg) | 1,525,854 | 675.2 | 0.00% | 12.09% | 10.08% |
+| edge | [session](gateway-profiles/2026-12-07/edge-session-allocations.svg) | 1,289,039 | 499.1 | 14.48% | 14.47% | 8.35% |
+| edge | [oauth](gateway-profiles/2026-12-07/edge-oauth-allocations.svg) | 1,224,721 | 393.1 | 25.62% | 14.12% | 6.62% |
+| edge | [rate_limit](gateway-profiles/2026-12-07/edge-rate_limit-allocations.svg) | 1,250,488 | 619.6 | 0.00% | 8.41% | 11.47% |
+| edge | [quota](gateway-profiles/2026-12-07/edge-quota-allocations.svg) | 1,465,484 | 582.6 | 0.00% | 9.10% | 18.20% |
+| edge | [durable_quota](gateway-profiles/2026-12-07/edge-durable_quota-allocations.svg) | 1,413,431 | 521.7 | 0.00% | 12.45% | 16.60% |
+| cluster | [anonymous](gateway-profiles/2026-12-07/cluster-anonymous-allocations.svg) | 891,308 | 471.4 | 0.00% | 7.22% | 9.84% |
+| cluster | [api_key](gateway-profiles/2026-12-07/cluster-api_key-allocations.svg) | 943,200 | 434.7 | 0.00% | 9.72% | 8.11% |
+| cluster | [session](gateway-profiles/2026-12-07/cluster-session-allocations.svg) | 1,024,423 | 422.7 | 12.00% | 11.98% | 6.91% |
+| cluster | [oauth](gateway-profiles/2026-12-07/cluster-oauth-allocations.svg) | 1,061,985 | 372.3 | 21.19% | 11.68% | 5.47% |
+| cluster | [rate_limit](gateway-profiles/2026-12-07/cluster-rate_limit-allocations.svg) | 1,029,546 | 531.6 | 0.00% | 7.03% | 9.59% |
+| cluster | [quota](gateway-profiles/2026-12-07/cluster-quota-allocations.svg) | 1,000,946 | 422.6 | 0.00% | 7.55% | 15.11% |
+| cluster | [durable_quota](gateway-profiles/2026-12-07/cluster-durable_quota-allocations.svg) | 1,039,144 | 409.6 | 0.00% | 10.48% | 13.98% |
+
+JWT, keys and headers use the same visible caller-scope definitions as the CPU
+table. The event shares support the proposed focus on duplicate bearer
+verification, repeated key construction and limit-header construction. A
+reduction in event count is distinct from a reduction in allocated bytes or
+CPU time; the CPU-based conditional estimates above remain the gain model.
+Large HTTP-buffer allocations include client work and need an external driver
+before they can justify a server transport optimization. Retained bytes from
+these short captures do not establish the absence of a long-lived leak.
+
+To reproduce the analysis, retain freed allocation events in the Allocations
+template, select all created objects rather than only living objects, and
+export the Allocations List with backtraces. This requires an Instruments
+version that exports those backtraces (see the
+[Xcode 27 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes)).
+The analysis copies here change only the saved living-objects-only display
+setting; they add no recording events. For an interior selection beginning at three seconds:
+
+```bash
+xcrun xctrace export --input analysis-copy.trace --output allocations.xml \
+  --xpath '/trace-toc/run[@number="1"]/tracks/track[@name="Allocations"]/details/detail[@name="Allocations List"]' \
+  --time-start 3s --duration 1s
+xcrun xctrace export --input original.trace --output heap-totals.xml \
+  --xpath '/trace-toc/run[@number="1"]/tracks/track[@name="Allocations"]/details/detail[@name="Statistics"]'
+```
+
+Resolve frame references, demangle Rust symbols, reverse each leaf-to-root
+backtrace and aggregate one count per exported heap allocation. Keep rounded
+block-size weights separate from count weights and preserve full-capture
+statistics separately from the interior selection. Raw traces and XML remain
+private because their environment metadata includes synthetic credentials and
+local paths; the published figures contain symbols and aggregate counters.
+
+## Full edge store and periodic sweep (2026-12-07)
+
+The existing one-second sweep was measured against the same frozen edge test
+binary with that sweep disabled. A is the diagnostic control without sweeping;
+B runs `MemoryStore::sweep` once per second through `spawn_blocking`, as the
+application worker does. Each process fills the configured 256 MiB budget until
+`StoreError::Full`, then frees and recounts only 64 KiB for traffic-key recreation.
+Half the filler entries are 64-byte strings, a quarter are 1024-byte strings,
+and a quarter are hashes with four 32-byte fields. Filler entries have no TTL;
+this isolates a full scan of retained state rather than expiration churn.
+
+Each process warms all seven paths, then runs each for five seconds with 16
+clients. Six A/B pairs follow ABBA order; three A/A pairs in the same quiet
+window measure noise. All 18 processes started with one-minute load below 4,
+and every request succeeded. The binary source revision was `b3c9199`, with
+normal release optimization/allocator settings and debug symbols. Both modes
+use the identical binary; only the diagnostic sweep toggle differs.
+
+The median of the completed sweeps is **48.39 ms**, maximum **81.37 ms**. At a
+one-second cadence the median wall duration occupies 4.84% of the interval.
+It holds shard write locks in succession rather than locking the entire map
+for that duration. A separate native thread probes read-lock acquisition on
+256 filler keys across the map, once per millisecond. Its timing includes
+lookup, hashing and scheduler delays, so it bounds the observed read-lock wait rather than
+isolating time inside the lock implementation. Its distribution is distinct
+from the gateway requests' key distribution and transaction-mutex wait.
+
+For sweep-overlapping probes, the median per-run p99 ranges from **0.011 to
+0.399 ms** across paths. The largest observed probe was **2.053 ms**. For
+requests whose measured lifetime overlaps a sweep, median per-run p99 is
+**0.998–1.337 ms**, compared with **0.586–0.831 ms** for the complete B runs.
+An overlap subset naturally selects some longer requests; these figures
+characterize the subset and do not alone establish causation.
+
+| Path | B p99 ms | Overlap p99 ms | Paired p99 delta | A/A p99 noise max | Paired throughput delta | A/A throughput noise max | p99 regression rule |
+|:--|--:|--:|--:|--:|--:|--:|:--|
+| anonymous | 0.586 | 0.998 | +1.18% | 9.15% | +3.42% | 2.74% | not detected |
+| api_key | 0.650 | 1.030 | +2.34% | 4.70% | +1.53% | 0.83% | not detected |
+| session | 0.737 | 1.191 | +5.75% | 14.87% | -1.78% | 5.30% | yes (6/6 worse) |
+| oauth | 0.797 | 1.337 | -0.13% | 8.52% | -0.32% | 3.61% | not detected |
+| rate_limit | 0.590 | 0.998 | +3.51% | 9.87% | +2.10% | 3.65% | not detected |
+| quota | 0.643 | 1.074 | +1.36% | 13.75% | +0.73% | 5.75% | not detected |
+| durable_quota | 0.831 | 1.148 | +5.80% | 5.82% | -0.66% | 2.29% | not detected |
+
+Paired deltas are medians of `(B/A - 1) × 100`, and noise is the largest absolute
+A/A delta for that path. The rule flags a regression when the median worsening
+exceeds A/A noise, or every one of the six A/B pairs worsens. **Session p99
+worsens in all six pairs**, despite its median delta falling inside the A/A
+noise envelope. Other paths meet neither p99 rule; this does not establish
+zero impact. No path meets the throughput-regression rule. These results
+measure the cost of the existing sweep in this workload; they are not an
+absolute deployment latency guarantee.
+
+The actual `/admin/health` handler reports about **255.94 MiB** after headroom
+is reserved. RSS immediately after filling is **404.38–418.84 MiB**: median
+RSS/estimate **1.596**, range **1.580–1.637**. Subtracting RSS measured after
+warmup but before filling gives a median incremental-RSS/estimate ratio of
+**1.496**, range **1.479–1.536**. Whole-process RSS includes the benchmark client,
+server, SQL pool, code and allocator state. Neither ratio estimates allocator
+fragmentation alone, and neither is a universal multiplier. A 256 MiB store
+budget is not a 256 MiB process-memory cap.
+
+The [complete pair data and starting loads](gateway-profiles/2026-12-07/sweep.json)
+include all six A/B and three A/A pairs per path, throughput, overlap/probe
+statistics, RSS and individual sweep durations. No runtime optimization was
+made from this result. The next store experiment should bound work under each
+shard lock and avoid remeasuring every retained value each second, while
+preserving expiration, capacity and transaction guarantees. Its initial target
+is to remove the observed session-tail cost; the present data cannot predict
+a gain for a specific implementation.
+
+The full-store diagnostic is opt-in. Run the frozen
+`gate::tests::paths::edge_request_path_workload` test with
+`STARGATE_BENCH_FULL_STORE=1`, `STARGATE_BENCH_MANUAL_SWEEP=1`, and
+`STARGATE_BENCH_SWEEP=off` or `on`, retaining the same isolated JWT/data settings
+as the request-path workload. Set `STARGATE_BENCH_SECONDS=5` and
+`STARGATE_BENCH_WORKERS=16`. Alternate the toggles in the order above without
+rebuilding between runs. Its JSON retains raw probe/sweep intervals for audit.
+
 ## Sustained bounded work
 
 Fifteen seconds per case, one continuous process:
