@@ -1,6 +1,7 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Utc};
 use db::ent::{Credential, CredentialType, User};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -57,20 +58,33 @@ pub(crate) async fn maybe_password_expired_response(
     // A reset can land after the password was verified: it consumes the
     // pending change-password request and writes the new credential. Issuing
     // the token here would then recreate the request the reset consumed, and
-    // whoever knows the old password could set a new one. Emit it only while
-    // the credential is still the one the password was checked against.
-    let still_current = password_credential(user)
-        .await?
-        .is_some_and(|current| current.updated_at == changed_at);
-    if !still_current {
-        return Err(ErrorResponse::new(ErrorCode::AuthInvalidCredentials));
-    }
-    generation.check(&user.id).await?;
+    // whoever knows the old password could set a new one. Emit a token only
+    // while the credential and generation are those the login authenticated.
+    ensure_login_is_current(user, changed_at, generation).await?;
 
     // Reuse a pending change-password request when one exists (e.g. from the
     // forgot flow) so the emailed link stays valid; issuing the token renews
     // it, so `expires_in_secs` holds for the request too.
     let sid = pwd::reset::issue_change_password_request(&user.email, None).await?;
+
+    #[cfg(test)]
+    crate::iam::sess::test_support::pause_at(
+        crate::iam::sess::test_support::Stage::PasswordRequestIssued,
+    )
+    .await;
+
+    // The reset deletes the request again after committing the credential; a
+    // login that runs between its first deletion and that commit recreates the
+    // request right here. Recheck after issuing, so a reset that committed in
+    // the meantime leaves neither a token nor its fresh request behind. The
+    // only remaining window is a crash between that commit and the reset's
+    // second deletion, until this request expires.
+    if let Err(error) = ensure_login_is_current(user, changed_at, generation).await {
+        if error.code == ErrorCode::AuthInvalidCredentials {
+            pwd::reset::delete_change_password_request(&user.email).await?;
+        }
+        return Err(error);
+    }
 
     let claim = jwt::Claims::default()
         .sub_id(user.id.clone())
@@ -95,4 +109,21 @@ async fn password_credential(user: &User) -> Result<Option<Credential>, ErrorRes
     crate::data::db::get_credential(&user.id, CredentialType::Password)
         .await
         .map_err(ErrorResponse::internal)
+}
+
+/// Whether the password credential and the login generation are still the
+/// values the login authenticated. A changed value answers invalid credentials
+/// so no caller can pair an old password with a new reset request.
+async fn ensure_login_is_current(
+    user: &User,
+    changed_at: DateTime<Utc>,
+    generation: &LoginGeneration,
+) -> Result<(), ErrorResponse> {
+    let unchanged = password_credential(user)
+        .await?
+        .is_some_and(|current| current.updated_at == changed_at);
+    if !unchanged {
+        return Err(ErrorResponse::new(ErrorCode::AuthInvalidCredentials));
+    }
+    generation.check(&user.id).await
 }

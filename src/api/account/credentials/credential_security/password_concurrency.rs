@@ -5,18 +5,22 @@ use crate::iam::sess::test_support::{Pause, Stage};
 
 const OLD_PASSWORD: &str = "Previous-Passw0rd!17";
 
-async fn reset_password(user: &User) {
+async fn change_password_request_token(user: &User) -> String {
     let sid = pwd::reset::issue_change_password_request(&user.email, None)
         .await
         .unwrap();
-    let token = jwt_config()
+    jwt_config()
         .generate_password_reset_token(
             jwt::Claims::default()
                 .sub_id(user.id.clone())
                 .email(user.email.clone())
                 .sid(sid),
         )
-        .unwrap();
+        .unwrap()
+}
+
+async fn reset_password(user: &User) {
+    let token = change_password_request_token(user).await;
     let _ = put_credentials(request(
         "/account/credentials",
         json!({"token": token, "password": PASSWORD}),
@@ -316,6 +320,91 @@ async fn expired_password_mfa_completion_after_reset_issues_no_token(hash: &str)
     );
 }
 
+async fn expired_password_login_during_reset_issues_no_usable_token(hash: &str) {
+    let user = create_user_with_password_hash(hash).await;
+    expire_password(&user).await;
+    let ip = "2001:db8:32::1";
+    let token = change_password_request_token(&user).await;
+    let pause = Pause::new(Stage::ResetRequestConsumed);
+    // The reset consumes the pending request and then waits before committing
+    // the new credential.
+    let reset = pause.scope(put_credentials(request(
+        "/account/credentials",
+        json!({"token": token, "password": PASSWORD}),
+    )));
+    let login = async {
+        pause.wait().await;
+        let response = post_login(login_request(
+            ip,
+            "/account/login",
+            json!({"username": user.email, "password": OLD_PASSWORD}),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let bytes = axum::body::to_bytes(response.into_body(), 32 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        let token = body["resetToken"].as_str().unwrap().to_string();
+        pause.resume();
+        token
+    };
+    let (reset, token) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(reset, login)
+    })
+    .await
+    .expect("password reset reached its concurrency barrier");
+    let _ = reset.unwrap();
+    // The reset deletes the request the login recreated after its own
+    // consumption, so the token the login returned no longer changes anything.
+    assert!(
+        pwd::reset::get_change_password_request(&user.email)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let error = put_credentials(request(
+        "/account/credentials",
+        json!({"token": token, "password": "Another-Passw0rd!42"}),
+    ))
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::PasswordResetRequestInvalid);
+}
+
+async fn reset_after_request_renewal_issues_no_token(hash: &str) {
+    let user = create_user_with_password_hash(hash).await;
+    expire_password(&user).await;
+    let ip = "2001:db8:33::1";
+    let pause = Pause::new(Stage::PasswordRequestIssued);
+    let login = pause.scope(post_login(login_request(
+        ip,
+        "/account/login",
+        json!({"username": user.email, "password": OLD_PASSWORD}),
+    )));
+    // The reset completes while the login has already renewed the request but
+    // has not signed its token yet.
+    let reset = async {
+        pause.wait().await;
+        reset_password(&user).await;
+        pause.resume();
+    };
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(login, reset)
+    })
+    .await
+    .expect("expired-password login reached its concurrency barrier");
+    assert_eq!(result.unwrap_err().code, ErrorCode::AuthInvalidCredentials);
+    assert_no_login(&user, ip).await;
+    assert!(
+        pwd::reset::get_change_password_request(&user.email)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
 async fn changed_credential_without_generation_change_issues_no_token(hash: &str) {
     let user = create_user_with_password_hash(hash).await;
     expire_password(&user).await;
@@ -351,6 +440,8 @@ async fn suite() {
     json_and_form_races(&hash).await;
     mfa_races(&hash).await;
     expired_password_login_after_reset_issues_no_token(&hash).await;
+    expired_password_login_during_reset_issues_no_usable_token(&hash).await;
+    reset_after_request_renewal_issues_no_token(&hash).await;
     expired_password_mfa_completion_after_reset_issues_no_token(&hash).await;
     changed_credential_without_generation_change_issues_no_token(&hash).await;
     // The generation survives every revocation and cannot return to absence.
