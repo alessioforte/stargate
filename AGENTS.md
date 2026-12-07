@@ -1677,16 +1677,21 @@ guard; unresponsive peers log at debug level.
 
 Stack (console/auth): React 19, Vite, TypeScript, Mantine v9
 (`@mantine/core|form|hooks|notifications`), Zustand v5, react-router v7, axios,
-react-icons (console also `@tanstack/react-table`). Path alias `@/*` maps to the
-app root (`@/services`, `@/store`, `@/components`, `@/i18n`, `@/lib`). Build-time
-API base URL comes from `VITE_API_URL` (empty = same origin); the Console's
-identity-plane calls (OAuth endpoints, `/i18n`, `/account/profile`) use
-`VITE_ISSUER_URL` (default: the same URL), so they stay on the issuer while
-`/admin` is called on the Console's own origin. `CONSOLE_PUBLIC_URL` matches
-the Console's origin. The Console keeps the access token only in memory; the
-refresh token and the ID token live in the tab's `sessionStorage`, and a reload
-renews the access token with the refresh token. The server answers both apps
-with a Content-Security-Policy limited to their build and API origins, plus
+react-icons (console also `@tanstack/react-table`). Path alias `@/*` maps to
+the app root (`@/services`, `@/store`, `@/components`, `@/i18n`, `@/lib`). The
+Console embeds no deployment URLs: before its first call it reads
+`<CONSOLE_APP_BASE_PATH>/config.json` (served `no-cache` by
+`src/api/apps/console.rs`), which publishes the issuer, the hosted auth app
+URL, the Console OAuth client ID, and its callback from `OAUTH_BASE_URL` /
+`AUTH_PUBLIC_BASE_URL` / `CONSOLE_PUBLIC_URL` / `CONSOLE_OAUTH_*`. The
+identity-plane calls (OAuth endpoints, `/i18n`, `/account/profile`) use that
+issuer, so they stay on the issuer while `/admin` is called on the origin that
+served the Console; one image serves a single-origin and a split-origin
+deployment. The auth app keeps its build-time `VITE_API_URL` (empty = same
+origin). The Console keeps the access token only in memory; the refresh token
+and the ID token live in the tab's `sessionStorage`, and a reload renews the
+access token with the refresh token. The server answers both apps
+with a Content-Security-Policy limited to their own and API origins, plus
 `Referrer-Policy: strict-origin` (paths and queries never leave the origin),
 `Permissions-Policy` and `Cross-Origin-Opener-Policy: same-origin`. The auth
 app's policy leaves `form-action` unrestricted because its native forms are
