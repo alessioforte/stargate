@@ -205,12 +205,22 @@ async fn reset_revokes_every_session(expired: bool) {
         )
         .await
         .unwrap();
-        let mut credential = crate::data::db::get_credential(&user.id, CredentialType::Password)
+        let updated_at = chrono::Utc::now() - chrono::Duration::days(2);
+        assert_eq!(
+            crate::data::db::service()
+                .set_credential_updated_at(&user.id, updated_at)
+                .await
+                .unwrap(),
+            1
+        );
+        let credential = crate::data::db::get_credential(&user.id, CredentialType::Password)
             .await
             .unwrap()
             .unwrap();
-        credential.updated_at = chrono::Utc::now() - chrono::Duration::days(2);
-        let response = maybe_password_expired_response(&user, Some(&credential))
+        let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id)
+            .await
+            .unwrap();
+        let response = maybe_password_expired_response(&user, Some(&credential), &generation)
             .await
             .unwrap()
             .unwrap();
