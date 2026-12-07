@@ -392,33 +392,34 @@ The release builds retained their normal optimization and allocator settings;
 remaining application addresses resolved offline against matching dSYMs.
 Linker-folded symbols remain unattributed: their leaf samples account for
 0.9–1.1% of cluster CPU and 1.8–2.1% of edge CPU. This is different from the
-fraction of stacks that contain at least one folded caller. SVG widths count
-inclusive 1 ms CPU samples; hover over frames for complete names. Broad
-asynchronous ancestors include their descendants and must not be added together.
+fraction of stacks that contain at least one folded caller. Flamegraph widths
+count inclusive 1 ms CPU samples. Broad asynchronous ancestors include their
+descendants and must not be added together. The flamegraphs are retained with
+the measurement recordings outside the repository.
 
-The table links the full process flamegraphs. JWT is the union of stacks in
+The table summarizes the full process profiles. JWT is the union of stacks in
 `jsonwebtoken` decoding or `JwtConfig` verification; keys covers state-key
 construction; headers covers `insert_limit_headers`. These scopes may overlap.
 CPU seconds are summed samples across threads, rather than elapsed wall time.
 The [machine-readable summary](gateway-profiles/2026-12-06/summary.json) also
 records the starting loads, successful request counts and binary hashes.
 
-| Profile | Path / flamegraph | CPU seconds | JWT % | Keys % | Limit headers % |
+| Profile | Path | CPU seconds | JWT % | Keys % | Limit headers % |
 |:--|:--|--:|--:|--:|--:|
-| edge | [anonymous](gateway-profiles/2026-12-06/edge-anonymous.svg) | 58.79 | 0.00 | 2.61 | 2.60 |
-| edge | [api_key](gateway-profiles/2026-12-06/edge-api_key.svg) | 58.90 | 0.00 | 3.99 | 2.45 |
-| edge | [session](gateway-profiles/2026-12-06/edge-session.svg) | 59.22 | 12.62 | 4.71 | 1.96 |
-| edge | [oauth](gateway-profiles/2026-12-06/edge-oauth.svg) | 59.43 | 21.11 | 4.92 | 1.76 |
-| edge | [rate_limit](gateway-profiles/2026-12-06/edge-rate_limit.svg) | 58.77 | 0.00 | 2.52 | 2.52 |
-| edge | [quota](gateway-profiles/2026-12-06/edge-quota.svg) | 59.13 | 0.00 | 2.95 | 4.68 |
-| edge | [durable_quota](gateway-profiles/2026-12-06/edge-durable_quota.svg) | 58.92 | 0.00 | 4.45 | 4.32 |
-| cluster | [anonymous](gateway-profiles/2026-12-06/cluster-anonymous.svg) | 39.09 | 0.00 | 1.13 | 1.38 |
-| cluster | [api_key](gateway-profiles/2026-12-06/cluster-api_key.svg) | 36.43 | 0.00 | 1.63 | 1.03 |
-| cluster | [session](gateway-profiles/2026-12-06/cluster-session.svg) | 37.18 | 4.96 | 2.03 | 0.96 |
-| cluster | [oauth](gateway-profiles/2026-12-06/cluster-oauth.svg) | 38.60 | 7.53 | 2.16 | 1.00 |
-| cluster | [rate_limit](gateway-profiles/2026-12-06/cluster-rate_limit.svg) | 38.51 | 0.00 | 1.30 | 1.41 |
-| cluster | [quota](gateway-profiles/2026-12-06/cluster-quota.svg) | 36.02 | 0.00 | 1.26 | 2.12 |
-| cluster | [durable_quota](gateway-profiles/2026-12-06/cluster-durable_quota.svg) | 36.39 | 0.00 | 2.06 | 1.90 |
+| edge | anonymous | 58.79 | 0.00 | 2.61 | 2.60 |
+| edge | api_key | 58.90 | 0.00 | 3.99 | 2.45 |
+| edge | session | 59.22 | 12.62 | 4.71 | 1.96 |
+| edge | oauth | 59.43 | 21.11 | 4.92 | 1.76 |
+| edge | rate_limit | 58.77 | 0.00 | 2.52 | 2.52 |
+| edge | quota | 59.13 | 0.00 | 2.95 | 4.68 |
+| edge | durable_quota | 58.92 | 0.00 | 4.45 | 4.32 |
+| cluster | anonymous | 39.09 | 0.00 | 1.13 | 1.38 |
+| cluster | api_key | 36.43 | 0.00 | 1.63 | 1.03 |
+| cluster | session | 37.18 | 4.96 | 2.03 | 0.96 |
+| cluster | oauth | 38.60 | 7.53 | 2.16 | 1.00 |
+| cluster | rate_limit | 38.51 | 0.00 | 1.30 | 1.41 |
+| cluster | quota | 36.02 | 0.00 | 1.26 | 2.12 |
+| cluster | durable_quota | 36.39 | 0.00 | 2.06 | 1.90 |
 
 The profiles suggest the following order for separate measured changes. The
 estimates below are conditional CPU savings: halving a scope that owns `f` of
@@ -508,22 +509,22 @@ must not be compared to the uninstrumented sweep runs. Counts below describe
 the exported selections, not an allocation budget per production request.
 Native stack-depth limits and inlining also constrain caller attribution.
 
-| Profile | Path / allocation-count flamegraph | Heap allocations in selection | Heap MiB in selection | JWT events | Key events | Limit-header events |
+| Profile | Path | Heap allocations in selection | Heap MiB in selection | JWT events | Key events | Limit-header events |
 |:--|:--|--:|--:|--:|--:|--:|
-| edge | [anonymous](gateway-profiles/2026-12-07/edge-anonymous-allocations.svg) | 18,834 | 9.6 | 0.00% | 8.67% | 11.79% |
-| edge | [api_key](gateway-profiles/2026-12-07/edge-api_key-allocations.svg) | 1,525,854 | 675.2 | 0.00% | 12.09% | 10.08% |
-| edge | [session](gateway-profiles/2026-12-07/edge-session-allocations.svg) | 1,289,039 | 499.1 | 14.48% | 14.47% | 8.35% |
-| edge | [oauth](gateway-profiles/2026-12-07/edge-oauth-allocations.svg) | 1,224,721 | 393.1 | 25.62% | 14.12% | 6.62% |
-| edge | [rate_limit](gateway-profiles/2026-12-07/edge-rate_limit-allocations.svg) | 1,250,488 | 619.6 | 0.00% | 8.41% | 11.47% |
-| edge | [quota](gateway-profiles/2026-12-07/edge-quota-allocations.svg) | 1,465,484 | 582.6 | 0.00% | 9.10% | 18.20% |
-| edge | [durable_quota](gateway-profiles/2026-12-07/edge-durable_quota-allocations.svg) | 1,413,431 | 521.7 | 0.00% | 12.45% | 16.60% |
-| cluster | [anonymous](gateway-profiles/2026-12-07/cluster-anonymous-allocations.svg) | 891,308 | 471.4 | 0.00% | 7.22% | 9.84% |
-| cluster | [api_key](gateway-profiles/2026-12-07/cluster-api_key-allocations.svg) | 943,200 | 434.7 | 0.00% | 9.72% | 8.11% |
-| cluster | [session](gateway-profiles/2026-12-07/cluster-session-allocations.svg) | 1,024,423 | 422.7 | 12.00% | 11.98% | 6.91% |
-| cluster | [oauth](gateway-profiles/2026-12-07/cluster-oauth-allocations.svg) | 1,061,985 | 372.3 | 21.19% | 11.68% | 5.47% |
-| cluster | [rate_limit](gateway-profiles/2026-12-07/cluster-rate_limit-allocations.svg) | 1,029,546 | 531.6 | 0.00% | 7.03% | 9.59% |
-| cluster | [quota](gateway-profiles/2026-12-07/cluster-quota-allocations.svg) | 1,000,946 | 422.6 | 0.00% | 7.55% | 15.11% |
-| cluster | [durable_quota](gateway-profiles/2026-12-07/cluster-durable_quota-allocations.svg) | 1,039,144 | 409.6 | 0.00% | 10.48% | 13.98% |
+| edge | anonymous | 18,834 | 9.6 | 0.00% | 8.67% | 11.79% |
+| edge | api_key | 1,525,854 | 675.2 | 0.00% | 12.09% | 10.08% |
+| edge | session | 1,289,039 | 499.1 | 14.48% | 14.47% | 8.35% |
+| edge | oauth | 1,224,721 | 393.1 | 25.62% | 14.12% | 6.62% |
+| edge | rate_limit | 1,250,488 | 619.6 | 0.00% | 8.41% | 11.47% |
+| edge | quota | 1,465,484 | 582.6 | 0.00% | 9.10% | 18.20% |
+| edge | durable_quota | 1,413,431 | 521.7 | 0.00% | 12.45% | 16.60% |
+| cluster | anonymous | 891,308 | 471.4 | 0.00% | 7.22% | 9.84% |
+| cluster | api_key | 943,200 | 434.7 | 0.00% | 9.72% | 8.11% |
+| cluster | session | 1,024,423 | 422.7 | 12.00% | 11.98% | 6.91% |
+| cluster | oauth | 1,061,985 | 372.3 | 21.19% | 11.68% | 5.47% |
+| cluster | rate_limit | 1,029,546 | 531.6 | 0.00% | 7.03% | 9.59% |
+| cluster | quota | 1,000,946 | 422.6 | 0.00% | 7.55% | 15.11% |
+| cluster | durable_quota | 1,039,144 | 409.6 | 0.00% | 10.48% | 13.98% |
 
 JWT, keys and headers use the same visible caller-scope definitions as the CPU
 table. The event shares support the proposed focus on duplicate bearer
@@ -555,7 +556,7 @@ backtrace and aggregate one count per exported heap allocation. Keep rounded
 block-size weights separate from count weights and preserve full-capture
 statistics separately from the interior selection. Raw traces and XML remain
 private because their environment metadata includes synthetic credentials and
-local paths; the published figures contain symbols and aggregate counters.
+local paths; the published summaries contain aggregate counters and provenance.
 
 ## Full edge store and periodic sweep (2026-12-07)
 
