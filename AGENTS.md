@@ -1195,6 +1195,14 @@ immutable: never edit or squash them. Every schema change must be a new forward
 migration. Local databases created before the initial schema was consolidated
 must be recreated, because sqlx rejects a modified applied migration checksum.
 
+On SQLite, `users`, `organizations`, `service_accounts`, `oauth_clients` and
+`api_keys` each have an external-content FTS5 trigram index named
+`<table>_search`, keyed by the table's implicit `rowid` and maintained by
+insert/update/delete triggers. A migration that rebuilds one of these tables
+must recreate all three triggers and run
+`INSERT INTO <table>_search(<table>_search) VALUES ('rebuild')`
+to realign the index with the rebuilt table's rowids.
+
 User identity (`crates/db/src/ent/user.rs`, enforced by the users repository on
 every insert/update):
 
