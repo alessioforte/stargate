@@ -1,3 +1,4 @@
+import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { useState, useEffect } from "react";
 import { useDisclosure } from "@mantine/hooks";
 import useStore from "@/store";
@@ -7,8 +8,6 @@ import { useTranslations } from "@/i18n";
 import CreateUser from "./create-user";
 import EditUser from "./edit-user";
 import { columns } from "./columns";
-
-const DEFAULT_PAGE_SIZE = 20;
 
 const UsersPage = () => {
   const {
@@ -33,18 +32,17 @@ const UsersPage = () => {
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [search, setSearch] = useState("");
-  const [pagination, setPagination] = useState({
-    pageIndex: 0,
-    pageSize: DEFAULT_PAGE_SIZE,
-  });
+  const { cursor, pageSize, options, reset, change } = useCursorPagination(
+    users.isSuccess() ? users.data?.nextCursor : null,
+  );
 
   useEffect(() => {
     getUsers({
       q: search || undefined,
-      limit: pagination.pageSize,
-      offset: pagination.pageIndex * pagination.pageSize,
+      limit: pageSize,
+      cursor,
     });
-  }, [getUsers, search, pagination.pageIndex, pagination.pageSize]);
+  }, [getUsers, search, cursor, pageSize]);
 
   useEffect(() => {
     getSuperAdminUsers();
@@ -74,25 +72,9 @@ const UsersPage = () => {
     .filter((client) => client.enabled && client.initiateLoginUri)
     .map((client) => ({ id: client.clientId, name: client.name }));
 
-  useEffect(() => {
-    const total = users?.data?.total;
-    if (total === undefined) return;
-
-    const lastPageIndex = Math.max(
-      0,
-      Math.ceil(total / pagination.pageSize) - 1,
-    );
-    if (pagination.pageIndex > lastPageIndex) {
-      setPagination((current) => ({
-        ...current,
-        pageIndex: lastPageIndex,
-      }));
-    }
-  }, [pagination.pageIndex, pagination.pageSize, users?.data?.total]);
-
   const handleSearch = (query: string) => {
     setSearch(query);
-    setPagination({ pageIndex: 0, pageSize: DEFAULT_PAGE_SIZE });
+    reset();
   };
 
   return (
@@ -116,15 +98,8 @@ const UsersPage = () => {
       >
         <Table
           pagination
-          paginationOptions={{
-            defaultPageSize: DEFAULT_PAGE_SIZE,
-            pageIndex: pagination.pageIndex,
-            pageSize: pagination.pageSize,
-            totalItems: users?.data?.total,
-          }}
-          onPaginationChange={({ pageIndex, pageSize }) => {
-            setPagination({ pageIndex, pageSize });
-          }}
+          paginationOptions={options}
+          onPaginationChange={change}
           columns={columns}
           data={users?.data?.data ?? []}
           empty={users?.data?.data?.length === 0}

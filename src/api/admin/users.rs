@@ -1,3 +1,4 @@
+use super::paging::{CursorResponse, SearchQuery};
 use super::{
     authorization::{self, Permission},
     extract_json, extract_optional_json, extract_path, extract_query,
@@ -138,13 +139,11 @@ async fn get_membership_organization(
 
 #[derive(Deserialize, Debug, utoipa::IntoParams)]
 #[serde(rename_all = "camelCase")]
-pub struct ListUsersQuery {
+pub struct MembershipQuery {
     #[serde(default)]
     pub limit: Option<i64>,
     #[serde(default)]
     pub offset: Option<i64>,
-    #[serde(default)]
-    pub q: Option<String>,
 }
 
 #[derive(Serialize, Debug, utoipa::ToSchema)]
@@ -311,10 +310,10 @@ pub struct UserAttrsRequest {
     get,
     path = "/admin/users",
     tags = ["Admin", "Users"],
-    params(ListUsersQuery),
+    params(SearchQuery),
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
-        (status = 200, description = "List of users retrieved successfully", body = PaginatedResponse<UserSchema>),
+        (status = 200, description = "List of users retrieved successfully", body = CursorResponse<UserSchema>),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse)
@@ -322,38 +321,17 @@ pub struct UserAttrsRequest {
 )]
 pub async fn get_users(req: Request) -> Result<Response, ErrorResponse> {
     authorization::require(&req, Permission::UsersRead)?;
-
-    let query: ListUsersQuery = extract_query(&req)?;
-    let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let offset = query.offset.unwrap_or(0).max(0);
-
-    let (users, total) = match &query.q {
-        Some(q) if !q.trim().is_empty() => {
-            let users = crate::data::db::search_users(q, limit, offset)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            let total = crate::data::db::count_search_users(q)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            (users, total)
+    let query: SearchQuery = extract_query(&req)?;
+    let before = query.position()?;
+    let rows = crate::data::db::page_users(&query.page(before.as_ref()))
+        .await
+        .map_err(ErrorResponse::internal)?;
+    Ok(Json(CursorResponse::new(rows, query.limit(), |row| {
+        db::ent::ListCursor {
+            created_at: row.created_at,
+            id: row.id.clone(),
         }
-        _ => {
-            let users = crate::data::db::get_all_users(limit, offset)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            let total = crate::data::db::count_users()
-                .await
-                .map_err(ErrorResponse::internal)?;
-            (users, total)
-        }
-    };
-
-    Ok(Json(PaginatedResponse {
-        data: users,
-        total,
-        limit,
-        offset,
-    })
+    }))
     .into_response())
 }
 
@@ -866,7 +844,7 @@ pub async fn get_user_organizations(mut req: Request) -> Result<Response, ErrorR
     tags = ["Admin", "Users"],
     params(
         ("org_id" = String, Path, description = "Organization ID"),
-        ListUsersQuery
+        MembershipQuery
     ),
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
@@ -880,7 +858,7 @@ pub async fn get_user_organizations(mut req: Request) -> Result<Response, ErrorR
 pub async fn get_organization_users(mut req: Request) -> Result<Response, ErrorResponse> {
     authorization::require(&req, Permission::MembershipsRead)?;
 
-    let query: ListUsersQuery = extract_query(&req)?;
+    let query: MembershipQuery = extract_query(&req)?;
     let org_id: String = extract_path(&mut req).await?;
 
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
@@ -1368,7 +1346,7 @@ mod validation_tests {
                 .await;
             }
             assert!(
-                crate::data::db::get_all_users(100, 0)
+                crate::data::db::page_users(&db::ent::SearchPage { limit: 100, ..Default::default() })
                     .await
                     .unwrap()
                     .is_empty()
