@@ -6,27 +6,24 @@ pub fn auth_app_href() -> String {
     std::env::var("AUTH_PUBLIC_BASE_URL").unwrap_or_else(|_| auth_app_base_path())
 }
 
-/// Absolute auth-app base for links sent outside this server, such as email.
-fn auth_app_public_base() -> String {
-    std::env::var("AUTH_PUBLIC_BASE_URL").unwrap_or_else(|_| {
-        format!(
-            "{}{}",
-            crate::conf::public_base_url().trim_end_matches('/'),
-            auth_app_base_path()
-        )
-    })
-}
-
 pub fn signup_url(token: &str) -> String {
-    link_from_base(&auth_app_public_base(), "signup", Some(token))
+    link_from_base(
+        &crate::conf::apps::auth_app_public_url(),
+        "signup",
+        Some(token),
+    )
 }
 
 pub fn change_password_url(token: &str) -> String {
-    link_from_base(&auth_app_public_base(), "change-password", Some(token))
+    link_from_base(
+        &crate::conf::apps::auth_app_public_url(),
+        "change-password",
+        Some(token),
+    )
 }
 
 pub fn login_url() -> String {
-    link_from_base(&auth_app_public_base(), "login", None)
+    link_from_base(&crate::conf::apps::auth_app_public_url(), "login", None)
 }
 
 /// An auth-app page for a redirect answered by this server, with query

@@ -165,7 +165,11 @@ jobs:
         if: matrix.app != 'mail'
         run: npm run lint
       - name: Build
-        if: matrix.app != 'mail'
+        if: matrix.app == 'console'
+        # Runtime configuration: the Console build embeds no deployment values.
+        run: npm run build
+      - name: Build
+        if: matrix.app == 'auth'
         # Same-origin API, as in the container image.
         run: VITE_API_URL= npm run build
       - name: Export email templates
