@@ -206,8 +206,8 @@ allows.
 
 On standalone and Sentinel Redis, an idempotent revocation gets one reconnect attempt when
 its socket drops, including when Redis executed the write but its reply was
-lost. This covers `set_confirmed`, `delete_confirmed` and `commit_confirmed`
-transactions containing only unconditional deletions, with or without
+lost. This covers `delete_confirmed` and `commit_confirmed` transactions
+containing only unconditional deletions, with or without
 `REDIS_WAIT_REPLICAS`. The explicit `commit_confirmed_rebuilt` API additionally
 accepts a constructor for an atomic transaction. Every permitted attempt through
 this API reconstructs the operation and its optional write + WAIT pipeline; it

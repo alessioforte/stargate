@@ -158,8 +158,10 @@ async fn only_revocations_and_their_reads_retry_lost_replies() -> TestResult {
     assert_eq!(store.get::<i32>(&generation).await?, Some(2));
     store.delete(&generation).await?;
 
-    proxy.arm("SET", 1);
-    store.set_confirmed(&key, &true, 60).await?;
+    proxy.arm("EVAL", 1);
+    store
+        .commit_confirmed_rebuilt(|| Transaction::new().set(&key, &true, 60))
+        .await?;
     assert_eq!(store.get::<bool>(&key).await?, Some(true));
     proxy.arm("EVAL", 1);
     store.delete_confirmed(&key).await?;
@@ -226,9 +228,11 @@ async fn lost_reply_does_not_confirm_a_stale_replica() -> TestResult {
         "the fixture must expose the offset-zero false confirmation"
     );
     let revoked = key();
-    proxy.arm("SET", 1);
+    proxy.arm("EVAL", 1);
     assert!(matches!(
-        confirmed.set_confirmed(&revoked, &true, 60).await,
+        confirmed
+            .commit_confirmed_rebuilt(|| Transaction::new().set(&revoked, &true, 60))
+            .await,
         Err(StoreError::ReplicationShortfall { .. })
     ));
     assert_eq!(proxy.hits(), 1);
