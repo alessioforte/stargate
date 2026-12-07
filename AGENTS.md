@@ -1131,6 +1131,9 @@ Every password reset/change (including expired-password completion) advances the
 login generation through `revoke_all_sessions` after writing the credential and
 before reading the index. A login that checked the previous password, including a
 pending MFA login, cannot restore a session or recognized network after the revocation.
+An expired-password login rechecks the credential timestamp and the login generation
+before issuing its change-password token, and fails as invalid credentials if either
+changed.
 Generation reads and confirmation fail closed with `503 auth.state_unavailable`.
 Reset, signup email-verification and signup completion JWTs require separate
 purpose types (`pwd_reset`, `signup_verification`, `signup`); untyped tokens are

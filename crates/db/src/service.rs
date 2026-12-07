@@ -152,6 +152,26 @@ impl Service {
         Ok(())
     }
 
+    /// Test-only: move the password's change timestamp so suites can exercise
+    /// expiry without waiting. Not compiled without `test-support`.
+    #[cfg(feature = "test-support")]
+    pub async fn set_credential_updated_at(
+        &self,
+        user_id: &str,
+        updated_at: DateTime<Utc>,
+    ) -> Result<u64> {
+        let result = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE {} SET updated_at = $1 WHERE user_id = $2 AND type = $3",
+            crate::repo::CREDENTIAL
+        )))
+        .bind(updated_at)
+        .bind(user_id)
+        .bind(CredentialType::Password)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected())
+    }
+
     /// Read the attributes and selected membership role in one SQL snapshot.
     pub async fn session_profile(
         &self,

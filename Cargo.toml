@@ -274,6 +274,8 @@ redis-compression = ["store/compression"]
 [dev-dependencies]
 async-trait = { workspace = true }
 prost = { workspace = true }
+# Suites move credential timestamps to exercise password expiry.
+db = { workspace = true, features = ["test-support"] }
 # Tests can fail chosen keys of the in-memory store (`store::memory::faults`).
 store = { workspace = true, features = ["test-support"] }
 redis = { workspace = true, features = [

@@ -50,7 +50,9 @@ pub async fn post_login(req: Request) -> Result<Response, ErrorResponse> {
 
     // For MFA users the expiry check runs after MFA verification instead, so
     // an expired password alone never yields a reset token.
-    if let Some(response) = maybe_password_expired_response(&user, Some(&user_credential)).await? {
+    if let Some(response) =
+        maybe_password_expired_response(&user, Some(&user_credential), &generation).await?
+    {
         return Ok(response);
     }
 

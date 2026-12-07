@@ -29,6 +29,8 @@ ulid = { workspace = true }
 [features]
 postgres = ["sqlx/postgres"]
 sqlite = ["sqlx/sqlite"]
+# Test-only helpers, enabled by the workspace's dev-dependencies.
+test-support = []
 
 [dev-dependencies]
 dotenvy = { workspace = true }

@@ -5,7 +5,8 @@ use db::ent::{Credential, CredentialType, User};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::err::ErrorResponse;
+use crate::err::{ErrorCode, ErrorResponse};
+use crate::iam::auth::login_generation::LoginGeneration;
 use crate::iam::{auth::jwt::jwt_config, pwd};
 
 /// Returned by password login instead of session tokens when the password is
@@ -27,27 +28,44 @@ pub struct PasswordExpiredResponse {
 /// past its max age, `None` otherwise. Must be called only after the caller
 /// has fully authenticated the user (password verified, MFA completed when
 /// required), because the response hands out a password-reset token.
+///
+/// `credential` is the row the password was verified against; `None` rereads
+/// it, for the MFA completion that verified the password in an earlier
+/// request. Either way the row and `generation` must still be current when
+/// the token is issued.
 pub(crate) async fn maybe_password_expired_response(
     user: &User,
     credential: Option<&Credential>,
+    generation: &LoginGeneration,
 ) -> Result<Option<Response>, ErrorResponse> {
     let changed_at = match credential {
         Some(credential) => credential.updated_at,
-        None => {
-            let Some(credential) =
-                crate::data::db::get_credential(&user.id, CredentialType::Password)
-                    .await
-                    .map_err(ErrorResponse::internal)?
-            else {
-                return Ok(None);
-            };
-            credential.updated_at
-        }
+        None => match password_credential(user).await? {
+            Some(credential) => credential.updated_at,
+            None => return Ok(None),
+        },
     };
 
     if !pwd::policy::password_expired(&user.id, changed_at).await {
         return Ok(None);
     }
+
+    #[cfg(test)]
+    crate::iam::sess::test_support::pause_at(crate::iam::sess::test_support::Stage::PasswordExpiry)
+        .await;
+
+    // A reset can land after the password was verified: it consumes the
+    // pending change-password request and writes the new credential. Issuing
+    // the token here would then recreate the request the reset consumed, and
+    // whoever knows the old password could set a new one. Emit it only while
+    // the credential is still the one the password was checked against.
+    let still_current = password_credential(user)
+        .await?
+        .is_some_and(|current| current.updated_at == changed_at);
+    if !still_current {
+        return Err(ErrorResponse::new(ErrorCode::AuthInvalidCredentials));
+    }
+    generation.check(&user.id).await?;
 
     // Reuse a pending change-password request when one exists (e.g. from the
     // forgot flow) so the emailed link stays valid; issuing the token renews
@@ -71,4 +89,10 @@ pub(crate) async fn maybe_password_expired_response(
     let mut response = Json(body).into_response();
     *response.status_mut() = StatusCode::ACCEPTED;
     Ok(Some(response))
+}
+
+async fn password_credential(user: &User) -> Result<Option<Credential>, ErrorResponse> {
+    crate::data::db::get_credential(&user.id, CredentialType::Password)
+        .await
+        .map_err(ErrorResponse::internal)
 }

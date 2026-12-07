@@ -215,6 +215,12 @@ Ordering and scope:
 - **MFA accounts**: the expiry check runs *after* MFA verification (on
   `PUT /account/login/mfa/challenges/{id}`), so an expired password alone
   never yields a reset token — password + OTP are still both required.
+- **Concurrent changes**: before issuing the token, Stargate rechecks that the
+  password credential (`credentials.updated_at`) and the login generation are
+  still the values the login authenticated. A reset or password change that
+  lands after the login's own generation check fails the login as invalid
+  credentials instead of recreating the change-password request that change
+  consumed.
 - **Passwordless email-OTP login** is not gated (no password is involved),
   and **refresh tokens** keep working for existing sessions; expiry is
   enforced at password login.
