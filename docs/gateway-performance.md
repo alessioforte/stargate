@@ -368,6 +368,114 @@ row used a session directory that is absent from both revisions in this
 comparison; the measured A cost was five. These results do not justify adding
 an identity cache: revocation and logout remain visible at the next verification.
 
+## CPU profiles of the request paths (2026-12-06)
+
+The seven request paths were recorded separately on edge and cluster using
+Instruments Time Profiler on an Apple M1 Pro (10 CPUs, 16 GiB), macOS 27.2.1,
+Rust 1.99.1, aarch64. The captured source revision was `b717852`. Each process
+ran 16 clients for 30 seconds after warmup, with HS256 tokens, OTLP disabled,
+loopback HTTP/1, direct responses and the existing request-path fixtures.
+Cluster used the pinned native Redis and PostgreSQL images listed above.
+Every run started with a one-minute load below 4; every request succeeded and
+the cluster command counts stayed within the existing per-path caps.
+
+These are CPU profiles, with the benchmark driver and HTTP server in the same
+process, including fixture setup and warmup. They include client I/O, kernel
+calls and runtime work. They do not measure production listener middleware,
+upstream dispatch, asymmetric JWT verification, or a full edge store. In the
+edge capture the isolated fixture initializes memory settings without starting
+the application background sweep worker. Latencies under instrumentation do
+not establish latency budgets or a before/after improvement.
+
+The release builds retained their normal optimization and allocator settings;
+`CARGO_PROFILE_RELEASE_DEBUG=1` supplied symbols. Rust names were demangled and
+remaining application addresses resolved offline against matching dSYMs.
+Linker-folded symbols remain unattributed: their leaf samples account for
+0.9–1.1% of cluster CPU and 1.8–2.1% of edge CPU. This is different from the
+fraction of stacks that contain at least one folded caller. SVG widths count
+inclusive 1 ms CPU samples; hover over frames for complete names. Broad
+asynchronous ancestors include their descendants and must not be added together.
+
+The table links the full process flamegraphs. JWT is the union of stacks in
+`jsonwebtoken` decoding or `JwtConfig` verification; keys covers state-key
+construction; headers covers `insert_limit_headers`. These scopes may overlap.
+CPU seconds are summed samples across threads, rather than elapsed wall time.
+The [machine-readable summary](gateway-profiles/2026-12-06/summary.json) also
+records the starting loads, successful request counts and binary hashes.
+
+| Profile | Path / flamegraph | CPU seconds | JWT % | Keys % | Limit headers % |
+|:--|:--|--:|--:|--:|--:|
+| edge | [anonymous](gateway-profiles/2026-12-06/edge-anonymous.svg) | 58.79 | 0.00 | 2.61 | 2.60 |
+| edge | [api_key](gateway-profiles/2026-12-06/edge-api_key.svg) | 58.90 | 0.00 | 3.99 | 2.45 |
+| edge | [session](gateway-profiles/2026-12-06/edge-session.svg) | 59.22 | 12.62 | 4.71 | 1.96 |
+| edge | [oauth](gateway-profiles/2026-12-06/edge-oauth.svg) | 59.43 | 21.11 | 4.92 | 1.76 |
+| edge | [rate_limit](gateway-profiles/2026-12-06/edge-rate_limit.svg) | 58.77 | 0.00 | 2.52 | 2.52 |
+| edge | [quota](gateway-profiles/2026-12-06/edge-quota.svg) | 59.13 | 0.00 | 2.95 | 4.68 |
+| edge | [durable_quota](gateway-profiles/2026-12-06/edge-durable_quota.svg) | 58.92 | 0.00 | 4.45 | 4.32 |
+| cluster | [anonymous](gateway-profiles/2026-12-06/cluster-anonymous.svg) | 39.09 | 0.00 | 1.13 | 1.38 |
+| cluster | [api_key](gateway-profiles/2026-12-06/cluster-api_key.svg) | 36.43 | 0.00 | 1.63 | 1.03 |
+| cluster | [session](gateway-profiles/2026-12-06/cluster-session.svg) | 37.18 | 4.96 | 2.03 | 0.96 |
+| cluster | [oauth](gateway-profiles/2026-12-06/cluster-oauth.svg) | 38.60 | 7.53 | 2.16 | 1.00 |
+| cluster | [rate_limit](gateway-profiles/2026-12-06/cluster-rate_limit.svg) | 38.51 | 0.00 | 1.30 | 1.41 |
+| cluster | [quota](gateway-profiles/2026-12-06/cluster-quota.svg) | 36.02 | 0.00 | 1.26 | 2.12 |
+| cluster | [durable_quota](gateway-profiles/2026-12-06/cluster-durable_quota.svg) | 36.39 | 0.00 | 2.06 | 1.90 |
+
+The profiles suggest the following order for separate measured changes. The
+estimates below are conditional CPU savings: halving a scope that owns `f` of
+CPU saves `f/2`, with a CPU-bound throughput ceiling of `1/(1-f/2)`. They are
+planning estimates, not measured gains, p99 predictions, or additive promises.
+
+1. **Verify and decode bearer claims once before classifying native versus
+   OAuth tokens.** `verify_bearer` currently attempts full session validation,
+   then full OAuth validation; an OAuth token repeats header parsing, signature
+   verification and claims decoding. The JWT scope owns 21.11% of edge OAuth
+   CPU and 7.53% of cluster OAuth CPU. A 50% reduction in that scope would save
+   about 10.55% and 3.77% of whole-process CPU, respectively (throughput ceilings
+   +11.8% and +3.9%). The change must retain algorithm/key selection, signature,
+   issuer, expiry, token-purpose, audience, session-owner and revocation checks
+   on every request. The session path is a correctness and regression control.
+2. **Reduce state-key construction and temporary string work.** Named key
+   construction owns 2.52–4.92% of edge CPU and 1.13–2.16% of cluster CPU. Halving
+   it would save roughly 1.3–2.5% and 0.6–1.1% of whole-process CPU. Allocation
+   profiles should identify the concrete buffers before choosing a change;
+   key schema, hash tags, network grouping and per-request state reads remain
+   part of the contract.
+3. **Reduce limit-response header construction.** The helper owns up to 4.68%
+   of edge quota CPU and 2.12% of cluster quota CPU. A 50% reduction would save
+   about 2.34% and 1.06% of whole-process CPU (throughput ceilings +2.4% and
+   +1.1%). Preserve exact allowance, scope and Retry-After behavior, including
+   failed-open requests that must expose no allowance headers.
+
+Linear router matching is not a priority established by this capture: the
+named routing scope owns at most 0.17% of edge and 0.08% of cluster CPU with
+these seven small routes. It needs a router-count workload before any claim
+about large configurations. The large `writev`/`recvfrom` shares include the
+local benchmark client and Docker traffic, so they do not justify a server
+transport change by themselves. Allocator frames alone likewise do not select
+an allocator change.
+
+To reproduce a native CPU capture, first compile the relevant release test
+binary with symbols, prepare the same isolated database/store fixtures as the
+request-path runner, and set `STARGATE_BENCH_SCENARIOS` to one path,
+`STARGATE_BENCH_SECONDS=30` and `STARGATE_BENCH_WORKERS=16`. Then record the
+frozen binary rather than invoking a build under the profiler:
+
+```bash
+xcrun xctrace record --template 'Time Profiler' --no-prompt \
+  --output request-path.trace --time-limit 120s --launch -- \
+  <test-binary> gate::tests::paths::edge_request_path_workload \
+  --exact --ignored --nocapture --test-threads=1
+xcrun xctrace export --input request-path.trace --output cpu.xml \
+  --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]'
+```
+
+Use `cluster_request_path_workload` for cluster and its disposable backends.
+The test process needs the same JWT, runtime-profile and isolated data/config
+settings as the request-path runner. When launching through Instruments, pass
+changed settings explicitly with `--env NAME=value`; omit empty assignments.
+Decode frame/backtrace references in the exported XML, reverse leaf-to-root
+stacks, and sum each row's sample weight before rendering the flamegraph.
+
 ## Sustained bounded work
 
 Fifteen seconds per case, one continuous process:

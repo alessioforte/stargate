@@ -1477,7 +1477,7 @@ Console edits. Edge imports use `kubectl exec` in the existing pod. Docs: `docs/
   PostgreSQL uses `pg_trgm` in the `public` schema and per-column GIN indexes;
   SQLite uses trigger-maintained FTS5 trigram indexes as candidates for the
   authoritative literal LIKE filter. Searches shorter than three characters
-  still work but cannot narrow candidates through trigrams.
+  still work but cannot narrow candidates through trigrams. Guide: `docs/admin-search.md`.
   Admin credentials come only from `Authorization: Bearer` or `x-api-key`, including
   admin privileges on `/oauth/introspect` and `/oauth/revoke`. Session cookies and
   query parameters grant no admin privileges on any of these routes. Every admin
