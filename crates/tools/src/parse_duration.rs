@@ -18,43 +18,6 @@ impl std::fmt::Display for ParseDurationError {
     }
 }
 
-pub fn deserialize_duration<'de, D>(deserializer: D) -> Result<Duration, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let s: String = serde::Deserialize::deserialize(deserializer)?;
-    parse_duration(&s).map_err(serde::de::Error::custom)
-}
-
-pub fn serialize_duration<S>(duration: &Duration, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    let duration_str = duration_to_string(duration);
-    serializer.serialize_str(&duration_str)
-}
-
-pub fn duration_to_string(duration: &Duration) -> String {
-    let seconds = duration.as_secs();
-    if seconds >= 604_800 {
-        format!("{}w", seconds / 604_800)
-    } else if seconds >= 86_400 {
-        format!("{}d", seconds / 86_400)
-    } else if seconds >= 3_600 {
-        format!("{}h", seconds / 3_600)
-    } else if seconds >= 60 {
-        format!("{}m", seconds / 60)
-    } else if seconds != 0 {
-        format!("{seconds}s")
-    } else if duration.as_millis() != 0 {
-        format!("{}ms", duration.as_millis())
-    } else if duration.as_micros() != 0 {
-        format!("{}us", duration.as_micros())
-    } else {
-        format!("{}ns", duration.as_nanos())
-    }
-}
-
 pub fn parse_duration(input: &str) -> Result<Duration, ParseDurationError> {
     let re = Regex::new(r"(?i)^(\d+)(s|m|h|d|w|ns|us|ms)$")
         .map_err(|_| ParseDurationError::InvalidFormat)?;
