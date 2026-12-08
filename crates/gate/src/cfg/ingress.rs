@@ -53,7 +53,6 @@ impl Ingress {
             .map_err(|message| CompileError::new("ingress.limit", message))?;
         let timeout = tools::parse_duration(&self.timeout)
             .ok()
-            .and_then(|value| value.to_std().ok())
             .filter(|value| {
                 !value.is_zero() && std::time::Instant::now().checked_add(*value).is_some()
             })

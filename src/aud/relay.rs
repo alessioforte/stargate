@@ -90,13 +90,16 @@ impl RelayConfig {
                 )
             })?;
             // Ensure subtracting the configured retention cannot overflow UTC.
-            if chrono::Utc::now().checked_sub_signed(duration).is_none() {
-                return Err(invalid_config(
-                    "AUDIT_OUTBOX_RETENTION",
-                    &retention_value,
-                    "a representable retention duration",
-                ));
-            }
+            let duration = chrono::Duration::from_std(duration)
+                .ok()
+                .filter(|duration| chrono::Utc::now().checked_sub_signed(*duration).is_some())
+                .ok_or_else(|| {
+                    invalid_config(
+                        "AUDIT_OUTBOX_RETENTION",
+                        &retention_value,
+                        "a representable retention duration",
+                    )
+                })?;
             Some(duration)
         };
         Ok(Self {

@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 async-trait = { workspace = true }
 dashmap = { workspace = true }
-jiff = { workspace = true, default-features = false, features = ["std", "tzdb-bundle-always"] }
+jiff = { workspace = true, features = ["std", "tzdb-bundle-always"] }
 rand = { workspace = true }
 # Redis is only used by the `redis` backend; edge builds must not compile it.
 redis = { workspace = true, optional = true, features = [
