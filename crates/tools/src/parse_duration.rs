@@ -1,5 +1,5 @@
-use chrono::Duration;
 use regex::Regex;
+use std::time::Duration;
 
 #[derive(Debug)]
 pub enum ParseDurationError {
@@ -35,22 +35,23 @@ where
 }
 
 pub fn duration_to_string(duration: &Duration) -> String {
-    if duration.num_weeks() != 0 {
-        format!("{}w", duration.num_weeks())
-    } else if duration.num_days() != 0 {
-        format!("{}d", duration.num_days())
-    } else if duration.num_hours() != 0 {
-        format!("{}h", duration.num_hours())
-    } else if duration.num_minutes() != 0 {
-        format!("{}m", duration.num_minutes())
-    } else if duration.num_seconds() != 0 {
-        format!("{}s", duration.num_seconds())
-    } else if duration.num_milliseconds() != 0 {
-        format!("{}ms", duration.num_milliseconds())
-    } else if duration.num_microseconds().unwrap_or(0) != 0 {
-        format!("{}us", duration.num_microseconds().unwrap_or(0))
+    let seconds = duration.as_secs();
+    if seconds >= 604_800 {
+        format!("{}w", seconds / 604_800)
+    } else if seconds >= 86_400 {
+        format!("{}d", seconds / 86_400)
+    } else if seconds >= 3_600 {
+        format!("{}h", seconds / 3_600)
+    } else if seconds >= 60 {
+        format!("{}m", seconds / 60)
+    } else if seconds != 0 {
+        format!("{seconds}s")
+    } else if duration.as_millis() != 0 {
+        format!("{}ms", duration.as_millis())
+    } else if duration.as_micros() != 0 {
+        format!("{}us", duration.as_micros())
     } else {
-        format!("{}ns", duration.num_nanoseconds().unwrap_or(0))
+        format!("{}ns", duration.as_nanos())
     }
 }
 
@@ -58,20 +59,40 @@ pub fn parse_duration(input: &str) -> Result<Duration, ParseDurationError> {
     let re = Regex::new(r"(?i)^(\d+)(s|m|h|d|w|ns|us|ms)$")
         .map_err(|_| ParseDurationError::InvalidFormat)?;
     if let Some(caps) = re.captures(input.trim()) {
-        let value: i64 = caps[1]
-            .parse()
+        // Parse the number as i64: a literal beyond the signed range is
+        // invalid, and every unit multiplies it with an overflow check.
+        let value = caps[1]
+            .parse::<i64>()
+            .map_err(|_| ParseDurationError::InvalidNumber)?
+            .try_into()
             .map_err(|_| ParseDurationError::InvalidNumber)?;
         let unit = &caps[2].to_lowercase();
 
         match unit.as_str() {
-            "ns" => Ok(Duration::nanoseconds(value)),
-            "us" => Ok(Duration::microseconds(value)),
-            "ms" => Duration::try_milliseconds(value).ok_or(ParseDurationError::InvalidNumber),
-            "s" => Duration::try_seconds(value).ok_or(ParseDurationError::InvalidNumber),
-            "m" => Duration::try_minutes(value).ok_or(ParseDurationError::InvalidNumber),
-            "h" => Duration::try_hours(value).ok_or(ParseDurationError::InvalidNumber),
-            "d" => Duration::try_days(value).ok_or(ParseDurationError::InvalidNumber),
-            "w" => Duration::try_weeks(value).ok_or(ParseDurationError::InvalidNumber),
+            "ns" => Ok(Duration::from_nanos(value)),
+            "us" => Ok(Duration::from_micros(value)),
+            "ms" => Ok(Duration::from_millis(value)),
+            "s" => Ok(Duration::from_secs(value)),
+            "m" => Ok(Duration::from_secs(
+                value
+                    .checked_mul(60)
+                    .ok_or(ParseDurationError::InvalidNumber)?,
+            )),
+            "h" => Ok(Duration::from_secs(
+                value
+                    .checked_mul(3_600)
+                    .ok_or(ParseDurationError::InvalidNumber)?,
+            )),
+            "d" => Ok(Duration::from_secs(
+                value
+                    .checked_mul(86_400)
+                    .ok_or(ParseDurationError::InvalidNumber)?,
+            )),
+            "w" => Ok(Duration::from_secs(
+                value
+                    .checked_mul(604_800)
+                    .ok_or(ParseDurationError::InvalidNumber)?,
+            )),
             _ => Err(ParseDurationError::UnknownUnit),
         }
     } else {
@@ -85,43 +106,41 @@ mod tests {
 
     #[test]
     fn overflowing_durations_return_errors_without_panicking() {
-        for unit in ["ms", "s", "m", "h", "d", "w"] {
-            // Milliseconds at i64::MAX are valid; every larger unit overflows.
-            let value = if unit == "ms" {
-                "9223372036854775808"
-            } else {
-                "9223372036854775807"
-            };
-            assert!(parse_duration(&format!("{value}{unit}")).is_err());
+        // The full signed range fits in whole seconds; every larger unit
+        // multiplies it past the representable range and must fail cleanly.
+        assert!(parse_duration("9223372036854775807s").is_ok());
+        assert!(parse_duration("9223372036854775808s").is_err());
+        for unit in ["m", "h", "d", "w"] {
+            assert!(parse_duration(&format!("9223372036854775807{unit}")).is_err());
         }
     }
 
     #[test]
     fn testparse_duration() {
-        assert_eq!(
-            parse_duration("500ms").unwrap(),
-            Duration::milliseconds(500)
-        );
+        assert_eq!(parse_duration("500ms").unwrap(), Duration::from_millis(500));
         assert_eq!(
             parse_duration("1500us").unwrap(),
-            Duration::microseconds(1500)
+            Duration::from_micros(1500)
         );
         assert_eq!(
             parse_duration("2000000ns").unwrap(),
-            Duration::nanoseconds(2000000)
+            Duration::from_nanos(2000000)
         );
-        assert_eq!(parse_duration("10s").unwrap(), Duration::seconds(10));
-        assert_eq!(parse_duration("5m").unwrap(), Duration::minutes(5));
-        assert_eq!(parse_duration("2h").unwrap(), Duration::hours(2));
-        assert_eq!(parse_duration("1d").unwrap(), Duration::days(1));
-        assert_eq!(parse_duration("3w").unwrap(), Duration::weeks(3));
-        assert_eq!(parse_duration("0s").unwrap(), Duration::seconds(0));
+        assert_eq!(parse_duration("10s").unwrap(), Duration::from_secs(10));
+        assert_eq!(parse_duration("5m").unwrap(), Duration::from_secs(300));
+        assert_eq!(parse_duration("2h").unwrap(), Duration::from_secs(7_200));
+        assert_eq!(parse_duration("1d").unwrap(), Duration::from_secs(86_400));
+        assert_eq!(
+            parse_duration("3w").unwrap(),
+            Duration::from_secs(3 * 604_800)
+        );
+        assert_eq!(parse_duration("0s").unwrap(), Duration::ZERO);
     }
 
     #[test]
     fn test_case_insensitive_units() {
-        assert_eq!(parse_duration("5M").unwrap(), Duration::seconds(300));
-        assert_eq!(parse_duration("10D").unwrap(), Duration::days(10));
+        assert_eq!(parse_duration("5M").unwrap(), Duration::from_secs(300));
+        assert_eq!(parse_duration("10D").unwrap(), Duration::from_secs(864_000));
     }
 
     #[test]

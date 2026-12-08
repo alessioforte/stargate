@@ -139,7 +139,7 @@ pub fn validate_public_jwk_set(value: &serde_json::Value) -> Result<JwkSet, Stri
 mod tests {
     use super::*;
     use crate::{Claims, JwtConfig, KeyMaterial};
-    use chrono::Duration;
+    use std::time::Duration;
 
     /// A signer (private key) and the JWK Set a client would register.
     fn signer(key_id: &str, algorithm: Algorithm) -> (JwtConfig, JwkSet) {
@@ -155,9 +155,13 @@ mod tests {
             public.as_bytes(),
         )
         .unwrap();
-        let config =
-            JwtConfig::from_keyring(key, Vec::new(), Duration::minutes(5), Duration::minutes(5))
-                .unwrap();
+        let config = JwtConfig::from_keyring(
+            key,
+            Vec::new(),
+            Duration::from_secs(300),
+            Duration::from_secs(300),
+        )
+        .unwrap();
         let jwks = config.public_jwks().unwrap();
         (config, jwks)
     }
@@ -191,8 +195,8 @@ mod tests {
         let hmac = JwtConfig::from_keyring(
             KeyMaterial::from_secret("client-key", Algorithm::HS256, b"secret").unwrap(),
             Vec::new(),
-            Duration::minutes(5),
-            Duration::minutes(5),
+            Duration::from_secs(300),
+            Duration::from_secs(300),
         )
         .unwrap();
         let (_, jwks) = signer("client-key", Algorithm::RS256);
@@ -206,11 +210,11 @@ mod tests {
 
     #[test]
     fn an_expired_token_fails_even_with_the_right_key() {
-        let (mut config, jwks) = signer("client-key", Algorithm::RS256);
-        config.access_exp = Duration::minutes(-10);
-        let expired = config
-            .generate_session_access_token(Claims::default().subject("client-1".to_string()))
-            .unwrap();
+        let (config, jwks) = signer("client-key", Algorithm::RS256);
+        let mut claims = Claims::default().subject("client-1".to_string());
+        claims.iat = 1;
+        claims.exp = 2;
+        let expired = config.generate_token(&claims).unwrap();
         assert_eq!(
             decode_with_jwk_set::<serde_json::Value>(&expired, &jwks)
                 .unwrap_err()

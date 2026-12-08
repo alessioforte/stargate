@@ -1,13 +1,12 @@
-use crate::claims::Claims;
+use crate::claims::{Claims, now_secs};
 use crate::keyring::{KeyError, KeyMaterial};
-use chrono::Duration;
 use jsonwebtoken::Algorithm;
 
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Header, Validation, decode, decode_header, encode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, time::Duration};
 
 const TOKEN_TYPE_BEARER: &str = "bearer";
 const TOKEN_TYPE_REFRESH: &str = "refresh";
@@ -244,10 +243,10 @@ impl JwtConfig {
     }
 
     fn timed_claims(&self, mut claims: Claims, token_type: &str, ttl: Duration) -> Claims {
-        let now = chrono::Utc::now();
+        let issued = now_secs() as usize;
         claims.typ = Some(token_type.to_string());
-        claims.iat = now.timestamp() as usize;
-        claims.exp = (now + ttl).timestamp() as usize;
+        claims.iat = issued;
+        claims.exp = issued.saturating_add(ttl.as_secs() as usize);
         if claims.jti.is_none() {
             claims.jti = Some(ulid::Ulid::generate().to_string());
         }
@@ -275,7 +274,11 @@ impl JwtConfig {
         &self,
         claims: Claims,
     ) -> Result<String, jsonwebtoken::errors::Error> {
-        let claims = self.timed_claims(claims, TOKEN_TYPE_PASSWORD_RESET, Duration::hours(1));
+        let claims = self.timed_claims(
+            claims,
+            TOKEN_TYPE_PASSWORD_RESET,
+            Duration::from_secs(3_600),
+        );
         self.generate_token(&claims)
     }
 
@@ -283,7 +286,11 @@ impl JwtConfig {
         &self,
         claims: Claims,
     ) -> Result<String, jsonwebtoken::errors::Error> {
-        let claims = self.timed_claims(claims, TOKEN_TYPE_SIGNUP_VERIFICATION, Duration::hours(1));
+        let claims = self.timed_claims(
+            claims,
+            TOKEN_TYPE_SIGNUP_VERIFICATION,
+            Duration::from_secs(3_600),
+        );
         self.generate_token(&claims)
     }
 
@@ -291,7 +298,7 @@ impl JwtConfig {
         &self,
         claims: Claims,
     ) -> Result<String, jsonwebtoken::errors::Error> {
-        let claims = self.timed_claims(claims, TOKEN_TYPE_SIGNUP, Duration::hours(1));
+        let claims = self.timed_claims(claims, TOKEN_TYPE_SIGNUP, Duration::from_secs(3_600));
         self.generate_token(&claims)
     }
 
@@ -301,11 +308,11 @@ impl JwtConfig {
         &self,
         devices: Vec<DeviceEntry>,
     ) -> Result<String, jsonwebtoken::errors::Error> {
-        let now = chrono::Utc::now();
+        let issued = now_secs() as i64;
         let claims = DeviceCookie {
-            iat: now.timestamp(),
+            iat: issued,
             iss: self.issuer.clone(),
-            exp: (now + Duration::seconds(DEVICE_COOKIE_TTL_SECS)).timestamp(),
+            exp: issued.saturating_add(DEVICE_COOKIE_TTL_SECS),
             typ: TOKEN_TYPE_DEVICE_COOKIE.to_string(),
             devices,
         };
@@ -560,8 +567,8 @@ mod tests {
         JwtConfig::from_keyring(
             KeyMaterial::from_secret(key_id, Algorithm::HS256, b"secret").unwrap(),
             Vec::new(),
-            Duration::minutes(5),
-            Duration::minutes(5),
+            Duration::from_secs(300),
+            Duration::from_secs(300),
         )
         .unwrap()
     }
@@ -641,7 +648,10 @@ mod tests {
             TOKEN_TYPE_SIGNUP_VERIFICATION,
             TOKEN_TYPE_SIGNUP,
         ] {
-            let expired = config.timed_claims(complete.clone(), typ, Duration::minutes(-5));
+            let mut expired = complete.clone();
+            expired.typ = Some(typ.to_string());
+            expired.iat = 1;
+            expired.exp = 2;
             let token = config.generate_token(&expired).unwrap();
             assert!(config.validate_password_reset_token(&token).is_err());
             assert!(config.validate_signup_verification_token(&token).is_err());
@@ -777,15 +787,13 @@ mod tests {
 
     #[test]
     fn id_token_hint_accepts_expired_id_tokens_only() {
-        let mut config = hmac_config("stargate-test");
-        config.access_exp = Duration::minutes(-10);
-        let id_token = config
-            .generate_oidc_id_token(
-                Claims::default()
-                    .subject("user-1".to_string())
-                    .aud("client-1".to_string()),
-            )
-            .unwrap();
+        let config = hmac_config("stargate-test");
+        let mut expired = Claims::default()
+            .subject("user-1".to_string())
+            .aud("client-1".to_string());
+        expired.iat = 1;
+        expired.exp = 2;
+        let id_token = config.generate_token(&expired).unwrap();
         assert!(config.validate_token(&id_token).is_err(), "expired");
 
         let hint = config.validate_id_token_hint(&id_token).unwrap();
@@ -809,8 +817,8 @@ mod tests {
         let other = JwtConfig::from_keyring(
             KeyMaterial::from_secret("stargate-test", Algorithm::HS256, b"other").unwrap(),
             Vec::new(),
-            Duration::minutes(5),
-            Duration::minutes(5),
+            Duration::from_secs(300),
+            Duration::from_secs(300),
         )
         .unwrap()
         .generate_oidc_id_token(

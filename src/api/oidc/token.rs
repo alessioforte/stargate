@@ -144,7 +144,7 @@ fn issue_client_credentials_token(
         id_token: None,
         refresh_token: None,
         token_type: "Bearer".to_string(),
-        expires_in: jwt.access_exp.as_seconds_f64() as u64,
+        expires_in: jwt.access_exp.as_secs_f64() as u64,
         scope,
     })
 }
@@ -218,7 +218,7 @@ fn issue_user_token_response(
     let access_jti = ulid::Ulid::generate().to_string();
     access_claims.jti = Some(access_jti.clone());
     // Upper bound for the token's exp (timed_claims stamps it a moment later).
-    let access_exp = Utc::now().timestamp() as usize + jwt.access_exp.as_seconds_f64() as usize + 1;
+    let access_exp = Utc::now().timestamp() as usize + jwt.access_exp.as_secs_f64() as usize + 1;
 
     let access_token = jwt
         .generate_oauth_access_token(access_claims)
@@ -247,7 +247,7 @@ fn issue_user_token_response(
         id_token,
         refresh_token,
         token_type: "Bearer".to_string(),
-        expires_in: jwt.access_exp.as_seconds_f64() as u64,
+        expires_in: jwt.access_exp.as_secs_f64() as u64,
         scope,
     };
     Ok((response, grant))
@@ -306,7 +306,7 @@ async fn issue_authorization_code_token(
 fn refresh_token_ttl_secs() -> u64 {
     crate::iam::auth::jwt::jwt_config()
         .refresh_exp
-        .as_seconds_f64()
+        .as_secs_f64()
         .max(1.0) as u64
 }
 

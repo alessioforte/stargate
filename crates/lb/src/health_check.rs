@@ -1,6 +1,5 @@
 use crate::lb::LoadBalancer;
-use chrono::Duration;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tracing::info;
 
 pub struct HealthCheck {
@@ -44,7 +43,7 @@ impl HealthCheck {
                     for lb in &*lbs {
                         lb.health_check().await;
                     }
-                    tokio::time::sleep(interval.to_std().unwrap()).await;
+                    tokio::time::sleep(interval).await;
                 }
             });
             self.handles.push(handle);

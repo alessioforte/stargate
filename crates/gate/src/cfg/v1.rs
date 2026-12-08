@@ -1105,7 +1105,6 @@ fn compile_routers(
             }
             let duration = tools::parse_duration(value)
                 .ok()
-                .and_then(|value| value.to_std().ok())
                 .filter(|value| {
                     !value.is_zero() && std::time::Instant::now().checked_add(*value).is_some()
                 })

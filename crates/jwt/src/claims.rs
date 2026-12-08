@@ -1,6 +1,17 @@
-use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
-use std::env;
+use std::{
+    env,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+/// Whole Unix seconds from the system clock; a clock before the epoch reads
+/// as zero.
+pub(crate) fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
 
 pub fn issuer_from_env() -> String {
     env::var("JWT_ISSUER").unwrap_or_else(|_| {
@@ -40,13 +51,13 @@ pub struct Claims {
 
 impl Default for Claims {
     fn default() -> Self {
-        let now = Utc::now();
+        let now = now_secs() as usize;
         let iss = issuer_from_env();
 
         Claims {
             iss,
-            iat: now.timestamp() as usize,
-            exp: (now + Duration::minutes(60)).timestamp() as usize,
+            iat: now,
+            exp: now.saturating_add(3_600),
             sub: "".to_string(),
             email: None,
             sub_id: None,
