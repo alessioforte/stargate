@@ -24,6 +24,7 @@ src/api/signup/**
 src/api/admin/health.rs
 src/api/middleware/rate_limit.rs
 src/api/oidc/**
+src/api/session_tests.rs
 src/api/session_tests/**
 src/data/store/**
 src/gate/limits.rs
