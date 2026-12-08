@@ -40,7 +40,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [auth, console, mail]
+        include:
+          - app: auth
+            path: apps/auth
+          - app: console
+            path: apps/console
+          - app: mail
+            path: apps/mail
+          - app: browser-forms
+            path: .github/browser-forms
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -50,4 +58,4 @@ jobs:
       # or critical advisories fail unless .github/npm-audit-exceptions.toml
       # documents an exception. Do not enable setup-node's npm caching here: it
       # shares the app jobs' key and would save almost nothing usable.
-      - run: python3 -I .github/scripts/check-npm-audit.py apps/${{ matrix.app }}
+      - run: python3 -I .github/scripts/check-npm-audit.py ${{ matrix.path }}

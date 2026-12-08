@@ -219,8 +219,8 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   internal failures stay `500`. Optional replication confirmation
   uses a separate pool connection and a plain pipeline containing the security
   write and `WAIT`. It covers session logout/revocation, token revocation and
-  revoked API key cache deletion. Standalone and Sentinel `set_confirmed`, `delete_confirmed`
-  and confirmed transactions of only unconditional deletions may reconnect once
+  revoked API key cache deletion. Standalone and Sentinel `delete_confirmed` and
+  confirmed transactions of only unconditional deletions may reconnect once
   after a dropped socket, even with confirmation disabled. Every deletion forces
   propagation even when the key is already absent; a retry resends the whole
   write + `WAIT`, never a bare `WAIT` on the new socket. Session registry revocations
@@ -652,8 +652,8 @@ on the next verification. The gateway caches only OAuth client enabled/audience
 metadata (`iam/oidc/client_cache.rs`) for five seconds from the SQL read's start.
 Admin client mutations discard the local slot after commit, including in-flight
 loads; other replicas observe changes within that TTL. Provider client reads,
-secrets and first-party trust checks remain uncached. Admin endpoints list and revoke sessions, and a native refresh-token
-replay revokes the entire session.
+secrets and first-party trust checks remain uncached. Admin endpoints list and
+revoke sessions, and a native refresh-token replay revokes the entire session.
 
 `GET /admin/sessions` returns cursor pages (`iam/sess/listing.rs`): users come
 from SQL in descending id order (only members with `organizationId`), sessions

@@ -12,7 +12,7 @@ use redis::IntoConnectionInfo;
 use std::num::NonZeroU32;
 use store::{
     AtomicStore, RedisClusterNodes, RedisPoolConfig, RedisReplicationConfig, RedisStore, Store,
-    StreamEntry, keys,
+    StreamEntry, Transaction, keys,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -189,7 +189,9 @@ async fn transactions_and_confirmed_writes_follow_their_slot() -> TestResult {
         transactions::exercise(&store, &test_tag(), &confirmed).await?;
     }
     let revoked = keys::scoped(&test_tag(), "revoked");
-    confirmed.set_confirmed(&revoked, &true, 60).await?;
+    confirmed
+        .commit_confirmed_rebuilt(|| Transaction::new().set(&revoked, &true, 60))
+        .await?;
     assert!(confirmed.delete_confirmed(&revoked).await?);
     Ok(())
 }

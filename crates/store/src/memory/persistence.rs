@@ -582,12 +582,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_nested_directory_creation() -> StoreResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let nested_path = temp_dir
-            .join(format!("test_{}", chrono::Utc::now().timestamp()))
-            .join("level1")
-            .join("level2")
-            .join("store.bin");
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_store_nested_{}", ulid::Ulid::generate()));
+        let nested_path = temp_dir.join("level1").join("level2").join("store.bin");
 
         let store = MemoryStore::new();
         store.set("test", &"data", None).await?;
@@ -598,6 +595,7 @@ mod tests {
         // Verify file exists
         assert!(nested_path.exists());
 
+        tokio::fs::remove_dir_all(&temp_dir).await?;
         Ok(())
     }
 
@@ -630,11 +628,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_json_value_parsing() -> StoreResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let file_path = temp_dir.join(format!(
-            "test_json_values_{}.json",
-            chrono::Utc::now().timestamp()
-        ));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_store_json_{}", ulid::Ulid::generate()));
+        let file_path = temp_dir.join("values.json");
 
         let store = MemoryStore::new();
 
@@ -679,6 +675,7 @@ mod tests {
         assert!(parsed["json_obj"].is_string());
         assert!(parsed["json_array"].is_string());
 
+        tokio::fs::remove_dir_all(&temp_dir).await?;
         Ok(())
     }
 
@@ -731,11 +728,11 @@ mod tests {
 
     #[tokio::test]
     async fn test_snapshot_skips_unrepresentable_values() -> StoreResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let binary_path = temp_dir.join(format!(
-            "test_snapshot_skip_{}.bin",
-            chrono::Utc::now().timestamp_micros()
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_store_snapshot_skip_{}",
+            ulid::Ulid::generate()
         ));
+        let binary_path = temp_dir.join("store.bin");
 
         let store = MemoryStore::new();
         // Integer-keyed maps are valid MessagePack but cannot be represented
@@ -757,6 +754,7 @@ mod tests {
         let bad: Option<HashMap<u32, String>> = restored.get("bad").await?;
         assert_eq!(bad, None);
 
+        tokio::fs::remove_dir_all(&temp_dir).await?;
         Ok(())
     }
 }
