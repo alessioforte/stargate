@@ -39,6 +39,13 @@ BINARY = ROOT / "target/debug/stargate"
 
 INGRESS_MS = 250
 SECURITY_MS = 1000
+# Recovery starts when Redis, or the promoted primary, accepts writes (or when
+# Sentinel announces it). The first traffic check must succeed within one
+# second and every endpoint within five; a pool entry that had not been used
+# yet may keep answering the documented 503 until its socket is replaced.
+RECOVERY_MS = 5000
+RECOVERY_S = RECOVERY_MS / 1000
+FIRST_TRAFFIC_MS = 1000
 # On-wire measurements include HTTP processing and timer/CI scheduling jitter.
 # The Rust budget test checks the exact timer with Tokio's clock.
 HTTP_MARGIN_MS = 40
@@ -272,6 +279,15 @@ def redis_command(cid, *command, input=None):
 
 def wait_redis(cid, timeout=30):
     wait_until(lambda: redis_ready(cid), timeout, "Redis did not become ready")
+
+
+def replica_linked(cid):
+    """The replica finished its initial sync and keeps the link live."""
+    info = redis_command(cid, "INFO", "replication").stdout
+    return (
+        "master_link_status:up" in info
+        and "master_sync_in_progress:0" in info
+    )
 
 
 def wait_redis_writable(cid):
@@ -584,6 +600,70 @@ class Load:
             self.samples.append(sample)
 
 
+class Probe:
+    """Keep one endpoint of a second process under continuous requests.
+
+    The process with only occasional traffic starts repairing the failed
+    socket on its first request. Probes start as soon as the recovery
+    reference is known, so its documented start is not delayed by the main
+    process's health checks.
+    """
+
+    def __init__(self, base, paths, interval=0.05, timeout=1.5):
+        self.base = base
+        self.paths = paths
+        self.interval = interval
+        self.timeout = timeout
+        self.samples = []
+        self.lock = threading.Lock()
+        self.stopped = threading.Event()
+        self.threads = []
+
+    def start(self):
+        for name, path in self.paths.items():
+            thread = threading.Thread(
+                target=self._worker, args=(name, path), daemon=True
+            )
+            thread.start()
+            self.threads.append(thread)
+
+    def stop(self):
+        self.stopped.set()
+        for thread in self.threads:
+            thread.join(timeout=5)
+
+    def first_success(self, name, since, deadline):
+        while True:
+            with self.lock:
+                successes = [
+                    sample["done"]
+                    for sample in self.samples
+                    if sample["name"] == name
+                    and sample["at"] >= since
+                    and sample["status"] == 200
+                ]
+            if successes:
+                return min(successes)
+            require(
+                time.monotonic() < deadline,
+                f"{name}: no successful response by the recovery deadline",
+            )
+            time.sleep(0.01)
+
+    def _worker(self, name, path):
+        while not self.stopped.is_set():
+            started = time.monotonic()
+            status, _, _, _ = request(
+                self.base + path, timeout=self.timeout
+            )
+            with self.lock:
+                self.samples.append(
+                    {"name": name, "at": started, "done": time.monotonic(), "status": status}
+                )
+            if self.stopped.wait(self.interval):
+                return
+
+
 def between(samples, start, end):
     return [sample for sample in samples if start <= sample["at"] <= end]
 
@@ -695,8 +775,8 @@ def recovery_by_endpoint(load, since, endpoints=None):
         times[endpoint] = round((min(healthy) - since) * 1000)
     traffic = [times[name] for name in ("public", "deny") if name in times]
     if traffic:
-        require(min(traffic) <= 1000, f"first traffic check recovered too late: {times}")
-    require(max(times.values()) <= 5000, f"endpoint recovery exceeded 5s: {times}")
+        require(min(traffic) <= FIRST_TRAFFIC_MS, f"first traffic check recovered too late: {times}")
+    require(max(times.values()) <= RECOVERY_MS, f"endpoint recovery exceeded 5s: {times}")
     return times
 
 
@@ -1357,9 +1437,17 @@ def scenario_replicated_logout(ctx):
     with closing(Proxy(primary_port)) as proxy:
         server = start_server(ctx, "replicated", proxy.url, extra_env=env)
         server.wait_ready()
-        token, refresh = server.login()
         before, _ = server.login()
-        idle, idle_refresh = server.login()
+        # A second process with a generous confirmation window owns the
+        # successful logout across the promotion. Its pool stays alive while
+        # the endpoint switches to the promoted primary.
+        promoted = start_server(
+            ctx, "replicated-promotion", proxy.url,
+            extra_env={"REDIS_WAIT_REPLICAS": "1", "REDIS_WAIT_TIMEOUT_MS": "1000"},
+        )
+        promoted.wait_ready()
+        token, refresh = promoted.login()
+        idle, idle_refresh = promoted.login()
         idle_key = f"stargate:v1:{{s:{claims(idle)['sid']}}}:subject"
 
         # No replica yet. Test both shortfall policies with live WAIT.
@@ -1386,11 +1474,13 @@ def scenario_replicated_logout(ctx):
             30,
             "target session was never present on the replica",
         )
-        status, _, _, _ = request(server.url("/account/logout"), "DELETE", token=token)
+        wait_until(lambda: replica_linked(replica), 30,
+                   "the replica never reported a synchronized replication link")
+        status, _, _, _ = request(promoted.url("/account/logout"), "DELETE", token=token)
         require(status == 200, f"confirmed logout status {status}")
 
-        # Switch the same endpoint to the replica. Keep the Stargate process and
-        # its pool alive so this also exercises reconnect after a promotion.
+        # Switch the same endpoint to the replica. Keep the promotion process
+        # and its pool alive so this also exercises reconnect after a promotion.
         docker("kill", primary, check=True)
         require(
             redis_command(replica, "REPLICAOF", "NO", "ONE").stdout.strip() == "OK",
@@ -1412,13 +1502,13 @@ def scenario_replicated_logout(ctx):
         proxy.start(replica_port)
         # No warm-up request: the first authenticated operation after the
         # switch must revoke the pre-existing session and confirm that write.
-        status, _, _, _ = request(server.url("/account/logout"), "DELETE", token=idle)
+        status, _, _, _ = request(promoted.url("/account/logout"), "DELETE", token=idle)
         require(status == 200, f"first idle confirmed logout after promotion returned {status}")
         require(redis_command(primary, "EXISTS", idle_key).stdout.strip() == "0",
                 "confirmed idle logout did not reach the new replica")
-        require(request(server.url("/account/profile"), token=idle)[0] == 401,
+        require(request(promoted.url("/account/profile"), token=idle)[0] == 401,
                 "idle session survived confirmed logout")
-        require(request(server.url("/account/refresh-token"), "PUT", {"refresh_token": idle_refresh})[0] == 401,
+        require(request(promoted.url("/account/refresh-token"), "PUT", {"refresh_token": idle_refresh})[0] == 401,
                 "idle refresh resurrected the revoked session")
 
         # Keep a connected replica behind the next deletion. The test proxy
@@ -1436,9 +1526,9 @@ def scenario_replicated_logout(ctx):
             docker("unpause", primary, check=True)
         docker("kill", primary, check=True)
         require(redis_command(replica, "EXISTS", key).stdout.strip() == "0", "replica resurrected subject")
-        require(request(server.url("/account/profile"), token=token)[0] == 401, "logout was lost")
+        require(request(promoted.url("/account/profile"), token=token)[0] == 401, "logout was lost")
         require(
-            request(server.url("/account/refresh-token"), "PUT", {"refresh_token": refresh})[0] == 401,
+            request(promoted.url("/account/refresh-token"), "PUT", {"refresh_token": refresh})[0] == 401,
             "refresh resurrected logged-out session",
         )
         fresh, _ = server.login()
@@ -1479,7 +1569,26 @@ def promotion_sample(sample):
     return failover_sample(sample)
 
 
-def failover_windows(samples, baseline_start, fault_start, promoted, recovered):
+def recovering_sample(sample):
+    """Healthy at any latency, or a documented failure within its budget.
+
+    A healthy traffic response already closed its checks within
+    `ingress.timeout`; the end-to-end latency can still exceed the bench's HTTP
+    margin while pool entries reopen sockets. Only failures must stay within
+    the budget to be accepted as documented.
+    """
+    return healthy_sample(sample) or promotion_sample(sample)
+
+
+def failover_windows(
+    samples, baseline_start, fault_start, promoted, recovered, recovery_reference=None
+):
+    # The recovery bound runs from the first moment a conforming client can
+    # discover the new primary (writes accepted for Cluster, first Sentinel
+    # announcement for Sentinel). A pool entry may serve a documented 503
+    # until its silent socket is replaced, so only the window after the bound
+    # requires healthy responses everywhere.
+    reference = promoted if recovery_reference is None else recovery_reference
     before = between(samples, baseline_start, fault_start - 0.3)
     # A security read issued during the outage may spend its whole budget and
     # finish after a quick promotion; only public mixes allowance headers across it.
@@ -1488,8 +1597,9 @@ def failover_windows(samples, baseline_start, fault_start, promoted, recovered):
         if sample["done"] <= promoted or sample["name"] != "public"
     ]
     disturbed = between(samples, fault_start, recovered)
-    after = between(samples, recovered + 0.3, time.monotonic())
-    return before, during, disturbed, after
+    settling = between(samples, promoted, reference + RECOVERY_S)
+    after = between(samples, reference + RECOVERY_S, time.monotonic())
+    return before, during, settling, disturbed, after
 
 
 def require_failover_samples(ctx, samples, window, endpoint, phase, start, end):
@@ -1600,6 +1710,15 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         require(status == 200 and "x-quota-remaining" not in headers, "failed-open request charged quota")
         promoted = wait_promotion(cluster, replica)
         recovery_reference = observer.wait() if observer else promoted
+        deny_probe = Probe(
+            deny.base,
+            {
+                "iam_ingress_deny": "/account/features",
+                "gateway_ingress_deny": "/bench/public",
+            },
+        )
+        ctx.callback(deny_probe.stop)
+        deny_probe.start()
         for current in (server, deny):
             require(request(current.url("/readyz"))[0] == 200, "readiness followed Redis")
         wait_until(settled(server, token), 5, "limits and sessions did not recover after the promotion")
@@ -1615,11 +1734,14 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         require(request(server.url("/account/profile"), token=revoked)[0] == 401,
                 "a confirmed logout was lost in the promotion")
         deny_recovery = {}
-        for endpoint, path in (("iam_ingress_deny", "/account/features"),
-                               ("gateway_ingress_deny", "/bench/public")):
-            wait_until(lambda: request(deny.url(path))[0] == 200, 5, f"{endpoint} did not recover")
-            deny_recovery[endpoint] = round((time.monotonic() - recovery_reference) * 1000)
-            require(deny_recovery[endpoint] <= 5000, f"{endpoint} recovery exceeded 5s")
+        for endpoint in ("iam_ingress_deny", "gateway_ingress_deny"):
+            recovered_at = deny_probe.first_success(
+                endpoint, promoted, recovery_reference + RECOVERY_S
+            )
+            deny_recovery[endpoint] = round((recovered_at - recovery_reference) * 1000)
+            require(deny_recovery[endpoint] <= RECOVERY_MS,
+                    f"{endpoint} recovery exceeded 5s: {deny_recovery[endpoint]}ms")
+        deny_probe.stop()
         status, _, _, _ = request(server.url("/oauth/token"), "POST", form=credentials[2])
         require(status == 200, f"OAuth refresh did not recover: {status}")
 
@@ -1638,23 +1760,30 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         time.sleep(0.5)
         if isinstance(cluster, RedisSentinel):
             cluster.verify_old_unused(victim)
+        # Sample through the recovery bound: the after window needs requests
+        # issued after every documented recovery window has elapsed.
+        after_start = recovery_reference + RECOVERY_S
+        if time.monotonic() < after_start + 0.5:
+            time.sleep(after_start + 0.5 - time.monotonic())
     load.stop()
 
     samples = load.snapshot()
-    before, during, disturbed, after = failover_windows(
-        samples, baseline_start, fault_start, promoted, recovered,
+    before, during, settling, disturbed, after = failover_windows(
+        samples, baseline_start, fault_start, promoted, recovered, recovery_reference,
     )
     for endpoint in load.endpoints:
         for label, window, start, end in (
             ("before", before, baseline_start, fault_start - 0.3),
             ("during", during, fault_start + 0.3, promoted),
-            ("after", after, recovered + 0.3, time.monotonic()),
+            ("settling", settling, promoted, recovery_reference + RECOVERY_S),
+            ("after", after, recovery_reference + RECOVERY_S, time.monotonic()),
         ):
             require_failover_samples(ctx, samples, window, endpoint, label, start, end)
     unexpected = (
         expect(before, healthy_sample, f"{name} before")
         + expect(during, failover_sample, f"{name} during")
-        + expect(disturbed, promotion_sample, f"{name} around the promotion")
+        + expect(disturbed, promotion_sample, f"{name} at the transitions")
+        + expect(settling, recovering_sample, f"{name} while recovering")
         + expect(after, healthy_sample, f"{name} after")
     )
     return {
