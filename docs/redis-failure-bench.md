@@ -28,16 +28,27 @@ bucket, so every request meets the failover.
 | `sentinel-isolated-guarded` | The old primary loses Sentinel and replication connections while Stargate can still reach it. With `min-replicas-to-write=1`, writes fail with `NOREPLICAS`. Old sockets close within the 750ms discovery bound, a logout by another Stargate process on the new primary becomes visible, and traffic recovers from the first announcement within the existing thresholds. |
 | `sentinel-isolated-writable` | The same partition without a minimum replica count: the old primary still accepts writes. Polling must leave it without relying on a socket error or rejected write. |
 
+The process that performs the successful confirmed logout in
+`replicated-logout` uses a one-second `WAIT` window, and the bench waits for the
+replica's replication link before that logout, so a busy CI scheduler cannot
+turn a confirmation into a shortfall. The no-replica shortfall checks keep the
+default 250ms window and their existing bounds.
+
 The report records recovery per endpoint when the workload can probe it
 continuously. The first successful traffic check of the process under load must
 finish within one second of the recovery reference, and every sampled endpoint
 must recover within five seconds, including the IAM and gateway ingress checks
 of a second process (`iam_ingress_deny`, `gateway_ingress_deny`) that receives
-only those probes. In the cluster scenarios Redis accepts writes when the
-promoted replica answers a direct `SET` for the failed slots. The local relay
-resumes traffic at a known time for the partition test. Sentinel scenarios use
-the first Sentinel announcement of the new primary as the recovery reference;
-the report also records when that primary first accepted a direct write.
+only those probes. That process is probed from the recovery reference, so its
+documented start is not delayed by the main process's health checks.
+During the five-second recovery window a pool entry that has not replaced its
+silent socket yet may still answer a documented `503`; the window's boundary
+starts at the recovery reference, and from its end every sample must be
+healthy. In the cluster scenarios Redis accepts writes when the promoted
+replica answers a direct `SET` for the failed slots. The local relay resumes
+traffic at a known time for the partition test. Sentinel scenarios use the
+first Sentinel announcement of the new primary as the recovery reference; the
+report also records when that primary first accepted a direct write.
 Outage latency checks allow 40ms for HTTP processing and scheduler jitter. The
 Rust test checks the exact traffic budget against Tokio's clock.
 
@@ -168,15 +179,19 @@ accepts writes; the table gives the range over the three runs.
 | `iam_ingress_deny` | 130–316 | 2063–2538 |
 | `gateway_ingress_deny` | 136–322 | 2081–2547 |
 
-The last two rows come from the second process, which receives only a request
-now and then. A killed master closes its sockets and both processes recover
+The last two rows come from the second process, which receives only these
+probes. A killed master closes its sockets and both processes recover
 within a few hundred milliseconds. A paused master keeps them open: Stargate
 probes a socket after one second without replies and replaces it when the
 probe stays unanswered for another second, and the cluster client then reads
 the new topology. The process under load completes these steps during the
-outage. The idle process starts them with its first request after the
-promotion and recovers in about two seconds, within the five-second bound
-([Redis topologies](redis-topologies.md#failover)).
+outage. A process with only occasional traffic starts them with its first
+request after the promotion. The bench now probes that process from the
+recovery reference, so its requests begin as soon as a client can discover the
+new primary and its recovery stays within the five-second bound
+([Redis topologies](redis-topologies.md#failover)). The 2063–2538 ms values in
+the table were recorded while the probes started only after the main process
+had settled; they include that idle start.
 
 ## Durable store cleanup
 

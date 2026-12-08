@@ -187,11 +187,11 @@ an expiry on most security state (sessions, JWT revocations, OAuth state, counte
 so the `volatile-*` policies can evict it as well as the `allkeys-*` ones.
 Evicting a session signs its user out. Evicting a revocation
 (`{s:<sid>}:revoked:<jti>` or `{j:<jti>}:revoked`) makes the revoked token valid
-again until the token's own expiry. Evicting a persistent `login-generation` marker can let an old, paused
-password login confirm after a revocation; evicting a login-guard counter resets
-a brute-force budget. Redis
-itself starts with `noeviction` and no bound (`maxmemory 0`), and many managed
-services start with `volatile-lru`, so set both explicitly.
+again until the token's own expiry. Evicting a persistent `login-generation`
+marker can let an old, paused password login confirm after a revocation;
+evicting a login-guard counter resets a brute-force budget. Redis itself starts
+with `noeviction` and no bound (`maxmemory 0`), and many managed services start
+with `volatile-lru`, so set both explicitly.
 
 With `noeviction` a full Redis refuses writes that need memory. New sign-ins,
 OTP and MFA challenges and OAuth state fail closed with
@@ -221,8 +221,8 @@ allows.
 
 On standalone and Sentinel Redis, an idempotent revocation gets one reconnect attempt when
 its socket drops, including when Redis executed the write but its reply was
-lost. This covers `set_confirmed`, `delete_confirmed` and `commit_confirmed`
-transactions containing only unconditional deletions, with or without
+lost. This covers `delete_confirmed` and `commit_confirmed` transactions
+containing only unconditional deletions, with or without
 `REDIS_WAIT_REPLICAS`. The explicit `commit_confirmed_rebuilt` API additionally
 accepts a constructor for an atomic transaction. Every permitted attempt through
 this API reconstructs the operation and its optional write + WAIT pipeline; it

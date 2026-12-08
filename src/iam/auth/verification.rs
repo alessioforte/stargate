@@ -156,15 +156,11 @@ pub async fn verify_bearer(
         return Ok(None);
     };
 
-    let jwt = super::jwt::jwt_config();
-    if let Ok(claims) = jwt.validate_session_access_token(&token) {
-        return verify_session_claims(claims).await;
+    match super::jwt::jwt_config().validate_bearer_token(&token) {
+        Ok(jwt::BearerClaims::Session(claims)) => verify_session_claims(claims).await,
+        Ok(jwt::BearerClaims::OAuth(claims)) => verify_oauth_claims(claims).await,
+        Err(_) => Ok(None),
     }
-
-    let Ok(claims) = jwt.validate_oauth_access_token(&token, None) else {
-        return Ok(None);
-    };
-    verify_oauth_claims(claims).await
 }
 
 #[cfg(all(test, feature = "memory"))]
@@ -318,6 +314,142 @@ mod tests {
                     .await
                     .unwrap()
             );
+        });
+    }
+
+    #[test]
+    fn bearer_verification_keeps_native_and_oauth_outcomes() {
+        const CHILD: &str = "STARGATE_BEARER_OUTCOMES_TEST";
+        const SECRET: &str = "synthetic-bearer-outcomes-key-with-enough-bytes";
+        if std::env::var_os(CHILD).is_none() {
+            let output = crate::conf::child_test::run(
+                "iam::auth::verification::tests::bearer_verification_keeps_native_and_oauth_outcomes",
+                |command| {
+                    command
+                        .env(CHILD, "1")
+                        .env("JWT_ALGORITHM", "HS256")
+                        .env("JWT_SECRET", SECRET);
+                },
+            );
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            use crate::iam::auth::identity::AuthKind;
+            use crate::iam::sess::registry::{self, NewSession};
+            use db::ent::{OAuthClient, TrustedAuditContext};
+            use jwt::{Algorithm, JwtConfig, KeyMaterial};
+
+            crate::data::db::init().await.unwrap();
+            let now = chrono::Utc::now().timestamp() as usize;
+            let sid = ulid::Ulid::generate().to_string();
+            let user = ulid::Ulid::generate().to_string();
+            registry::register_session(
+                NewSession {
+                    sid: &sid,
+                    subject: Subject::new(user.clone(), SubjectType::User, None),
+                    authenticated_at_unix: now as u64,
+                    amr: vec!["pwd".into()],
+                    login_generation: crate::iam::auth::login_generation::LoginGeneration::read(
+                        &user,
+                    )
+                    .await
+                    .unwrap(),
+                },
+                "refresh",
+                60,
+            )
+            .await
+            .unwrap();
+            crate::data::db::create_oauth_client(
+                OAuthClient::new(
+                    "app".into(),
+                    None,
+                    "App".into(),
+                    None,
+                    "none".into(),
+                    vec!["authorization_code".into()],
+                    vec!["code".into()],
+                    vec!["https://client.test/callback".into()],
+                    vec!["openid".into()],
+                    vec!["api".into()],
+                    serde_json::json!({}),
+                ),
+                TrustedAuditContext::admin_control_plane(
+                    db::ent::TrustedAdminActor::admin(&user),
+                    db::ent::TrustedAuditRequest::from_http(
+                        ulid::Ulid::generate().to_string(),
+                        None,
+                        None,
+                        None,
+                    ),
+                ),
+            )
+            .await
+            .unwrap();
+            registry::register_session_client(&sid, &user, "app")
+                .await
+                .unwrap();
+
+            let config = crate::iam::auth::jwt::jwt_config();
+            let claims = jwt::Claims::default()
+                .subject(user.clone())
+                .sub_id(user.clone())
+                .sid(sid.clone());
+            let native = config
+                .generate_session_access_token(claims.clone())
+                .unwrap();
+            let mut oauth_claims = claims.clone().aud("api".into());
+            oauth_claims.azp = Some("app".into());
+            oauth_claims.auth_time = Some(now);
+            let oauth = config.generate_oauth_access_token(oauth_claims).unwrap();
+
+            let native_identity = verify_bearer(Some(native.clone())).await.unwrap().unwrap();
+            assert_eq!(native_identity.auth_kind(), AuthKind::Jwt);
+            let oauth_identity = verify_bearer(Some(oauth.clone())).await.unwrap().unwrap();
+            assert_eq!(oauth_identity.auth_kind(), AuthKind::OAuth);
+            assert_eq!(oauth_identity.oauth_audience(), Some("api"));
+
+            let native_claims = config.validate_session_access_token(&native).unwrap();
+            let oauth_claims = config.validate_oauth_access_token(&oauth, None).unwrap();
+            for expired in [
+                config
+                    .generate_token(&native_claims.clone().exp(1))
+                    .unwrap(),
+                config.generate_token(&oauth_claims.clone().exp(1)).unwrap(),
+            ] {
+                assert!(verify_bearer(Some(expired)).await.unwrap().is_none());
+            }
+
+            let unknown = JwtConfig::from_keyring(
+                KeyMaterial::from_secret("unknown-kid", Algorithm::HS256, SECRET.as_bytes())
+                    .unwrap(),
+                Vec::new(),
+                chrono::Duration::hours(1),
+                chrono::Duration::hours(1),
+            )
+            .unwrap();
+            for token in [
+                unknown.generate_token(&native_claims).unwrap(),
+                unknown.generate_token(&oauth_claims).unwrap(),
+            ] {
+                assert!(verify_bearer(Some(token)).await.unwrap().is_none());
+            }
+
+            let wrong_audience = config
+                .generate_oauth_access_token(oauth_claims.aud("other".into()))
+                .unwrap();
+            assert!(verify_bearer(Some(wrong_audience)).await.unwrap().is_none());
+
+            registry::end_session(&user, &sid).await.unwrap();
+            for token in [native, oauth] {
+                assert!(verify_bearer(Some(token)).await.unwrap().is_none());
+            }
         });
     }
 
