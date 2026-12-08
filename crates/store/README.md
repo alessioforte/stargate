@@ -189,7 +189,7 @@ TTL is stored as an absolute `DateTime<Utc>` alongside each value (and per hash 
 ### Sweep and memory bound
 
 ```rust
-// Removes every expired entry and hash field, and re-measures usage.
+// Removes every expired entry and hash field.
 let removed = store.sweep();
 
 // Sweeps on a blocking thread every interval.
@@ -200,9 +200,10 @@ With `max_memory_usage` set, the store behaves like Redis with
 `maxmemory-policy noeviction`: it never evicts, and once the estimated usage
 would exceed the bound it refuses to create keys and hash fields with
 `StoreError::Full`. Updates of existing entries still apply, and revocation keys
-(`{j:<jti>}:revoked`) are always accepted. Usage is the last sweep's measurement
-plus the entries created since; deletions count at the next sweep, so the
-estimate errs towards full between sweeps.
+(`{j:<jti>}:revoked`) are always accepted. Usage is the sum the writes maintain:
+a new key, hash or hash field adds its size, a replaced value adjusts it and a
+deletion credits it at once. The sweep only subtracts what it removes, so it
+checks expirations without re-measuring the live entries.
 
 ### Extra operations (not part of the `Store` trait)
 

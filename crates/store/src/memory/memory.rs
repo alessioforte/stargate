@@ -147,6 +147,7 @@ impl MemoryStore {
         for entry in other.data.iter() {
             self.data.insert(entry.key().clone(), entry.value().clone());
         }
+        self.capacity.reset(other.measured_usage());
         self.reset_stats();
         self.sweep();
     }
@@ -209,7 +210,9 @@ impl MemoryStore {
                 entry.insert(value);
             }
             DashEntry::Occupied(mut entry) => {
-                entry.insert(value);
+                self.capacity.grow(entry_size(key, &value));
+                let replaced = entry.insert(value);
+                self.capacity.credit(entry_size(key, &replaced));
             }
         }
         Ok(())
@@ -248,7 +251,44 @@ impl MemoryStore {
     fn remove_key_if_expired_at(&self, key: &str, now: DateTime<Utc>) -> bool {
         self.data
             .remove_if(key, |_, value| self.store_value_is_expired_at(value, now))
-            .is_some()
+            .is_some_and(|(key, value)| {
+                self.capacity.credit(entry_size(&key, &value));
+                true
+            })
+    }
+
+    /// Removes `field` from `hash` while it is still expired at `now`,
+    /// crediting its bytes. The caller holds no guard on that field.
+    #[inline]
+    fn remove_field_if_expired_at(
+        &self,
+        hash: &HashFields,
+        field: &str,
+        now: DateTime<Utc>,
+    ) -> bool {
+        hash.remove_if(field, |_, (_, expiration)| {
+            self.is_expired_at(expiration, now)
+        })
+        .is_some_and(|(field, (data, _))| {
+            self.capacity.credit(field_size(&field, &data));
+            true
+        })
+    }
+
+    /// The bytes the store counts for every live and expired entry, recomputed
+    /// from the map. Only restore and diagnostics use it: the sweep relies on
+    /// the estimate the writes maintain.
+    fn measured_usage(&self) -> usize {
+        self.data
+            .iter()
+            .map(|entry| entry_size(entry.key(), entry.value()))
+            .sum()
+    }
+
+    /// Replaces the estimate with a fresh measurement. Restore paths that
+    /// insert entries directly call it once they are done.
+    pub(super) fn refresh_capacity(&self) {
+        self.capacity.reset(self.measured_usage());
     }
 
     pub fn is_expired(&self, exp: &Option<DateTime<Utc>>) -> bool {
@@ -328,12 +368,10 @@ impl MemoryStore {
         let mut simple_keys = 0;
         let mut hash_keys = 0;
         let mut total_hash_fields = 0;
-        let mut estimated_memory_bytes = 0;
 
         for entry in self.data.iter() {
             total_keys += 1;
             let value = entry.value();
-            estimated_memory_bytes += entry_size(entry.key(), value);
 
             match value {
                 StoreValue::Simple(_, _) => {
@@ -355,7 +393,7 @@ impl MemoryStore {
             simple_keys,
             hash_keys,
             total_hash_fields,
-            estimated_memory_bytes,
+            estimated_memory_bytes: self.capacity.used(),
             operations: self.stats.to_operation_stats(),
         }
     }
@@ -382,7 +420,7 @@ impl MemoryStore {
     }
 
     pub fn get_memory_usage_bytes(&self) -> usize {
-        self.get_storage_stats().estimated_memory_bytes
+        self.capacity.used()
     }
 
     pub fn get_total_keys(&self) -> usize {
@@ -568,7 +606,8 @@ impl Store for MemoryStore {
             return Ok(None);
         };
         if self.store_value_is_expired_at(entry.get(), self.get_cached_now()) {
-            entry.remove();
+            let removed = entry.remove();
+            self.capacity.credit(entry_size(key, &removed));
             self.stats
                 .expired_entries_cleaned
                 .fetch_add(1, Ordering::Relaxed);
@@ -578,7 +617,9 @@ impl Store for MemoryStore {
             return Err(self.wrong_type_error());
         }
 
-        let StoreValue::Simple(data, _) = entry.remove() else {
+        let removed = entry.remove();
+        self.capacity.credit(entry_size(key, &removed));
+        let StoreValue::Simple(data, _) = removed else {
             unreachable!("entry type checked under the same lock");
         };
         self.stats.deletes.fetch_add(1, Ordering::Relaxed);
@@ -634,7 +675,9 @@ impl Store for MemoryStore {
                 if !self.store_value_is_expired_at(entry.get(), self.get_cached_now()) {
                     return Ok(false);
                 }
-                entry.insert(new_value);
+                self.capacity.grow(entry_size(key, &new_value));
+                let replaced = entry.insert(new_value);
+                self.capacity.credit(entry_size(key, &replaced));
                 self.stats
                     .expired_entries_cleaned
                     .fetch_add(1, Ordering::Relaxed);
@@ -652,7 +695,10 @@ impl Store for MemoryStore {
         }
 
         self.stats.deletes.fetch_add(1, Ordering::Relaxed);
-        Ok(self.data.remove(key).is_some())
+        Ok(self.data.remove(key).is_some_and(|(key, value)| {
+            self.capacity.credit(entry_size(&key, &value));
+            true
+        }))
     }
 
     async fn exists(&self, key: &str) -> StoreResult<bool> {
@@ -707,7 +753,10 @@ impl Store for MemoryStore {
                         if self.is_expired_at(exp, self.get_cached_now()) {
                             let hash = new_hash();
                             hash.insert(field.to_string(), (serialized_value, field_exp));
-                            *value = StoreValue::Hash(hash, None);
+                            let replacement = StoreValue::Hash(hash, None);
+                            self.capacity.grow(entry_size(key, &replacement));
+                            let replaced = std::mem::replace(value, replacement);
+                            self.capacity.credit(entry_size(key, &replaced));
                             self.stats
                                 .expired_entries_cleaned
                                 .fetch_add(1, Ordering::Relaxed);
@@ -715,8 +764,10 @@ impl Store for MemoryStore {
                         }
 
                         match hash.entry(field.to_string()) {
-                            DashEntry::Occupied(mut field) => {
-                                field.insert((serialized_value, field_exp));
+                            DashEntry::Occupied(mut existing) => {
+                                self.capacity.grow(field_size(field, &serialized_value));
+                                let (replaced, _) = existing.insert((serialized_value, field_exp));
+                                self.capacity.credit(field_size(field, &replaced));
                                 Ok(false)
                             }
                             DashEntry::Vacant(vacant) => {
@@ -767,12 +818,7 @@ impl Store for MemoryStore {
                         let (value, field_exp) = field_entry.value();
                         if self.is_expired_at(field_exp, now) {
                             drop(field_entry);
-                            if hash_map
-                                .remove_if(field, |_, (_, candidate_exp)| {
-                                    self.is_expired_at(candidate_exp, now)
-                                })
-                                .is_some()
-                            {
+                            if self.remove_field_if_expired_at(hash_map, field, now) {
                                 self.stats
                                     .expired_entries_cleaned
                                     .fetch_add(1, Ordering::Relaxed);
@@ -833,7 +879,10 @@ impl Store for MemoryStore {
                         }
                         return Ok(false);
                     }
-                    Ok(hash_map.remove(field).is_some())
+                    Ok(hash_map.remove(field).is_some_and(|(field, (data, _))| {
+                        self.capacity.credit(field_size(&field, &data));
+                        true
+                    }))
                 }
                 other => {
                     let now = self.get_cached_now();
@@ -894,12 +943,7 @@ impl Store for MemoryStore {
 
                     // Remove expired fields
                     for field in expired_fields {
-                        if hash_map
-                            .remove_if(&field, |_, (_, candidate_exp)| {
-                                self.is_expired_at(candidate_exp, now)
-                            })
-                            .is_some()
-                        {
+                        if self.remove_field_if_expired_at(hash_map, &field, now) {
                             self.stats
                                 .expired_entries_cleaned
                                 .fetch_add(1, Ordering::Relaxed);
@@ -956,12 +1000,7 @@ impl Store for MemoryStore {
                         let (_, field_exp) = field_entry.value();
                         if self.is_expired_at(field_exp, now) {
                             drop(field_entry);
-                            if hash_map
-                                .remove_if(field, |_, (_, candidate_exp)| {
-                                    self.is_expired_at(candidate_exp, now)
-                                })
-                                .is_some()
-                            {
+                            if self.remove_field_if_expired_at(hash_map, field, now) {
                                 self.stats
                                     .expired_entries_cleaned
                                     .fetch_add(1, Ordering::Relaxed);
@@ -1024,12 +1063,7 @@ impl Store for MemoryStore {
 
                     // Remove expired fields
                     for field in expired_fields {
-                        if hash_map
-                            .remove_if(&field, |_, (_, candidate_exp)| {
-                                self.is_expired_at(candidate_exp, now)
-                            })
-                            .is_some()
-                        {
+                        if self.remove_field_if_expired_at(hash_map, &field, now) {
                             self.stats
                                 .expired_entries_cleaned
                                 .fetch_add(1, Ordering::Relaxed);
@@ -1089,12 +1123,7 @@ impl Store for MemoryStore {
 
                     // Remove expired fields
                     for field in expired_fields {
-                        if hash_map
-                            .remove_if(&field, |_, (_, candidate_exp)| {
-                                self.is_expired_at(candidate_exp, now)
-                            })
-                            .is_some()
-                        {
+                        if self.remove_field_if_expired_at(hash_map, &field, now) {
                             self.stats
                                 .expired_entries_cleaned
                                 .fetch_add(1, Ordering::Relaxed);
@@ -1155,12 +1184,7 @@ impl Store for MemoryStore {
 
                     // Remove expired fields
                     for field in expired_fields {
-                        if hash_map
-                            .remove_if(&field, |_, (_, candidate_exp)| {
-                                self.is_expired_at(candidate_exp, now)
-                            })
-                            .is_some()
-                        {
+                        if self.remove_field_if_expired_at(hash_map, &field, now) {
                             self.stats
                                 .expired_entries_cleaned
                                 .fetch_add(1, Ordering::Relaxed);
@@ -1220,7 +1244,9 @@ impl Store for MemoryStore {
                     }
 
                     if current.as_ref() == expected_str.as_slice() {
-                        *current = new_str;
+                        self.capacity.grow(ARC_HEADER_BYTES + new_str.len());
+                        let replaced = std::mem::replace(current, new_str);
+                        self.capacity.credit(ARC_HEADER_BYTES + replaced.len());
                         *current_exp = exp;
                         self.stats.sets.fetch_add(1, Ordering::Relaxed);
                         Ok(true)
@@ -1264,51 +1290,126 @@ impl Store for MemoryStore {
                 return Err(self.wrong_type_error());
             }
         }
-        // One tag per transaction: every key it creates is admitted together,
-        // and a refused transaction writes nothing.
-        let created = transaction
-            .writes
-            .iter()
-            .filter_map(|write| match write {
-                Write::Set(key, value, _) | Write::Persist(key, value)
-                    if !self.data.contains_key(key) =>
-                {
-                    Some((key, slot_size(key) + ARC_HEADER_BYTES + value.len()))
+        // The writes are accounted as they will apply, in one pass: bytes a
+        // write creates are admitted together (one tag per transaction, so a
+        // refused transaction writes nothing), growth of an existing entry is
+        // always allowed, and replaced or deleted bytes are credited after the
+        // writes land. The transient estimate only ever runs ahead of the map.
+        #[derive(Default)]
+        struct Projected {
+            /// Bytes the capacity counts for the whole entry.
+            bytes: usize,
+            /// Accounted bytes per field when the entry holds a live hash.
+            hash: Option<HashMap<String, usize>>,
+            /// Whether the map held this key before the transaction wrote it.
+            in_map: bool,
+            /// Whether an earlier write of this transaction created the entry.
+            created: bool,
+        }
+
+        let mut projected: HashMap<&str, Projected> = HashMap::new();
+        let mut admitted = 0usize;
+        let mut admitted_key = None;
+        let mut grown = 0usize;
+        let mut credited = 0usize;
+        for write in &transaction.writes {
+            let key = write.key();
+            let entry = projected
+                .entry(key)
+                .or_insert_with(|| match self.data.get(key) {
+                    Some(entry) => Projected {
+                        bytes: entry_size(entry.key(), entry.value()),
+                        hash: match entry.value() {
+                            StoreValue::Hash(fields, _)
+                                if !self.store_value_is_expired_at(entry.value(), now) =>
+                            {
+                                Some(
+                                    fields
+                                        .iter()
+                                        .map(|field| {
+                                            (
+                                                field.key().clone(),
+                                                field_size(field.key(), &field.value().0),
+                                            )
+                                        })
+                                        .collect(),
+                                )
+                            }
+                            _ => None,
+                        },
+                        in_map: true,
+                        created: false,
+                    },
+                    None => Projected::default(),
+                });
+            match write {
+                Write::Set(key, value, _) | Write::Persist(key, value) => {
+                    let new = slot_size(key) + ARC_HEADER_BYTES + value.len();
+                    if entry.in_map || entry.created {
+                        grown += new;
+                        credited += entry.bytes;
+                    } else {
+                        admitted += new;
+                        admitted_key.get_or_insert(key);
+                        entry.created = true;
+                    }
+                    entry.bytes = new;
+                    entry.hash = None;
+                }
+                Write::Replace(key, value) => {
+                    let new = slot_size(key) + ARC_HEADER_BYTES + value.len();
+                    grown += new;
+                    credited += entry.bytes;
+                    entry.bytes = new;
+                    entry.hash = None;
                 }
                 Write::HashSet(key, field, value, _) => {
-                    let entry = self.data.get(key);
-                    let fields = entry.as_ref().and_then(|entry| match entry.value() {
-                        StoreValue::Hash(fields, _)
-                            if !self.store_value_is_expired_at(entry.value(), now) =>
-                        {
-                            Some(fields)
-                        }
-                        _ => None,
-                    });
-                    if fields.is_some_and(|fields| fields.contains_key(field)) {
-                        return None;
-                    }
                     let bytes = field_size(field, &value.as_slice().into());
-                    Some((
-                        key,
-                        bytes
-                            + if fields.is_none() {
-                                slot_size(key) + HASH_SHARDS * HASH_SHARD_BYTES
-                            } else {
-                                0
-                            },
-                    ))
+                    if let Some(fields) = entry.hash.as_mut() {
+                        match fields.insert(field.clone(), bytes) {
+                            Some(old) => {
+                                grown += bytes;
+                                credited += old;
+                                entry.bytes = entry.bytes - old + bytes;
+                            }
+                            None => {
+                                admitted += bytes;
+                                admitted_key.get_or_insert(key);
+                                entry.bytes += bytes;
+                            }
+                        }
+                    } else {
+                        let new = slot_size(key) + HASH_SHARDS * HASH_SHARD_BYTES + bytes;
+                        if entry.in_map || entry.created {
+                            grown += new;
+                            credited += entry.bytes;
+                        } else {
+                            admitted += new;
+                            admitted_key.get_or_insert(key);
+                            entry.created = true;
+                        }
+                        entry.bytes = new;
+                        entry.hash = Some(HashMap::from([(field.clone(), bytes)]));
+                    }
                 }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        if let Some((key, _)) = created.first() {
-            self.capacity
-                .admit(key, created.iter().map(|(_, bytes)| bytes).sum())?;
+                Write::Expire(..) => {}
+                Write::Delete(_) => {
+                    if entry.in_map || entry.created {
+                        credited += entry.bytes;
+                    }
+                    *entry = Projected::default();
+                }
+            }
         }
+        if admitted > 0 {
+            let key = admitted_key.expect("admitted bytes belong to a write");
+            self.capacity.admit(key, admitted)?;
+        }
+        self.capacity.grow(grown);
         for write in &transaction.writes {
             self.apply(write, now);
         }
+        self.capacity.credit(credited);
         Ok(true)
     }
 }
@@ -1540,7 +1641,9 @@ impl MemoryStore {
                     if self.is_expired(current_exp) {
                         let (res, new_value) = measure_fn(default.clone());
                         let new_data: Data = self.serialize(&new_value)?.into();
-                        *current = new_data;
+                        self.capacity.grow(ARC_HEADER_BYTES + new_data.len());
+                        let replaced = std::mem::replace(current, new_data);
+                        self.capacity.credit(ARC_HEADER_BYTES + replaced.len());
                         *current_exp = exp;
                         self.stats
                             .expired_entries_cleaned
@@ -1552,7 +1655,9 @@ impl MemoryStore {
                     let current_value: T = self.deserialize(current)?;
                     let (res, new_value) = measure_fn(current_value);
                     let new_data: Data = self.serialize(&new_value)?.into();
-                    *current = new_data;
+                    self.capacity.grow(ARC_HEADER_BYTES + new_data.len());
+                    let replaced = std::mem::replace(current, new_data);
+                    self.capacity.credit(ARC_HEADER_BYTES + replaced.len());
                     if ttl.is_some() {
                         *current_exp = exp;
                     }
@@ -1694,7 +1799,10 @@ impl MemoryStore {
             }
 
             self.stats.deletes.fetch_add(1, Ordering::Relaxed);
-            results.push(self.data.remove(key).is_some());
+            results.push(self.data.remove(key).is_some_and(|(key, value)| {
+                self.capacity.credit(entry_size(&key, &value));
+                true
+            }));
         }
 
         Ok(results)
@@ -1718,39 +1826,81 @@ impl MemoryStore {
         Ok(results)
     }
 
-    /// Removes every expired entry and hash field, then measures the live
-    /// entries for the memory bound. Returns how many it removed.
+    /// Removes every expired entry and hash field. Returns how many it removed.
     ///
     /// Reads already treat expired entries as missing; the sweep frees the
     /// memory of those nothing reads again, such as the buckets of clients
-    /// that never return.
+    /// that never return. The estimate is maintained by the writes, so the
+    /// scan checks expirations only and never recomputes a live entry's size:
+    /// it takes each shard's read lock in turn, then removes what it found with
+    /// one short write lock per entry, so a request never waits for the scan to
+    /// measure the map.
     pub fn sweep(&self) -> usize {
-        let admitted = self.capacity.admitted();
         let now = Utc::now();
-        let mut removed = 0;
-        let mut measured = 0;
-        self.data.retain(|key, value| {
-            let live = match value {
+        let mut expired_entries = Vec::new();
+        let mut expired_fields = Vec::new();
+        let mut empty_hashes = Vec::new();
+        for entry in self.data.iter() {
+            match entry.value() {
                 StoreValue::Hash(fields, expiration) => {
-                    let before = fields.len();
-                    fields.retain(|_, (_, field_expiration)| {
-                        field_expiration.is_none_or(|expiration| expiration > now)
-                    });
-                    removed += before - fields.len();
-                    !self.is_expired_at(expiration, now) && !fields.is_empty()
+                    if self.is_expired_at(expiration, now) {
+                        expired_entries.push(entry.key().clone());
+                    } else if fields.is_empty() {
+                        empty_hashes.push(entry.key().clone());
+                    } else {
+                        for field in fields.iter() {
+                            if self.is_expired_at(&field.value().1, now) {
+                                expired_fields.push((entry.key().clone(), field.key().clone()));
+                            }
+                        }
+                    }
                 }
-                StoreValue::Simple(_, expiration) | StoreValue::AtomicI64(_, expiration) => {
-                    !self.is_expired_at(expiration, now)
+                value => {
+                    if self.store_value_is_expired_at(value, now) {
+                        expired_entries.push(entry.key().clone());
+                    }
                 }
-            };
-            if live {
-                measured += entry_size(key, value);
-            } else {
+            }
+        }
+
+        let mut removed = 0;
+        for key in expired_entries {
+            if self.remove_key_if_expired_at(&key, now) {
                 removed += 1;
             }
-            live
-        });
-        self.capacity.measured(measured, admitted);
+        }
+        for (key, field) in expired_fields {
+            let Some(entry) = self.data.get(&key) else {
+                continue;
+            };
+            if let StoreValue::Hash(fields, _) = entry.value() {
+                if self.remove_field_if_expired_at(fields, &field, now) {
+                    removed += 1;
+                }
+                if fields.is_empty() {
+                    empty_hashes.push(key);
+                }
+            }
+        }
+        // A hash that lost its last field keeps only its slot and shards, as
+        // after an `hdel`; drop it so the bytes it held return to the estimate.
+        empty_hashes.sort_unstable();
+        empty_hashes.dedup();
+        for key in empty_hashes {
+            if self
+                .data
+                .remove_if(
+                    &key,
+                    |_, value| matches!(value, StoreValue::Hash(fields, _) if fields.is_empty()),
+                )
+                .is_some_and(|(key, value)| {
+                    self.capacity.credit(entry_size(&key, &value));
+                    true
+                })
+            {
+                removed += 1;
+            }
+        }
         self.stats
             .expired_entries_cleaned
             .fetch_add(removed as u64, Ordering::Relaxed);
@@ -2307,6 +2457,238 @@ mod tests {
         assert!(flood(&store, "198.51.100.").await > 100);
         assert!(store.exists(&session).await.unwrap());
         assert!(store.exists(&revoked).await.unwrap());
+    }
+
+    /// The estimate the bound uses must equal a fresh measurement of the map
+    /// after every write path: the sweep no longer reconciles it.
+    fn assert_estimate_matches(store: &MemoryStore) {
+        assert_eq!(store.used_memory_bytes(), store.measured_usage());
+        assert_eq!(
+            store.get_storage_stats().estimated_memory_bytes,
+            store.measured_usage()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_estimate_follows_writes_updates_and_removals() {
+        let store = MemoryStore::new();
+        store.set("simple", &"x".repeat(100), None).await.unwrap();
+        assert_estimate_matches(&store);
+        store.set("simple", &"y".repeat(10), None).await.unwrap();
+        assert_estimate_matches(&store);
+        store.set("simple", &"z".repeat(1000), None).await.unwrap();
+        assert_estimate_matches(&store);
+        // A hash write against a simple value is a type error, not a write.
+        assert!(store.hset("simple", "field", &1_i64, None).await.is_err());
+        assert_estimate_matches(&store);
+
+        store
+            .hset("hash", "one", &"1".repeat(50), None)
+            .await
+            .unwrap();
+        assert_estimate_matches(&store);
+        store.hset("hash", "two", &2_i64, None).await.unwrap();
+        assert_estimate_matches(&store);
+        store
+            .hset("hash", "one", &"1".repeat(5), None)
+            .await
+            .unwrap();
+        assert_estimate_matches(&store);
+        assert!(store.hdel("hash", "two").await.unwrap());
+        assert_estimate_matches(&store);
+
+        store.incr_i64("counter", 1, None).await.unwrap();
+        store.incr_i64("counter", 1, None).await.unwrap();
+        assert_estimate_matches(&store);
+        store.set_i64("counted", 7, None).await.unwrap();
+        assert_estimate_matches(&store);
+        assert!(
+            store
+                .compare_and_swap_i64("counted", 7, 8, None)
+                .await
+                .unwrap()
+        );
+        assert_estimate_matches(&store);
+
+        store
+            .batch_set(&[("batch-a", &1_u32, None), ("batch-b", &2_u32, None)])
+            .await
+            .unwrap();
+        assert_estimate_matches(&store);
+        assert_eq!(
+            store.batch_delete(&["batch-a", "batch-b"]).await.unwrap(),
+            vec![true, true]
+        );
+        assert_estimate_matches(&store);
+
+        store.set("taken", &"value", None).await.unwrap();
+        assert_estimate_matches(&store);
+        assert_eq!(
+            store.take::<String>("taken").await.unwrap().as_deref(),
+            Some("value")
+        );
+        assert_estimate_matches(&store);
+
+        let old = "old".to_string();
+        let new = "a much longer replacement".to_string();
+        store.set("swapped", &old, Some(60)).await.unwrap();
+        assert!(
+            store
+                .compare_and_swap("swapped", &old, &new, None)
+                .await
+                .unwrap()
+        );
+        assert_estimate_matches(&store);
+        assert_eq!(
+            store
+                .measure_and_set("measured", 1_u32, |value| (true, value + 10), None)
+                .await
+                .unwrap(),
+            (true, 11)
+        );
+        assert_estimate_matches(&store);
+        store
+            .measure_and_set("measured", 0_u32, |value| (true, value + 1), None)
+            .await
+            .unwrap();
+        assert_estimate_matches(&store);
+
+        assert!(store.delete("simple").await.unwrap());
+        assert_estimate_matches(&store);
+        assert!(!store.delete("missing").await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_estimate_follows_transaction_writes() {
+        let store = MemoryStore::new();
+        let [first, second, hash] = ["{s}:first", "{s}:second", "{s}:hash"];
+        let create = Transaction::new()
+            .set(first, &"one", 60)
+            .unwrap()
+            .set(second, &"two", 60)
+            .unwrap()
+            .hset(hash, "field", &1_i64, 60)
+            .unwrap();
+        assert!(store.commit(&create).await.unwrap());
+        assert_estimate_matches(&store);
+
+        // Growth and replacement of existing entries, then deletion, in one
+        // transaction: the estimate follows the projected final state.
+        let change = Transaction::new()
+            .set(first, &"a longer second value", 60)
+            .unwrap()
+            .swap(second, &"two", &"replaced")
+            .unwrap()
+            .hset(hash, "field", &"a longer field value", 60)
+            .unwrap()
+            .hset(hash, "other", &2_i64, 60)
+            .unwrap();
+        assert!(store.commit(&change).await.unwrap());
+        assert_estimate_matches(&store);
+
+        let delete = Transaction::new().delete(first).delete(second).delete(hash);
+        assert!(store.commit(&delete).await.unwrap());
+        assert_estimate_matches(&store);
+        assert!(!store.exists(first).await.unwrap());
+        assert!(!store.exists(hash).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_full_store_credits_updates_and_removals_immediately() {
+        const LIMIT: usize = 16 * 1024;
+        let store = bounded(LIMIT);
+        let session = crate::keys::session::subject("01JZ00000000000000000000AA");
+        store.set(&session, &"alice", None).await.unwrap();
+
+        let payload = "f".repeat(256);
+        let mut index = 0;
+        loop {
+            match store.set(&format!("filler:{index}"), &payload, None).await {
+                Ok(()) => index += 1,
+                Err(StoreError::Full) => break,
+                Err(error) => panic!("{error}"),
+            }
+        }
+        assert!(index > 10, "only {index} filler entries fit");
+        assert!(store.used_memory_bytes() <= LIMIT);
+        assert_estimate_matches(&store);
+
+        // Removing an entry frees its bytes at once, without waiting for a sweep.
+        let measured_before = store.measured_usage();
+        let used_before = store.used_memory_bytes();
+        assert!(store.delete("filler:0").await.unwrap());
+        let removed = measured_before - store.measured_usage();
+        assert!(removed > 0);
+        assert_eq!(store.used_memory_bytes(), used_before - removed);
+        assert_estimate_matches(&store);
+        store.set("filler:new", &payload, None).await.unwrap();
+        assert_estimate_matches(&store);
+
+        // Updates of existing entries still apply at full store, and the
+        // estimate follows their size.
+        let used = store.used_memory_bytes();
+        store
+            .set(&session, &"alice-with-a-longer-name", Some(3600))
+            .await
+            .unwrap();
+        assert!(store.used_memory_bytes() > used);
+        assert_eq!(
+            store.get::<String>(&session).await.unwrap().as_deref(),
+            Some("alice-with-a-longer-name")
+        );
+        assert_estimate_matches(&store);
+    }
+
+    #[tokio::test]
+    async fn the_sweep_credits_exactly_what_it_removes() {
+        let store = MemoryStore::new();
+        store.set("live", &"kept", None).await.unwrap();
+        store.set("expired", &"gone", Some(1)).await.unwrap();
+        store
+            .hset("hash", "live", &"kept", Some(3600))
+            .await
+            .unwrap();
+        store
+            .hset("hash", "expired", &"gone", Some(1))
+            .await
+            .unwrap();
+        store.hset("only", "field", &"gone", Some(1)).await.unwrap();
+        assert_estimate_matches(&store);
+
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        // The expired simple entry, the expired field, and the field that
+        // emptied its hash plus the emptied hash itself.
+        assert_eq!(store.sweep(), 4);
+        assert_estimate_matches(&store);
+        assert!(store.get::<String>("live").await.unwrap().is_some());
+        assert!(store.get::<String>("expired").await.unwrap().is_none());
+        assert!(
+            store
+                .hget::<String>("hash", "live")
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            store
+                .hget::<String>("hash", "expired")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(!store.exists("only").await.unwrap());
+        // A hash already left empty by `hdel` is dropped by the sweep too.
+        store
+            .hset("emptied", "field", &1_i64, Some(3600))
+            .await
+            .unwrap();
+        assert!(store.hdel("emptied", "field").await.unwrap());
+        assert_eq!(store.sweep(), 1);
+        assert!(!store.exists("emptied").await.unwrap());
+        assert_estimate_matches(&store);
+        // Nothing is left to remove: a further sweep removes nothing.
+        assert_eq!(store.sweep(), 0);
+        assert_estimate_matches(&store);
     }
 
     #[tokio::test]

@@ -86,8 +86,8 @@ async fn leave_headroom(store: &store::MemoryStore, last: &mut u64, bytes: usize
             .checked_sub(1)
             .expect("enough filler entries for headroom");
     }
-    // Deletions are credited only by a sweep. Never wait for `used` to drop
-    // inside the deletion loop, where it deliberately remains unchanged.
+    // Deletions are credited as they happen; the sweep only clears expirations
+    // left in the fixture.
     store.sweep();
     assert!(store.used_memory_bytes() <= target);
 }
@@ -291,7 +291,7 @@ impl Profile {
 }
 
 #[tokio::test]
-async fn prepared_store_retains_headroom_after_capacity_is_recounted() {
+async fn prepared_store_retains_headroom_after_a_sweep() {
     let store = store::MemoryStore::with_config(store::memory::MemoryStoreConfig {
         max_memory_usage: 256 * 1024,
         ..Default::default()

@@ -155,8 +155,9 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   `STORE_MAX_MEMORY_MB` (default 256) validated at startup and enforced like Redis `noeviction`:
   a full store evicts nothing and refuses new entries with `StoreError::Full`,
   except revocations; existing entries keep updating; limit checks follow
-  `on_store_error`, other security state answers `503`; a one-second sweep
-  (`MemoryStore::sweep`) frees expired entries and re-measures usage),
+  `on_store_error`, other security state answers `503`; sizes are counted by the
+  writes and credited by deletions, and a one-second sweep (`MemoryStore::sweep`)
+  frees expired entries without re-measuring the live ones),
   `redis.rs` init/readiness and
   Redis TLS/credential settings (`settings.rs`). Redis uses verified TLS for
   `rediss://`, public roots by default or `REDIS_CA_FILE`, and
