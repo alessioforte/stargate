@@ -47,6 +47,15 @@ pub struct DeviceCookie {
     pub devices: Vec<DeviceEntry>,
 }
 
+/// A bearer token decoded once and classified by the claims that bind it.
+#[derive(Debug)]
+pub enum BearerClaims {
+    /// A native session access token: a session id and no authorized party.
+    Session(Claims),
+    /// A user-delegated OAuth access token: it names its client in `azp`.
+    OAuth(Claims),
+}
+
 /// JWT configuration: signing and verification keys plus token lifetimes.
 pub struct JwtConfig {
     /// The active signing key first, then verification-only keys. Tokens
@@ -375,6 +384,26 @@ impl JwtConfig {
             return Ok(());
         }
         Err(JwtValidationError::MissingClaim(claim))
+    }
+
+    /// Validate a bearer token once and classify it as a native session or a
+    /// user-delegated OAuth access token.
+    ///
+    /// The signature, `kid` selection, issuer, expiry and `typ` checks run once.
+    /// Native session tokens carry a session id and no authorized party; OAuth
+    /// access tokens name their client in `azp`. Classification only selects
+    /// the caller's remaining checks: the session owner and revocation for
+    /// native tokens, and the client audience, linked session and revocation
+    /// for OAuth tokens.
+    pub fn validate_bearer_token(&self, token: &str) -> Result<BearerClaims, JwtValidationError> {
+        let claims = self.decode_without_audience(token)?;
+        Self::require_type(&claims, TOKEN_TYPE_BEARER)?;
+        if claims.azp.is_some() {
+            Self::require_non_empty_claim(claims.azp.as_deref(), "azp")?;
+            return Ok(BearerClaims::OAuth(claims));
+        }
+        Self::require_non_empty_claim(claims.sid.as_deref(), "sid")?;
+        Ok(BearerClaims::Session(claims))
     }
 
     pub fn validate_session_access_token(&self, token: &str) -> Result<Claims, JwtValidationError> {
@@ -740,6 +769,56 @@ mod tests {
             config.validate_oauth_access_token(&token, Some("admin")),
             Err(JwtValidationError::AudienceMismatch { .. })
         ));
+    }
+
+    #[test]
+    fn bearer_classification_selects_session_or_oauth_claims() {
+        let config = hmac_config("stargate-test");
+        let session = config
+            .generate_session_access_token(
+                Claims::default()
+                    .subject("user-1".to_string())
+                    .sid("sid-1".to_string()),
+            )
+            .unwrap();
+        assert!(matches!(
+            config.validate_bearer_token(&session),
+            Ok(BearerClaims::Session(claims)) if claims.sid.as_deref() == Some("sid-1")
+        ));
+
+        let mut claims = Claims::default()
+            .subject("user-1".to_string())
+            .sid("sid-1".to_string());
+        claims.azp = Some("client-1".to_string());
+        let oauth = config.generate_oauth_access_token(claims).unwrap();
+        assert!(matches!(
+            config.validate_bearer_token(&oauth),
+            Ok(BearerClaims::OAuth(claims)) if claims.azp.as_deref() == Some("client-1")
+        ));
+
+        let untied = config
+            .generate_session_access_token(Claims::default().subject("user-1".to_string()))
+            .unwrap();
+        let mut claims = Claims::default()
+            .subject("user-1".to_string())
+            .sid("sid-1".to_string())
+            .typ("bearer".to_string());
+        claims.azp = Some(String::new());
+        let empty_azp = config.generate_token(&claims).unwrap();
+        assert!(config.validate_bearer_token(&untied).is_err());
+        assert!(config.validate_bearer_token(&empty_azp).is_err());
+        for token in [
+            config
+                .generate_session_refresh_token(
+                    Claims::default()
+                        .subject("user-1".to_string())
+                        .sid("sid-1".to_string()),
+                )
+                .unwrap(),
+            config.generate_token(&Claims::default()).unwrap(),
+        ] {
+            assert!(config.validate_bearer_token(&token).is_err());
+        }
     }
 
     #[test]
