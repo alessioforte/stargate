@@ -264,29 +264,6 @@ impl RedisStore {
         Ok(self)
     }
 
-    /// Set a revocation value, optionally confirming it on replicas. A
-    /// dropped standalone or Sentinel socket retries once: use only for revocation values
-    /// that remain safe to overwrite, never for mutable application state.
-    pub async fn set_confirmed<T: SerializeValue>(
-        &self,
-        key: &str,
-        value: &T,
-        ttl: u64,
-    ) -> StoreResult<()> {
-        self.validate_key(key)?;
-        if ttl == 0 {
-            return Err(StoreError::InvalidInput("TTL cannot be zero".into()));
-        }
-        let mut writes = redis::pipe();
-        writes
-            .cmd("SET")
-            .arg(self.prefixed_key(key).as_ref())
-            .arg(self.serialize(value)?)
-            .arg("EX")
-            .arg(ttl);
-        self.write_confirmed::<()>(writes, true).await
-    }
-
     pub async fn delete_confirmed(&self, key: &str) -> StoreResult<bool> {
         self.validate_key(key)?;
         let mut writes = redis::pipe();
@@ -300,8 +277,7 @@ impl RedisStore {
             .map(|deleted| deleted > 0)
     }
 
-    /// Commit a transaction and wait for the configured replicas, like
-    /// [`Self::set_confirmed`].
+    /// Commit a transaction and wait for the configured replicas.
     pub async fn commit_confirmed(&self, transaction: &Transaction) -> StoreResult<bool> {
         let retry = transaction.requirements.is_empty()
             && transaction

@@ -222,9 +222,9 @@ Ordering and scope:
   authenticated, both before and after renewing the request. If a reset or
   password change landed in between, the login deletes the renewed request and
   answers `401 invalid credentials`; MFA completion runs the same checks. The
-  only remaining window is a server crash between the credential commit and the
-  reset's second deletion, which can leave a request the login just renewed
-  valid until it expires.
+  only remaining window is a server crash or a store error between the
+  credential commit and the reset's second deletion, which can leave a request
+  the login just renewed valid until it expires.
 - **Passwordless email-OTP login** is not gated (no password is involved),
   and **refresh tokens** keep working for existing sessions; expiry is
   enforced at password login.

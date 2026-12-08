@@ -423,10 +423,10 @@ fn client_response(
 
 /// An HTML page whose form posts `params` to `action` as soon as it loads;
 /// without JavaScript the user presses the button. The response allows the
-/// page's one inline script by hash and posts only to the action's origin.
-/// `strict-origin` keeps paths and queries out of the referrer while the post
-/// still carries its real `Origin`, so the relying party can tell where it
-/// came from (a `no-referrer` page sends `Origin: null`).
+/// page's one inline script by hash. `strict-origin` keeps paths and queries
+/// out of the referrer while the post still carries its real `Origin`, so the
+/// relying party can tell where it came from (a `no-referrer` page sends
+/// `Origin: null`).
 fn form_post_response(action: &str, params: &[(&str, &str)]) -> OAuthResult<Response> {
     let inputs = params
         .iter()
