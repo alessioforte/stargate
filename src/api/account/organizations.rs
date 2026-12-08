@@ -97,7 +97,10 @@ pub async fn put_session_organization(req: Request) -> Result<Response, ErrorRes
     // Fork: the old sid stays alive until its TTL, so previously issued
     // tokens keep their org context; membership is validated inside the
     // session issue via the requested-org path. The new session keeps the
-    // original sign-in time and methods.
+    // original sign-in time and methods. It inherits the generation stored
+    // with the old session: a revocation that advanced the marker after that
+    // session was confirmed makes the new confirmation fail, even while the
+    // old session is still being deleted.
     let auth_time = session
         .auth_time
         .unwrap_or_else(|| chrono::Utc::now().timestamp() as usize);
@@ -105,12 +108,14 @@ pub async fn put_session_organization(req: Request) -> Result<Response, ErrorRes
         crate::iam::sess::registry::get_active_session(&session.sid, &session.user.id)
             .await?
             .ok_or_else(|| ErrorResponse::new(ErrorCode::AuthTokenInvalid))?;
+    let login_generation = record.login_generation.clone();
 
     super::session::issue_user_session(
         session.user,
         auth_time,
         Some(&body.org_id),
         record.amr,
+        &login_generation,
         secure,
     )
     .await

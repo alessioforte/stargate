@@ -1,3 +1,4 @@
+use super::paging::{CursorResponse, SearchQuery};
 use super::{
     authorization::{self, Permission},
     extract_json, extract_path, extract_query,
@@ -15,8 +16,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 
-const DEFAULT_LIMIT: i64 = 20;
-const MAX_LIMIT: i64 = 100;
 const AUTH_METHOD_NONE: &str = "none";
 const AUTH_METHOD_CLIENT_SECRET_BASIC: &str = "client_secret_basic";
 const AUTH_METHOD_CLIENT_SECRET_POST: &str = "client_secret_post";
@@ -96,26 +95,6 @@ pub struct RotateOAuthClientSecretResponse {
     #[serde(flatten)]
     pub client: OAuthClientSchema,
     pub client_secret: String,
-}
-
-#[derive(Serialize, Debug, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PaginatedResponse<T> {
-    pub data: Vec<T>,
-    pub total: i64,
-    pub limit: i64,
-    pub offset: i64,
-}
-
-#[derive(Deserialize, Debug, utoipa::IntoParams)]
-#[serde(rename_all = "camelCase")]
-pub struct ListOAuthClientsQuery {
-    #[serde(default)]
-    pub limit: Option<i64>,
-    #[serde(default)]
-    pub offset: Option<i64>,
-    #[serde(default)]
-    pub q: Option<String>,
 }
 
 #[derive(Deserialize, Debug, utoipa::ToSchema)]
@@ -675,10 +654,10 @@ fn require_client_mutation(
     get,
     path = "/admin/oauth/clients",
     tags = ["Admin", "OAuth Clients"],
-    params(ListOAuthClientsQuery),
+    params(SearchQuery),
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
-        (status = 200, description = "OAuth clients retrieved successfully", body = PaginatedResponse<OAuthClientSchema>),
+        (status = 200, description = "OAuth clients retrieved successfully", body = CursorResponse<OAuthClientSchema>),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse)
@@ -686,39 +665,17 @@ fn require_client_mutation(
 )]
 pub async fn get_oauth_clients(req: Request) -> Result<Response, ErrorResponse> {
     authorization::require(&req, Permission::OAuthClientsRead)?;
-
-    let query: ListOAuthClientsQuery = extract_query(&req)?;
-    let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let offset = query.offset.unwrap_or(0).max(0);
-
-    let (clients, total) = match query.q.as_deref().map(str::trim) {
-        Some(q) if !q.is_empty() => {
-            let clients = crate::data::db::search_oauth_clients(q, limit, offset)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            let total = crate::data::db::count_search_oauth_clients(q)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            (clients, total)
+    let query: SearchQuery = extract_query(&req)?;
+    let before = query.position()?;
+    let rows = crate::data::db::page_oauth_clients(&query.page(before.as_ref()))
+        .await
+        .map_err(ErrorResponse::internal)?;
+    Ok(Json(CursorResponse::new(rows, query.limit(), |row| {
+        db::ent::ListCursor {
+            created_at: row.created_at,
+            id: row.client_id.clone(),
         }
-        _ => {
-            let clients = crate::data::db::get_all_oauth_clients(limit, offset)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            let total = crate::data::db::count_oauth_clients()
-                .await
-                .map_err(ErrorResponse::internal)?;
-            (clients, total)
-        }
-    };
-
-    let data = clients.into_iter().map(OAuthClientSchema::from).collect();
-    Ok(Json(PaginatedResponse {
-        data,
-        total,
-        limit,
-        offset,
-    })
+    }))
     .into_response())
 }
 

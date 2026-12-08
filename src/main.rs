@@ -116,6 +116,10 @@ async fn serve() -> std::io::Result<()> {
         tracing::error!("Invalid trusted origin settings: {error}");
         std::io::Error::other(error)
     })?;
+    crate::api::apps::console::init().map_err(|error| {
+        tracing::error!("Invalid Console settings: {error}");
+        std::io::Error::other(error)
+    })?;
     iam::oidc::http_client::init().map_err(|error| {
         tracing::error!("Invalid OAuth client endpoint settings: {error}");
         std::io::Error::other(error)

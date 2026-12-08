@@ -1,0 +1,676 @@
+{
+  "date": "2026-12-07",
+  "source_revision": "b3c9199b167b301e30c24f3c7593c8e14cac8815",
+  "instrument": "Instruments Allocations 27.2",
+  "workload_seconds": 5,
+  "workers": 16,
+  "flamegraph_selection_seconds": 1,
+  "profiles": [
+    {
+      "profile": "edge",
+      "path": "anonymous",
+      "binary_sha256": "c5479343019deacf457be9c48c34377ce0460e3810a98d121c811f52953171aa",
+      "load1": 3.40576171875,
+      "started_at": "2026-12-07T10:09:59.594022+00:00",
+      "successful": 28593,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "requested_selection": {
+        "start_seconds": 2.8988449999999997,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 5.898845,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:03.809.336",
+        "00:03.911.488"
+      ],
+      "slice_heap_allocations": 18834,
+      "slice_heap_bytes": 10058048,
+      "slice_live_flags": {
+        "false": 18827,
+        "true": 7
+      },
+      "scopes_count_percent": {
+        "keys": 8.665179993628545,
+        "headers": 11.787193373685888
+      },
+      "scopes_bytes_percent": {
+        "keys": 0.4008730123379805,
+        "headers": 0.49441004855017595
+      },
+      "unattributed_leaf_percent": 0.7911224381437825,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 1459936,
+        "count-persistent": 6337,
+        "total-bytes": 1941872160,
+        "transient-bytes": 1940215616,
+        "count-events": 6938842,
+        "count-transient": 3658902,
+        "count-total": 3665239
+      },
+      "xml_sha256": "cda2eba1f3edd73dbdb1187418b86fb4a5de0e7e72096fa5b0849050581dcbb7",
+      "flamegraph": "edge-anonymous-allocations.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "api_key",
+      "binary_sha256": "c5479343019deacf457be9c48c34377ce0460e3810a98d121c811f52953171aa",
+      "load1": 3.29638671875,
+      "started_at": "2026-12-07T10:10:13.584511+00:00",
+      "successful": 42398,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "requested_selection": {
+        "start_seconds": 2.9014439999999997,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 5.901444,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:02.901.444",
+        "00:03.901.443"
+      ],
+      "slice_heap_allocations": 1525854,
+      "slice_heap_bytes": 708042624,
+      "slice_live_flags": {
+        "false": 1525244,
+        "true": 610
+      },
+      "scopes_count_percent": {
+        "keys": 12.094210848482227,
+        "headers": 10.082812641314307
+      },
+      "scopes_bytes_percent": {
+        "keys": 1.111069832993557,
+        "headers": 0.4865537586618514
+      },
+      "unattributed_leaf_percent": 1.3453449674739524,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 1486144,
+        "count-persistent": 7086,
+        "total-bytes": 2941496624,
+        "transient-bytes": 2939658224,
+        "count-events": 11907738,
+        "count-transient": 6340233,
+        "count-total": 6347319
+      },
+      "xml_sha256": "c8373a59633db2030a66ff27b5b12d3091c4a8ef7ca45341507c32b2077b1c18",
+      "flamegraph": "edge-api_key-allocations.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "session",
+      "binary_sha256": "c5479343019deacf457be9c48c34377ce0460e3810a98d121c811f52953171aa",
+      "load1": 3.12548828125,
+      "started_at": "2026-12-07T10:10:28.544155+00:00",
+      "successful": 34906,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "requested_selection": {
+        "start_seconds": 2.8899179999999998,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 5.889918,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:02.889.919",
+        "00:03.919.531"
+      ],
+      "slice_heap_allocations": 1289039,
+      "slice_heap_bytes": 523317040,
+      "slice_live_flags": {
+        "false": 1288264,
+        "true": 775
+      },
+      "scopes_count_percent": {
+        "jwt": 14.484123443898904,
+        "keys": 14.467599506298878,
+        "headers": 8.350251621556835
+      },
+      "scopes_bytes_percent": {
+        "jwt": 3.6226299835373217,
+        "keys": 1.2713822580667353,
+        "headers": 0.46064618878070546
+      },
+      "unattributed_leaf_percent": 0.5570040937473575,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 1488176,
+        "count-persistent": 7902,
+        "total-bytes": 2570132208,
+        "transient-bytes": 2568644032,
+        "count-events": 11803152,
+        "count-transient": 6305299,
+        "count-total": 6313201
+      },
+      "xml_sha256": "f3f364f02833abf2fd68bd6ad1b6aaa9b2b8b0fefff3380810f8128992763cd4",
+      "flamegraph": "edge-session-allocations.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "oauth",
+      "binary_sha256": "c5479343019deacf457be9c48c34377ce0460e3810a98d121c811f52953171aa",
+      "load1": 3.93310546875,
+      "started_at": "2026-12-07T10:10:43.491228+00:00",
+      "successful": 26120,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "requested_selection": {
+        "start_seconds": 2.9011560000000003,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 5.901156,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:02.901.156",
+        "00:03.901.155"
+      ],
+      "slice_heap_allocations": 1224721,
+      "slice_heap_bytes": 412244368,
+      "slice_live_flags": {
+        "false": 1224167,
+        "true": 554
+      },
+      "scopes_count_percent": {
+        "jwt": 25.62273366750468,
+        "keys": 14.12158360965477,
+        "headers": 6.622732850992185
+      },
+      "scopes_bytes_percent": {
+        "jwt": 7.097627104513894,
+        "keys": 1.5307736114420367,
+        "headers": 0.4406667843185671
+      },
+      "unattributed_leaf_percent": 0.4417332600649454,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 1547264,
+        "count-persistent": 7076,
+        "total-bytes": 2015135440,
+        "transient-bytes": 2013364944,
+        "count-events": 11199492,
+        "count-transient": 5953202,
+        "count-total": 5960278
+      },
+      "xml_sha256": "e1fc2170da9e07ae7e534aabda328668e2446e87c4931e96ed88458874089d73",
+      "flamegraph": "edge-oauth-allocations.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "rate_limit",
+      "binary_sha256": "c5479343019deacf457be9c48c34377ce0460e3810a98d121c811f52953171aa",
+      "load1": 2.875,
+      "started_at": "2026-12-07T10:11:28.962971+00:00",
+      "successful": 45373,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "requested_selection": {
+        "start_seconds": 2.902881,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 5.902881,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:02.902.881",
+        "00:03.915.277"
+      ],
+      "slice_heap_allocations": 1250488,
+      "slice_heap_bytes": 649680576,
+      "slice_live_flags": {
+        "false": 1249948,
+        "true": 540
+      },
+      "scopes_count_percent": {
+        "keys": 8.410476549954897,
+        "headers": 11.467363141429585
+      },
+      "scopes_bytes_percent": {
+        "keys": 0.40013755929190653,
+        "headers": 0.4942564267151493
+      },
+      "unattributed_leaf_percent": 0.7650613200606483,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 1475632,
+        "count-persistent": 7117,
+        "total-bytes": 3088174960,
+        "transient-bytes": 3086330688,
+        "count-events": 11328846,
+        "count-transient": 5965182,
+        "count-total": 5972299
+      },
+      "xml_sha256": "d03657c031a9b467bf2908d8af55a7567b3c4ae5b8d3b752b29f8fba6b5e5b02",
+      "flamegraph": "edge-rate_limit-allocations.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "quota",
+      "binary_sha256": "c5479343019deacf457be9c48c34377ce0460e3810a98d121c811f52953171aa",
+      "load1": 2.97021484375,
+      "started_at": "2026-12-07T10:11:43.909423+00:00",
+      "successful": 35804,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "requested_selection": {
+        "start_seconds": 2.8959710000000003,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 5.895971,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:02.895.971",
+        "00:03.873.850"
+      ],
+      "slice_heap_allocations": 1465484,
+      "slice_heap_bytes": 610912400,
+      "slice_live_flags": {
+        "false": 1464513,
+        "true": 971
+      },
+      "scopes_count_percent": {
+        "keys": 9.102658234412658,
+        "headers": 18.20381525830374
+      },
+      "scopes_bytes_percent": {
+        "keys": 0.545649425351327,
+        "headers": 2.6645181862407767
+      },
+      "unattributed_leaf_percent": 0.5692999718864211,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 1574480,
+        "count-persistent": 8568,
+        "total-bytes": 2626397888,
+        "transient-bytes": 2624544880,
+        "count-events": 11812355,
+        "count-transient": 6320645,
+        "count-total": 6329213
+      },
+      "xml_sha256": "af24908631eca4c80bda9513c652c3eb996bdf91c2f1327f79bbfbb45c8d375f",
+      "flamegraph": "edge-quota-allocations.svg"
+    },
+    {
+      "profile": "edge",
+      "path": "durable_quota",
+      "binary_sha256": "c5479343019deacf457be9c48c34377ce0460e3810a98d121c811f52953171aa",
+      "load1": 3.8388671875,
+      "started_at": "2026-12-07T10:11:58.905450+00:00",
+      "successful": 31613,
+      "failed": 0,
+      "redis_round_trips": 0,
+      "requested_selection": {
+        "start_seconds": 2.8728100000000003,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 5.87281,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:02.872.810",
+        "00:03.872.810"
+      ],
+      "slice_heap_allocations": 1413431,
+      "slice_heap_bytes": 547068560,
+      "slice_live_flags": {
+        "false": 1412701,
+        "true": 730
+      },
+      "scopes_count_percent": {
+        "keys": 12.44864446867233,
+        "headers": 16.599112372659153
+      },
+      "scopes_bytes_percent": {
+        "keys": 1.3500962292550682,
+        "headers": 2.617099399753479
+      },
+      "unattributed_leaf_percent": 1.0383952241036174,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 1549520,
+        "count-persistent": 7800,
+        "total-bytes": 2373181440,
+        "transient-bytes": 2371435312,
+        "count-events": 11364095,
+        "count-transient": 6126684,
+        "count-total": 6134484
+      },
+      "xml_sha256": "6bfa7dc91b2018b48b87ce376dbb2998cad71b07818e1370124f9d33618c1a45",
+      "flamegraph": "edge-durable_quota-allocations.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "anonymous",
+      "binary_sha256": "51134c9e5c088a6dc687dea7342703cafc3245f270d4a249b0d30d2a10e09241",
+      "load1": 3.9697265625,
+      "started_at": "2026-12-07T10:04:37.164588+00:00",
+      "successful": 26732,
+      "failed": 0,
+      "redis_round_trips": 2,
+      "requested_selection": {
+        "start_seconds": 3.7911140000000003,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 6.791114,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:03.791.114",
+        "00:04.791.114"
+      ],
+      "slice_heap_allocations": 891308,
+      "slice_heap_bytes": 494247584,
+      "slice_live_flags": {
+        "false": 890920,
+        "true": 388
+      },
+      "scopes_count_percent": {
+        "headers": 9.839023098637059,
+        "keys": 7.217707010371274
+      },
+      "scopes_bytes_percent": {
+        "headers": 0.3972292558540863,
+        "keys": 0.32165579589358195
+      },
+      "unattributed_leaf_percent": 0.6568997473376207,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 344848,
+        "count-persistent": 3260,
+        "total-bytes": 2257713728,
+        "transient-bytes": 2257368880,
+        "count-events": 7851515,
+        "count-transient": 4099738,
+        "count-total": 4102998
+      },
+      "xml_sha256": "a25ebcce5c2764bf922140eef7776fb210262e9bddef592b54c599dacba7d33e",
+      "flamegraph": "cluster-anonymous-allocations.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "api_key",
+      "binary_sha256": "51134c9e5c088a6dc687dea7342703cafc3245f270d4a249b0d30d2a10e09241",
+      "load1": 3.751953125,
+      "started_at": "2026-12-07T10:05:26.211134+00:00",
+      "successful": 25128,
+      "failed": 0,
+      "redis_round_trips": 3,
+      "requested_selection": {
+        "start_seconds": 3.2893429999999997,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 6.289343,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:03.289.343",
+        "00:04.289.343"
+      ],
+      "slice_heap_allocations": 943200,
+      "slice_heap_bytes": 455764624,
+      "slice_live_flags": {
+        "false": 942719,
+        "true": 481
+      },
+      "scopes_count_percent": {
+        "keys": 9.724978795589482,
+        "headers": 8.10527989821883
+      },
+      "scopes_bytes_percent": {
+        "keys": 0.8576988634378959,
+        "headers": 0.37549908656359426
+      },
+      "unattributed_leaf_percent": 1.0825911789652247,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 357184,
+        "count-persistent": 3747,
+        "total-bytes": 2254577280,
+        "transient-bytes": 2254220096,
+        "count-events": 8874676,
+        "count-transient": 4675495,
+        "count-total": 4679242
+      },
+      "xml_sha256": "30adc95e4dfe0a124959364374caad0a4f8c17e57a9d89c4f4b98080e0786dde",
+      "flamegraph": "cluster-api_key-allocations.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "session",
+      "binary_sha256": "51134c9e5c088a6dc687dea7342703cafc3245f270d4a249b0d30d2a10e09241",
+      "load1": 3.54248046875,
+      "started_at": "2026-12-07T10:06:11.809036+00:00",
+      "successful": 23280,
+      "failed": 0,
+      "redis_round_trips": 3,
+      "requested_selection": {
+        "start_seconds": 3.274198,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 6.274198,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:03.274.200",
+        "00:04.274.198"
+      ],
+      "slice_heap_allocations": 1024423,
+      "slice_heap_bytes": 443273584,
+      "slice_live_flags": {
+        "false": 1023998,
+        "true": 425
+      },
+      "scopes_count_percent": {
+        "jwt": 11.999730580043595,
+        "keys": 11.98411203184622,
+        "headers": 6.9090600269615186
+      },
+      "scopes_bytes_percent": {
+        "jwt": 2.8158501770770985,
+        "keys": 0.9880814373093796,
+        "headers": 0.3575182589720934
+      },
+      "unattributed_leaf_percent": 0.46123525145374517,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 348736,
+        "count-persistent": 3578,
+        "total-bytes": 2206451136,
+        "transient-bytes": 2206102400,
+        "count-events": 9628476,
+        "count-transient": 5081609,
+        "count-total": 5085187
+      },
+      "xml_sha256": "9891dd8c5bee653089caf1a00d243a85a921d34ef74237565bddf9f115697493",
+      "flamegraph": "cluster-session-allocations.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "oauth",
+      "binary_sha256": "51134c9e5c088a6dc687dea7342703cafc3245f270d4a249b0d30d2a10e09241",
+      "load1": 3.18310546875,
+      "started_at": "2026-12-07T10:07:27.420221+00:00",
+      "successful": 19038,
+      "failed": 0,
+      "redis_round_trips": 4,
+      "requested_selection": {
+        "start_seconds": 3.259092,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 6.259092,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:03.259.092",
+        "00:04.259.092"
+      ],
+      "slice_heap_allocations": 1061985,
+      "slice_heap_bytes": 390358592,
+      "slice_live_flags": {
+        "false": 1061559,
+        "true": 426
+      },
+      "scopes_count_percent": {
+        "jwt": 21.190506457247512,
+        "headers": 5.466649717274726,
+        "keys": 11.675117821814808
+      },
+      "scopes_bytes_percent": {
+        "jwt": 5.375324235209866,
+        "headers": 0.3330148296056975,
+        "keys": 1.158614692410818
+      },
+      "unattributed_leaf_percent": 0.36525939631915705,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 423088,
+        "count-persistent": 3814,
+        "total-bytes": 1938895280,
+        "transient-bytes": 1938472192,
+        "count-events": 9965877,
+        "count-transient": 5249054,
+        "count-total": 5252868
+      },
+      "xml_sha256": "b7c2e71638827286c3c0243fe17e65237648bb351c49d843d2c1f32f9362f531",
+      "flamegraph": "cluster-oauth-allocations.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "rate_limit",
+      "binary_sha256": "51134c9e5c088a6dc687dea7342703cafc3245f270d4a249b0d30d2a10e09241",
+      "load1": 3.728515625,
+      "started_at": "2026-12-07T10:07:44.005811+00:00",
+      "successful": 31551,
+      "failed": 0,
+      "redis_round_trips": 2,
+      "requested_selection": {
+        "start_seconds": 3.2750060000000003,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 6.275006,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:03.275.006",
+        "00:04.275.006"
+      ],
+      "slice_heap_allocations": 1029546,
+      "slice_heap_bytes": 557388976,
+      "slice_live_flags": {
+        "false": 1029160,
+        "true": 386
+      },
+      "scopes_count_percent": {
+        "keys": 7.034168458718697,
+        "headers": 9.594908823889364
+      },
+      "scopes_bytes_percent": {
+        "keys": 0.3211344459744033,
+        "headers": 0.396821626411212
+      },
+      "unattributed_leaf_percent": 0.639990830909935,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 348096,
+        "count-persistent": 3460,
+        "total-bytes": 2670439328,
+        "transient-bytes": 2670091232,
+        "count-events": 9509358,
+        "count-transient": 4960066,
+        "count-total": 4963526
+      },
+      "xml_sha256": "b91d26c485ac0802033057c43db7bf4e8bb74c2ddcf6aaf9e8c668d294709025",
+      "flamegraph": "cluster-rate_limit-allocations.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "quota",
+      "binary_sha256": "51134c9e5c088a6dc687dea7342703cafc3245f270d4a249b0d30d2a10e09241",
+      "load1": 3.93701171875,
+      "started_at": "2026-12-07T10:08:29.595383+00:00",
+      "successful": 23169,
+      "failed": 0,
+      "redis_round_trips": 3,
+      "requested_selection": {
+        "start_seconds": 3.3083539999999996,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 6.308354,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:03.308.354",
+        "00:04.308.354"
+      ],
+      "slice_heap_allocations": 1000946,
+      "slice_heap_bytes": 443141840,
+      "slice_live_flags": {
+        "false": 1000477,
+        "true": 469
+      },
+      "scopes_count_percent": {
+        "keys": 7.548858779594504,
+        "headers": 15.107308486172082
+      },
+      "scopes_bytes_percent": {
+        "keys": 0.42610645837459177,
+        "headers": 2.081735274647052
+      },
+      "unattributed_leaf_percent": 10.845140497089753,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 388864,
+        "count-persistent": 3974,
+        "total-bytes": 2171886496,
+        "transient-bytes": 2171497632,
+        "count-events": 9361497,
+        "count-transient": 4935058,
+        "count-total": 4939032
+      },
+      "xml_sha256": "39bb1003db5f27de6dc76a3548b9543c75448c13065a0d52613f8a934eae6eb0",
+      "flamegraph": "cluster-quota-allocations.svg"
+    },
+    {
+      "profile": "cluster",
+      "path": "durable_quota",
+      "binary_sha256": "51134c9e5c088a6dc687dea7342703cafc3245f270d4a249b0d30d2a10e09241",
+      "load1": 3.9755859375,
+      "started_at": "2026-12-07T10:09:15.121914+00:00",
+      "successful": 22390,
+      "failed": 0,
+      "redis_round_trips": 3,
+      "requested_selection": {
+        "start_seconds": 3.287584,
+        "duration_seconds": 1,
+        "capture_duration_seconds": 6.287584,
+        "all_created_allocations": true
+      },
+      "exported_timestamp_range": [
+        "00:03.287.584",
+        "00:04.287.583"
+      ],
+      "slice_heap_allocations": 1039144,
+      "slice_heap_bytes": 429536528,
+      "slice_live_flags": {
+        "false": 1038546,
+        "true": 598
+      },
+      "scopes_count_percent": {
+        "keys": 10.479490811668065,
+        "headers": 13.979198263185854
+      },
+      "scopes_bytes_percent": {
+        "keys": 1.0642950487321534,
+        "headers": 2.062610144299532
+      },
+      "unattributed_leaf_percent": 0.8738923575558344,
+      "stacks_with_depth_limit_percent": 0.0,
+      "full_capture_heap_statistics": {
+        "persistent-bytes": 413840,
+        "count-persistent": 4715,
+        "total-bytes": 2130601056,
+        "transient-bytes": 2130187216,
+        "count-events": 9659052,
+        "count-transient": 5153110,
+        "count-total": 5157825
+      },
+      "xml_sha256": "eec10c0dd5cdfd7947b59a85917c08f901135f23f7de99ccc428ad856adf5878",
+      "flamegraph": "cluster-durable_quota-allocations.svg"
+    }
+  ]
+}

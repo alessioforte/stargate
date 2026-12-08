@@ -364,6 +364,15 @@ error such as hash-worker overload refunds that request's reservations.
 A denied request refunds any reservations it had already made. Outstanding
 reservations after cancellation or a failed refund expire with their buckets.
 
+JSON and OAuth form logins check an exhausted network bucket before looking up
+the user in SQL when the browser has no signed, unexpired device cookie. The
+precheck charges nothing; the complete guard still reserves each attempt
+atomically. A signed, unexpired cookie defers the complete check until after the
+lookup, so a recognized browser can use its own allowance on a blocked network.
+An entry for another account or a superseded login generation still falls back
+to the shared limits after the lookup. Blocked requests receive the same answer
+for existing and unknown accounts.
+
 The source of an attempt is its client network: the IPv4 address, or the IPv6
 address truncated to the receiving listener's prefix (default /64, see
 `docs/listeners.md`). Addresses rotated inside one /64 are one source.

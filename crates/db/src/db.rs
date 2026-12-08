@@ -74,13 +74,10 @@ pub trait DbStore {
     /// only, anything else matches nicknames only. Phone numbers never log in.
     async fn get_user_by_login(&self, identifier: &str) -> Result<Option<User>>;
     async fn get_user_by_id(&self, id: &str) -> Result<Option<User>>;
-    async fn get_all_users(&self, limit: i64, offset: i64) -> Result<Vec<User>>;
     async fn count_users(&self) -> Result<i64>;
     async fn get_super_admin_users(&self) -> Result<Vec<User>>;
     async fn get_super_admin_by_user_id(&self, user_id: &str) -> Result<Option<SuperAdmin>>;
     async fn super_admin_exists(&self) -> Result<bool>;
-    async fn search_users(&self, query: &str, limit: i64, offset: i64) -> Result<Vec<User>>;
-    async fn count_search_users(&self, query: &str) -> Result<i64>;
     async fn update_user(&self, user: User, ctx: TrustedAuditContext) -> Result<User>;
     /// Change only the caller's own locale in application scope, with a safe
     /// transactional audit event. An unchanged locale performs no write.
@@ -129,15 +126,7 @@ pub trait DbStore {
         ctx: TrustedAuditContext,
     ) -> Result<OAuthClient>;
     async fn get_oauth_client_by_client_id(&self, client_id: &str) -> Result<Option<OAuthClient>>;
-    async fn get_all_oauth_clients(&self, limit: i64, offset: i64) -> Result<Vec<OAuthClient>>;
     async fn count_oauth_clients(&self) -> Result<i64>;
-    async fn search_oauth_clients(
-        &self,
-        query: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<OAuthClient>>;
-    async fn count_search_oauth_clients(&self, query: &str) -> Result<i64>;
     async fn update_oauth_client(
         &self,
         client: OAuthClient,
@@ -209,23 +198,12 @@ pub trait DbStore {
     async fn get_api_key_auth_by_hash(&self, key_hash: &str) -> Result<Option<ApiKeyAuth>>;
     async fn get_api_key_by_id(&self, id: &str) -> Result<Option<ApiKey>>;
     async fn get_api_key_user_id(&self, id: &str) -> Result<Option<String>>;
-    async fn get_all_api_keys(&self, limit: i64, offset: i64) -> Result<Vec<ApiKey>>;
     async fn get_api_keys_by_user_id(&self, user_id: &str) -> Result<Vec<ApiKey>>;
-    async fn get_all_user_api_keys(&self, limit: i64, offset: i64) -> Result<Vec<ApiKey>>;
-    async fn count_user_api_keys(&self) -> Result<i64>;
     async fn get_api_keys_by_service_account_id(
         &self,
         service_account_id: &str,
     ) -> Result<Vec<ApiKey>>;
-    async fn get_all_service_account_api_keys(
-        &self,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<ApiKey>>;
-    async fn count_service_account_api_keys(&self) -> Result<i64>;
     async fn count_api_keys(&self) -> Result<i64>;
-    async fn search_api_keys(&self, query: &str, limit: i64, offset: i64) -> Result<Vec<ApiKey>>;
-    async fn count_search_api_keys(&self, query: &str) -> Result<i64>;
     async fn update_api_key(&self, api_key: ApiKey, ctx: TrustedAuditContext) -> Result<ApiKey>;
     async fn revoke_api_key(&self, id: &str, ctx: TrustedAuditContext) -> Result<()>;
     async fn delete_api_key(&self, id: &str, ctx: TrustedAuditContext) -> Result<()>;
@@ -260,19 +238,7 @@ pub trait DbStore {
         ctx: TrustedAuditContext,
     ) -> Result<ServiceAccount>;
     async fn get_service_account_by_id(&self, id: &str) -> Result<Option<ServiceAccount>>;
-    async fn get_all_service_accounts(
-        &self,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<ServiceAccount>>;
     async fn count_service_accounts(&self) -> Result<i64>;
-    async fn search_service_accounts(
-        &self,
-        query: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<ServiceAccount>>;
-    async fn count_search_service_accounts(&self, query: &str) -> Result<i64>;
     async fn update_service_account(
         &self,
         id: &str,
@@ -297,15 +263,7 @@ pub trait DbStore {
         ctx: TrustedAuditContext,
     ) -> Result<Organization>;
     async fn get_organization_by_id(&self, id: &str) -> Result<Option<Organization>>;
-    async fn get_all_organizations(&self, limit: i64, offset: i64) -> Result<Vec<Organization>>;
     async fn count_organizations(&self) -> Result<i64>;
-    async fn search_organizations(
-        &self,
-        query: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<Organization>>;
-    async fn count_search_organizations(&self, query: &str) -> Result<i64>;
     async fn update_organization(
         &self,
         id: &str,
@@ -336,6 +294,7 @@ pub trait DbStore {
         org_id: &str,
         ctx: TrustedAuditContext,
     ) -> Result<Vec<String>>;
+    async fn organization_has_super_admin(&self, org_id: &str) -> Result<bool>;
     async fn get_organization_users(&self, org_id: &str) -> Result<Vec<OrgMember>>;
     async fn get_organization_users_paginated(
         &self,

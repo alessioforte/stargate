@@ -66,11 +66,15 @@ async fn create_user_with_password_hash(hash: &str) -> User {
 }
 
 async fn session(user: &User) -> crate::iam::sess::issuance::IssuedSession {
+    let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id)
+        .await
+        .unwrap();
     crate::iam::sess::issuance::start_user_session(
         user.clone(),
         chrono::Utc::now().timestamp() as usize,
         None,
         vec!["pwd".to_string()],
+        &generation,
     )
     .await
     .unwrap()
@@ -201,12 +205,22 @@ async fn reset_revokes_every_session(expired: bool) {
         )
         .await
         .unwrap();
-        let mut credential = crate::data::db::get_credential(&user.id, CredentialType::Password)
+        let updated_at = chrono::Utc::now() - chrono::Duration::days(2);
+        assert_eq!(
+            crate::data::db::service()
+                .set_credential_updated_at(&user.id, updated_at)
+                .await
+                .unwrap(),
+            1
+        );
+        let credential = crate::data::db::get_credential(&user.id, CredentialType::Password)
             .await
             .unwrap()
             .unwrap();
-        credential.updated_at = chrono::Utc::now() - chrono::Duration::days(2);
-        let response = maybe_password_expired_response(&user, Some(&credential))
+        let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id)
+            .await
+            .unwrap();
+        let response = maybe_password_expired_response(&user, Some(&credential), &generation)
             .await
             .unwrap()
             .unwrap();
@@ -795,6 +809,7 @@ async fn completed_password_login_suite() {
             method: crate::iam::otp::OtpMethod::Email,
             purpose: DEFAULT_MFA_PURPOSE.into(),
             record: issued.record,
+            login_generation: None,
         },
         auth_time: now as usize,
         requested_org_id: None,

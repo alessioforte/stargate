@@ -48,43 +48,38 @@ docker build \
 
 The main build arguments are:
 
-| Argument                  | Default                                         | Purpose                                                      |
-| ------------------------- | ----------------------------------------------- | ------------------------------------------------------------ |
-| `STARGATE_PROFILE`        | `edge`                                          | Compiles the `edge` or `cluster` backend                     |
-| `CONSOLE_APP_BASE_PATH`   | `/stargate`                                     | Build and runtime path for the Console                       |
-| `AUTH_APP_BASE_PATH`      | `/auth`                                         | Build and runtime path for the auth UI                       |
-| `VITE_API_URL`            | same browser origin                             | Public API URL embedded in both web apps                     |
-| `VITE_ISSUER_URL`         | `VITE_API_URL` or the browser origin            | OAuth provider URL embedded in the Console                   |
-| `VITE_AUTH_URL`           | `<issuer>/auth`                                 | Public auth-app URL embedded in the Console                  |
-| `VITE_OAUTH_CLIENT_ID`    | `stargate_console`                              | OAuth client used by the Console and instance bootstrap      |
-| `VITE_OAUTH_REDIRECT_URI` | `<origin><CONSOLE_APP_BASE_PATH>/auth/callback` | Console OAuth callback used by the UI and instance bootstrap |
+| Argument                | Default             | Purpose                                                     |
+| ----------------------- | ------------------- | ----------------------------------------------------------- |
+| `STARGATE_PROFILE`      | `edge`              | Compiles the `edge` or `cluster` backend                    |
+| `CONSOLE_APP_BASE_PATH` | `/stargate`         | Build and runtime path for the Console                      |
+| `AUTH_APP_BASE_PATH`    | `/auth`             | Build and runtime path for the auth UI                      |
+| `VITE_API_URL`          | same browser origin | Public API URL embedded in the auth UI (empty = same origin) |
 
-For a deployment with explicit public URLs:
+The Console embeds no deployment URLs. At runtime the server publishes its
+public configuration under `<CONSOLE_APP_BASE_PATH>/config.json`: the issuer,
+the hosted auth app URL, the Console OAuth client ID, and its callback. The
+Console fetches it before its first call; `/admin` is always called on the
+origin that served the Console. One image therefore serves the Console on any
+origin. Set these variables in the environment of the run section that fits
+your backend ([edge](#run-the-edge-image) or [cluster](#run-the-cluster-image)):
 
-```bash
-docker build \
-  --build-arg STARGATE_PROFILE=cluster \
-  --build-arg VITE_API_URL=https://identity.example.com \
-  --build-arg VITE_ISSUER_URL=https://identity.example.com \
-  --build-arg VITE_AUTH_URL=https://identity.example.com/auth \
-  --build-arg VITE_OAUTH_CLIENT_ID=stargate_console \
-  --build-arg VITE_OAUTH_REDIRECT_URI=https://identity.example.com/stargate/auth/callback \
-  -t stargate:cluster .
-```
+- `CONSOLE_PUBLIC_URL`: the Console's public origin (default: the public base
+  URL). The identity plane admits it on `/oauth/token`, `/oauth/revoke`,
+  `GET /i18n/{locale}`, and `GET`/`PUT /account/profile`, and `admin bootstrap`
+  derives the Console callback and `post_logout_redirect_uri` from it.
+- `CONSOLE_OAUTH_CLIENT_ID`: the Console OAuth client (default
+  `stargate_console`).
+- `CONSOLE_OAUTH_REDIRECT_URI`: the exact callback registered on that client
+  (default `<CONSOLE_PUBLIC_URL><CONSOLE_APP_BASE_PATH>/auth/callback`).
+- `AUTH_PUBLIC_BASE_URL`: the hosted auth app's public URL when it is not
+  served by this deployment (default: the public base URL plus
+  `AUTH_APP_BASE_PATH`).
 
-To serve the Console from the admin origin and the provider from the identity
-origin, set `VITE_API_URL` and `VITE_OAUTH_REDIRECT_URI` to the admin origin
-(for example `https://admin.example.com`) and `VITE_ISSUER_URL` plus
-`VITE_AUTH_URL` to the identity origin. At runtime, set `CONSOLE_PUBLIC_URL` to
-the admin origin as well: the identity plane admits that origin on
-`/oauth/token`, `/oauth/revoke`, `GET /i18n/{locale}`, and `GET`/`PUT
-/account/profile`, and `admin bootstrap` registers the Console callback from
-it.
-
-`CONSOLE_APP_BASE_PATH` and `AUTH_APP_BASE_PATH` are also written into the image's
-runtime environment, keeping the Vite asset paths and Rust routes synchronized.
-The `VITE_*` values are compiled into the web apps; rebuild the image to change
-them.
+These values must match the client registered by `admin bootstrap`; the server
+publishes the same ones to the browser, so with the defaults a released image
+needs no build arguments beyond the profile. `CONSOLE_APP_BASE_PATH` and
+`AUTH_APP_BASE_PATH` are also written into the image's runtime environment,
+keeping the Vite asset paths and Rust routes synchronized.
 
 ## Run the edge image
 

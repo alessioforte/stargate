@@ -26,6 +26,10 @@ pub static STORE: Lazy<MemoryStore> = Lazy::new(|| {
         ..MemoryStoreConfig::default()
     };
     let store = MemoryStore::with_config(config);
+    #[cfg(test)]
+    if std::env::var("STARGATE_BENCH_MANUAL_SWEEP").as_deref() == Ok("1") {
+        return store;
+    }
     store.run_sweeper(SWEEP_INTERVAL);
     store
 });

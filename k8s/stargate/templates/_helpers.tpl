@@ -515,6 +515,10 @@ per-port NetworkPolicy, and the probes.
 {{- if and .Values.traefik.enabled .Values.traefik.adminHost -}}
   {{- $_ := set $managed "CONSOLE_PUBLIC_URL" "traefik.adminHost" -}}
 {{- end -}}
+{{- $_ := set $managed "CONSOLE_OAUTH_CLIENT_ID" "bootstrap.oauthClientId" -}}
+{{- if .Values.bootstrap.oauthRedirectUri -}}
+  {{- $_ := set $managed "CONSOLE_OAUTH_REDIRECT_URI" "bootstrap.oauthRedirectUri" -}}
+{{- end -}}
 {{- if eq $mode "edge" -}}
   {{- $_ := set $managed "DATA_PATH" "persistence.mountPath" -}}
 {{- end -}}

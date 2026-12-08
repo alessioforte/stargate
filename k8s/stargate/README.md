@@ -506,9 +506,12 @@ entrypoints; with `adminEntryPoint` it is required and must differ from
 public entrypoint. The chart adds that hostname to
 `IAM_HOSTS`, sets `CONSOLE_PUBLIC_URL` to `https://<adminHost>`, and keeps the
 identity origin's CORS admission for the Console (token, revocation, catalog, and
-profile requests only). Build the Console image with
-`VITE_ISSUER_URL=https://<identityHost>` (and `VITE_AUTH_URL`) so its OAuth
-calls reach the public identity origin instead of its own.
+profile requests only). The server publishes the Console's runtime
+configuration (issuer, auth app URL, OAuth client ID, and callback) at
+`<CONSOLE_APP_BASE_PATH>/config.json`, so the same image serves the Console on
+the admin origin without build-time URLs; `bootstrap.oauthClientId` and
+`bootstrap.oauthRedirectUri` are passed to the server as
+`CONSOLE_OAUTH_CLIENT_ID` and `CONSOLE_OAUTH_REDIRECT_URI`.
 
 `traefik.adminEntryPoint` names the internal entrypoint that carries the admin
 host. The admin `IngressRoute` terminates TLS with the same `traefik.tls` Secret
@@ -958,14 +961,15 @@ bootstrap:
   existingSecret: stargate-bootstrap
 ```
 
-The client ID and redirect URI must match the Console image's
-`VITE_OAUTH_CLIENT_ID` and `VITE_OAUTH_REDIRECT_URI` build configuration. With
+The `oauthClientId` and `oauthRedirectUri` values are also passed to the server
+as `CONSOLE_OAUTH_CLIENT_ID` and `CONSOLE_OAUTH_REDIRECT_URI`, so the browser
+receives the same client and callback that the bootstrap hook registers. With
 `traefik.adminHost` set, the chart sets `CONSOLE_PUBLIC_URL` to
 `https://<adminHost>` and derives the Console callback and
-`post_logout_redirect_uri` from it; build the image with `VITE_ISSUER_URL`
-pointing at the identity host. The identity plane then admits the Console origin
-on `/oauth/token`, `/oauth/revoke`, `GET /i18n/{locale}`, and `GET`/`PUT
-/account/profile` only. The Job uses different labels
+`post_logout_redirect_uri` from it when `oauthRedirectUri` is empty. The
+identity plane then admits the Console origin on `/oauth/token`,
+`/oauth/revoke`, `GET /i18n/{locale}`, and `GET`/`PUT /account/profile` only.
+The Job uses different labels
 from the server pods and can never be selected by a Service.
 
 ## Network and availability controls
@@ -1055,6 +1059,8 @@ The chart manages these environment variables and rejects duplicates in
 - `IAM_HOSTS` when `traefik.enabled` (set `traefik.identityHost`,
   `traefik.adminHost`, and `traefik.internalIamHosts`)
 - `CONSOLE_PUBLIC_URL` when `traefik.adminHost` is set (set that hostname)
+- `CONSOLE_OAUTH_CLIENT_ID` (set `bootstrap.oauthClientId`)
+- `CONSOLE_OAUTH_REDIRECT_URI` when `bootstrap.oauthRedirectUri` is set (set that value)
 - `TRUSTED_PROXIES` when `trustedProxies` is nonempty and no listeners are
   declared (set that list)
 - `INTERNAL_CONTEXT_PRIVATE_KEY_PATH` and `INTERNAL_CONTEXT_JWKS_PATH` when

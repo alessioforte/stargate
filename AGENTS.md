@@ -599,7 +599,7 @@ Super-admins list pending rows with `GET /admin/store-cleanup` and bypass backof
 `commit_confirmed_rebuilt` is explicit caller consent for one dropped-socket retry on
 standalone or Sentinel Redis; with Sentinel the retry opens its socket through discovery,
 so it reaches the rediscovered primary, never the old one. Its constructor rebuilds the atomic transaction and optional WAIT
-pipeline for every attempt. `login_generation::invalidate` generates a fresh nonce in
+pipeline for every attempt. `login_generation::invalidate_with_ttl` generates a fresh nonce in
 that constructor: a retry cannot restore a value observed before another revocation.
 Conditional transactions are rejected; counters, CAS and arbitrary partial pipelines
 are not retryable. Worker retries also start a fresh invalidation. Bulk revocations
@@ -612,7 +612,7 @@ Each login has a stable JWT `sid`, shared by native access/refresh tokens and
 linked user OAuth/OIDC tokens. A session's state shares the `{s:<sid>}` tag
 (`store::keys::session`): the subject (`:subject`), the current native refresh
 `jti` (`:refresh`) and the record (`:session`: owner, org, times, linked OAuth
-client ids, `amr`). The per-user index `{u:<user_id>}:sessions` (sid → org,
+client ids, `amr`, login generation). The per-user index `{u:<user_id>}:sessions` (sid → org,
 expiry) names a user's sessions; no key lists every session.
 Registration, native renewal (refresh `jti`, record times and subject TTL),
 record updates (`touch_session`, `register_session_client`, `add_otp_factor`),
@@ -624,12 +624,18 @@ renewal extends the entry first and revocation removes it last, so an entry may
 outlive its session but a usable session is always indexed. `revoke_claims`
 ends a refresh token's (or `jti`-less token's) session through the registry.
 Password logins read the persistent per-user `{u:<user_id>}:login-generation`
-before loading their credential. Full revocation atomically replaces that generation
-and deletes `login-known` before reading the session index. After registration and
-reconciliation, a password login compares its generation and records its client
-network in one transaction before returning tokens. A stale login fails with invalid
-credentials and revokes its newly registered session. Pending login MFA challenges
-carry the generation through completion; JSON and OAuth form logins use the same fence.
+before loading their credential. Every session record keeps the generation it was
+confirmed with; an organization switch inherits it from the old session, passwordless
+challenges read it when the background task stores them, and social callbacks read it
+once the provider returns the account. Full revocation atomically replaces that
+generation and deletes `login-known` before reading the session index. After
+registration and reconciliation every path that creates a session confirms the
+generation before returning tokens: a password login does so while writing its client
+network, the others only compare. A stale login fails and revokes its newly registered
+session. Pending login MFA challenges carry the generation through completion; JSON
+and OAuth form logins use the same fence. Deleting a user makes the next cleanup
+write the generation with a lifetime longer than any in-flight challenge, so the
+marker does not outlive the user forever.
 User-delegated OAuth access tokens need a `sid` for a live session owned by the
 token's `sub_id` on the admin API, profile, UserInfo, introspection, and gateway.
 The record must be unexpired and the versioned subject under the same `sid` must
@@ -1134,6 +1140,11 @@ Every password reset/change (including expired-password completion) advances the
 login generation through `revoke_all_sessions` after writing the credential and
 before reading the index. A login that checked the previous password, including a
 pending MFA login, cannot restore a session or recognized network after the revocation.
+An expired-password login rechecks the credential timestamp and the login generation
+before and after renewing its change-password request, deletes the request and fails as
+invalid credentials if either changed. A reset deletes the pending request again after
+committing the new credential; a crash between that commit and the second deletion is
+the only remaining window.
 Generation reads and confirmation fail closed with `503 auth.state_unavailable`.
 Reset, signup email-verification and signup completion JWTs require separate
 purpose types (`pwd_reset`, `signup_verification`, `signup`); untyped tokens are
@@ -1215,6 +1226,14 @@ creates the complete initial schema. After a release, published migrations are
 immutable: never edit or squash them. Every schema change must be a new forward
 migration. Local databases created before the initial schema was consolidated
 must be recreated, because sqlx rejects a modified applied migration checksum.
+
+On SQLite, `users`, `organizations`, `service_accounts`, `oauth_clients` and
+`api_keys` each have an external-content FTS5 trigram index named
+`<table>_search`, keyed by the table's implicit `rowid` and maintained by
+insert/update/delete triggers. A migration that rebuilds one of these tables
+must recreate all three triggers and run
+`INSERT INTO <table>_search(<table>_search) VALUES ('rebuild')`
+to realign the index with the rebuilt table's rowids.
 
 User identity (`crates/db/src/ent/user.rs`, enforced by the users repository on
 every insert/update):
@@ -1492,6 +1511,14 @@ Console edits. Edge imports use `kubectl exec` in the existing pod. Docs: `docs/
 - `/signup/*`: registration + email verification
 - `/admin/*`: users (+ invitations), orgs, API/admin keys, OAuth clients, service accounts,
   config, access-control rules, sessions, outbox events, `me`, `overview`, `health`.
+  The searchable users, organizations, service accounts, OAuth clients and API keys
+  collections accept `limit`, `q` and an opaque `cursor`, returning `data`, `limit`
+  and `nextCursor`. They seek in descending `(created_at, primary key)` order,
+  without offsets or a total-count query. API-key owner filters combine with `q`.
+  PostgreSQL uses `pg_trgm` in the `public` schema and per-column GIN indexes;
+  SQLite uses trigger-maintained FTS5 trigram indexes as candidates for the
+  authoritative literal LIKE filter. Searches shorter than three characters
+  still work but cannot narrow candidates through trigrams. Guide: `docs/admin-search.md`.
   Admin credentials come only from `Authorization: Bearer` or `x-api-key`, including
   admin privileges on `/oauth/introspect` and `/oauth/revoke`. Session cookies and
   query parameters grant no admin privileges on any of these routes. Every admin
@@ -1580,7 +1607,12 @@ without allowance headers by default; `deny` returns `503 iam.limiter_unavailabl
 with `Retry-After: 10`. Invalid limit configuration remains `500`.
 Password verification reserves an attempt atomically in each applicable bucket
 (`iam/auth/login_guard.rs`): per client network, per account and network, and per
-account across networks. A valid password refunds its own reservations. The
+account across networks. JSON and OAuth form logins precheck the network bucket
+before querying the user without a signed, unexpired device cookie. A signed, unexpired cookie defers the complete check until after
+SQL, so a recognized browser can use its own allowance on a blocked network;
+foreign-account and superseded-generation entries still use the shared limits.
+The precheck charges nothing; the atomic reservation remains authoritative.
+A valid password refunds its own reservations. The
 account-wide bucket uses bounded progressive backoff. A completed password login
 (JSON, OAuth form or MFA completion) recognizes the server-resolved account/network
 pair for 30 days, so a rotated IPv6 privacy address in the same /64 stays
@@ -1680,16 +1712,24 @@ guard; unresponsive peers log at debug level.
 
 Stack (console/auth): React 19, Vite, TypeScript, Mantine v9
 (`@mantine/core|form|hooks|notifications`), Zustand v5, react-router v7, axios,
-react-icons (console also `@tanstack/react-table`). Path alias `@/*` maps to the
-app root (`@/services`, `@/store`, `@/components`, `@/i18n`, `@/lib`). Build-time
-API base URL comes from `VITE_API_URL` (empty = same origin); the Console's
-identity-plane calls (OAuth endpoints, `/i18n`, `/account/profile`) use
-`VITE_ISSUER_URL` (default: the same URL), so they stay on the issuer while
-`/admin` is called on the Console's own origin. `CONSOLE_PUBLIC_URL` matches
-the Console's origin. The Console keeps the access token only in memory; the
-refresh token and the ID token live in the tab's `sessionStorage`, and a reload
-renews the access token with the refresh token. The server answers both apps
-with a Content-Security-Policy limited to their build and API origins, plus
+react-icons (console also `@tanstack/react-table`). Path alias `@/*` maps to
+the app root (`@/services`, `@/store`, `@/components`, `@/i18n`, `@/lib`). The
+Console embeds no deployment URLs: before its first call it reads
+`<CONSOLE_APP_BASE_PATH>/config.json` (served `no-cache` by
+`src/api/apps/console.rs`), which publishes the issuer, the hosted auth app
+URL, the Console OAuth client ID, and its callback from `OAUTH_BASE_URL` /
+`AUTH_PUBLIC_BASE_URL` / `CONSOLE_PUBLIC_URL` / `CONSOLE_OAUTH_*`. The
+identity-plane calls (OAuth endpoints, `/i18n`, `/account/profile`) use that
+issuer, so they stay on the issuer while `/admin` is called on the origin that
+served the Console; one image serves a single-origin and a split-origin
+deployment. While the Console is enabled, an invalid `CONSOLE_OAUTH_CLIENT_ID`
+or a callback that is neither HTTPS nor loopback HTTP (also when derived) stops
+startup; use an HTTPS `CONSOLE_PUBLIC_URL` or `CONSOLE_ENABLED=false`. The auth
+app keeps its build-time `VITE_API_URL` (empty = same origin). The Console
+keeps the access token only in memory; the refresh token
+and the ID token live in the tab's `sessionStorage`, and a reload renews the
+access token with the refresh token. The server answers both apps
+with a Content-Security-Policy limited to their own and API origins, plus
 `Referrer-Policy: strict-origin` (paths and queries never leave the origin),
 `Permissions-Policy` and `Cross-Origin-Opener-Policy: same-origin`. The auth
 app's policy leaves `form-action` unrestricted because its native forms are

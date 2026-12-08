@@ -37,6 +37,12 @@ pub fn resolve_console_oauth_redirect_uri(explicit: Option<String>) -> Result<St
     Ok(redirect_uri)
 }
 
+/// Whether `CONSOLE_OAUTH_REDIRECT_URI` supplies the Console callback, rather
+/// than the default derived from the Console's public origin.
+pub fn console_oauth_redirect_uri_configured() -> bool {
+    nonempty_env("CONSOLE_OAUTH_REDIRECT_URI").is_some()
+}
+
 pub async fn bootstrap_instance(
     email: Option<String>,
     password: Option<String>,

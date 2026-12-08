@@ -41,11 +41,13 @@ async fn replay_revokes_issued_tokens() {
     .await
     .unwrap();
     let user = create_user().await;
+    let generation = super::login_generation(&user).await;
     let native = issuance::start_user_session(
         user.clone(),
         chrono::Utc::now().timestamp() as usize,
         None,
         vec!["pwd".into()],
+        &generation,
     )
     .await
     .unwrap();

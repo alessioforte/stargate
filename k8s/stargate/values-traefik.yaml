@@ -74,9 +74,9 @@ traefik:
     - websecure
   identityHost: identity.example.com
   # The Console and /admin on their own origin, served on an internal
-  # entrypoint that only operator networks reach. Build the Console image with
-  # VITE_ISSUER_URL=https://identity.example.com (and VITE_AUTH_URL) so its
-  # OAuth calls reach the public identity origin.
+  # entrypoint that only operator networks reach. The server publishes the
+  # Console's issuer, auth-app URL, client ID, and callback at runtime, so the
+  # image needs no deployment build arguments.
   adminHost: console.example.com
   adminEntryPoint: admin
   # In-cluster callers reach the internal admin Service by this name. A

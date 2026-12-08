@@ -110,6 +110,7 @@ async fn office_with_a_known_browser() {
     }
 
     // The colleague's own browser still signs in and renews its cookie.
+    login_guard::seed_account_backoff(&user.id).await;
     let response = post_login(login_request_with_cookie(
         office,
         credentials(&user),

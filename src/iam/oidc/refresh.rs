@@ -71,6 +71,11 @@ mod tests {
                 subject: Subject::new("user-1".into(), SubjectType::User, None),
                 authenticated_at_unix: Utc::now().timestamp() as u64,
                 amr: vec!["pwd".to_string()],
+                login_generation: crate::iam::auth::login_generation::LoginGeneration::read(
+                    "user-1",
+                )
+                .await
+                .unwrap(),
             },
             "jti",
             60,

@@ -13,9 +13,10 @@ function normalizeBasePath(value: string | undefined) {
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, appRoot, envPrefix);
+  const basePath = normalizeBasePath(env.VITE_BASE_PATH ?? "/stargate");
 
   return {
-    base: normalizeBasePath(env.VITE_BASE_PATH ?? "/stargate"),
+    base: basePath,
     envDir: appRoot,
     plugins: [react()],
     envPrefix,
@@ -88,6 +89,12 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 3011,
+      // The Console reads its runtime configuration from the server and calls
+      // `/admin` on its own origin: both come from the local Stargate.
+      proxy: {
+        "/admin": "http://localhost:5050",
+        [`${basePath}config.json`]: "http://localhost:5050",
+      },
     },
     preview: {
       port: 3011,

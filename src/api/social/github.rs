@@ -307,10 +307,13 @@ mod tests {
                 assert_eq!(error.params["provider"], "GitHub", "{address}");
             }
             assert!(
-                crate::data::db::get_all_users(10, 0)
-                    .await
-                    .unwrap()
-                    .is_empty()
+                crate::data::db::page_users(&db::ent::SearchPage {
+                    limit: 10,
+                    ..Default::default()
+                })
+                .await
+                .unwrap()
+                .is_empty()
             );
         })
         .await;

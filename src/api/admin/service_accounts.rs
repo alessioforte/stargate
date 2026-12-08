@@ -1,3 +1,4 @@
+use super::paging::{CursorResponse, SearchQuery};
 use super::{
     authorization::{self, Permission},
     extract_json, extract_path, extract_query,
@@ -11,9 +12,6 @@ use axum::response::{IntoResponse, Response};
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 
-const DEFAULT_LIMIT: i64 = 20;
-const MAX_LIMIT: i64 = 100;
-
 #[derive(Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceAccountSchema {
@@ -23,26 +21,6 @@ pub struct ServiceAccountSchema {
     pub org_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
-}
-
-#[derive(Deserialize, Debug, utoipa::IntoParams)]
-#[serde(rename_all = "camelCase")]
-pub struct ListServiceAccountsQuery {
-    #[serde(default)]
-    pub limit: Option<i64>,
-    #[serde(default)]
-    pub offset: Option<i64>,
-    #[serde(default)]
-    pub q: Option<String>,
-}
-
-#[derive(Serialize, Debug, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PaginatedResponse<T> {
-    pub data: Vec<T>,
-    pub total: i64,
-    pub limit: i64,
-    pub offset: i64,
 }
 
 #[derive(Serialize, Deserialize, Debug, utoipa::ToSchema)]
@@ -66,10 +44,10 @@ pub struct UpdateServiceAccountRequest {
     get,
     path = "/admin/service-accounts",
     tags = ["Admin", "Service Accounts"],
-    params(ListServiceAccountsQuery),
+    params(SearchQuery),
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
-        (status = 200, description = "List of service accounts retrieved successfully", body = PaginatedResponse<ServiceAccountSchema>),
+        (status = 200, description = "List of service accounts retrieved successfully", body = CursorResponse<ServiceAccountSchema>),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse)
@@ -77,38 +55,17 @@ pub struct UpdateServiceAccountRequest {
 )]
 pub async fn get_service_accounts(req: Request) -> Result<Response, ErrorResponse> {
     authorization::require(&req, Permission::ServiceAccountsRead)?;
-
-    let query: ListServiceAccountsQuery = extract_query(&req)?;
-    let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let offset = query.offset.unwrap_or(0).max(0);
-
-    let (accounts, total) = match &query.q {
-        Some(q) if !q.trim().is_empty() => {
-            let accounts = crate::data::db::search_service_accounts(q, limit, offset)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            let total = crate::data::db::count_search_service_accounts(q)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            (accounts, total)
+    let query: SearchQuery = extract_query(&req)?;
+    let before = query.position()?;
+    let rows = crate::data::db::page_service_accounts(&query.page(before.as_ref()))
+        .await
+        .map_err(ErrorResponse::internal)?;
+    Ok(Json(CursorResponse::new(rows, query.limit(), |row| {
+        db::ent::ListCursor {
+            created_at: row.created_at,
+            id: row.id.clone(),
         }
-        _ => {
-            let accounts = crate::data::db::get_all_service_accounts(limit, offset)
-                .await
-                .map_err(ErrorResponse::internal)?;
-            let total = crate::data::db::count_service_accounts()
-                .await
-                .map_err(ErrorResponse::internal)?;
-            (accounts, total)
-        }
-    };
-
-    Ok(Json(PaginatedResponse {
-        data: accounts,
-        total,
-        limit,
-        offset,
-    })
+    }))
     .into_response())
 }
 
