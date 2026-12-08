@@ -18,11 +18,27 @@ pub fn console_app_base_path() -> String {
 /// `admin bootstrap` derives the client's redirect URIs from it, and the
 /// identity plane admits its origin on the token and revocation endpoints.
 pub fn console_public_url() -> String {
-    std::env::var("CONSOLE_PUBLIC_URL")
+    nonempty_env("CONSOLE_PUBLIC_URL").unwrap_or_else(crate::conf::public_base_url)
+}
+
+/// Absolute base URL of the hosted auth app: `AUTH_PUBLIC_BASE_URL`, else this
+/// server's public base URL with the app's base path. Redirects, email links,
+/// and the Console's runtime configuration all point there.
+pub fn auth_app_public_url() -> String {
+    nonempty_env("AUTH_PUBLIC_BASE_URL").unwrap_or_else(|| {
+        format!(
+            "{}{}",
+            crate::conf::public_base_url().trim_end_matches('/'),
+            auth_app_base_path()
+        )
+    })
+}
+
+fn nonempty_env(name: &str) -> Option<String> {
+    std::env::var(name)
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
-        .unwrap_or_else(crate::conf::public_base_url)
 }
 
 fn base_path(name: &str, default: &str) -> String {

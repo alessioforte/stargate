@@ -75,11 +75,13 @@ const CLIENT_ID = "browser-forms";
 const CODE_CHALLENGE = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFG";
 
 const workDir = mkdtempSync(path.join(tmpdir(), "stargate-browser-forms-"));
+// State lives only under the harness directory, whatever the shell exports.
+const stateDir = path.join(workDir, ".stargate");
 let server = null;
 
 try {
   const tls = generateCertificates(workDir);
-  prepareState(workDir);
+  prepareState();
   bootstrapAdmin();
   server = startStargate();
   await waitForServer(server);
@@ -373,10 +375,9 @@ function generateCertificates(dir) {
   return { key: readFileSync(key), cert: readFileSync(cert) };
 }
 
-function prepareState(dir) {
-  const state = path.join(dir, ".stargate");
-  mkdirSync(state, { recursive: true });
-  copyFileSync(path.join(here, "stargate-config.yaml"), path.join(state, "config.yaml"));
+function prepareState() {
+  mkdirSync(stateDir, { recursive: true });
+  copyFileSync(path.join(here, "stargate-config.yaml"), path.join(stateDir, "config.yaml"));
   assert.ok(
     existsSync(path.join(authAppDir, "login.html")),
     `no auth app build at ${authAppDir}; run npm run build in apps/auth`,
@@ -385,7 +386,11 @@ function prepareState(dir) {
     existsSync(transactionalDir),
     `no email templates at ${transactionalDir}; run npm run export in apps/mail`,
   );
-  cpSync(transactionalDir, path.join(state, "transactional"), { recursive: true });
+  cpSync(transactionalDir, path.join(stateDir, "transactional"), { recursive: true });
+}
+
+function stateEnvironment() {
+  return { DATA_PATH: stateDir, CONFIG_PATH: stateDir };
 }
 
 function bootstrapAdmin() {
@@ -403,7 +408,11 @@ function bootstrapAdmin() {
       "--nickname",
       USER.nickname,
     ],
-    { cwd: workDir, env: process.env, encoding: "utf8" },
+    {
+      cwd: workDir,
+      env: { ...process.env, ...stateEnvironment() },
+      encoding: "utf8",
+    },
   );
   assert.equal(
     result.status,
@@ -417,6 +426,7 @@ function startStargate() {
     cwd: workDir,
     env: {
       ...process.env,
+      ...stateEnvironment(),
       PORT: "5443",
       TLS_ENABLED: "true",
       TLS_CERT: path.join(workDir, "tls-cert.pem"),

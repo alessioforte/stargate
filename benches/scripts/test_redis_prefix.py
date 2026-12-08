@@ -183,6 +183,9 @@ http:
                 run_cluster_test('iam::cleanup::redis_tests::invalidate_retry_uses_a_fresh_generation', env)
                 run_cluster_test('session_tests::session_flows', {**env, 'DB_POOL_MAX': '1'})
                 run_cluster_test('session_tests::code_replay::authorization_code_replay_revokes_session_access_token', env)
+                run_cluster_test('api::session_tests::creation_fence::new_sessions_cannot_outlive_concurrent_revocation', env)
+                run_cluster_test('api::session_tests::creation_fence::a_successful_organization_switch_issues_usable_tokens', env)
+                run_cluster_test('api::session_tests::creation_fence::a_deleted_users_generation_expires', {**env, 'DB_POOL_MAX': '1'})
                 log.flush()
                 assert 'NOPERM' not in (folder / 'server.log').read_text(), 'NOPERM in server log'
                 assert json.loads(redis_cmd('ACL', 'LOG')) == [], 'ACL permission failures recorded'

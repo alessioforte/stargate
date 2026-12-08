@@ -43,7 +43,7 @@ IPv4-mapped address (`::ffff:203.0.113.7`) counts as its IPv4 form.
 |:--|:--|:--|
 | `{s:<sid>}:subject` | Signed-in subject of a session | refresh-token TTL |
 | `{s:<sid>}:refresh` | Current native refresh-token `jti` | refresh-token TTL |
-| `{s:<sid>}:session` | Session record: owner, org, times, linked clients, `amr` | refresh-token TTL |
+| `{s:<sid>}:session` | Session record: owner, org, times, linked clients, `amr`, login generation | refresh-token TTL |
 | `{u:<user_id>}:sessions` | The user's session index (sid → org, expiry) | per-field TTL |
 | `{s:<sid>}:revoked:<jti>` | A revoked JWT `jti` bound to this session | token expiry |
 | `{j:<jti>}:revoked` | A revoked sessionless JWT `jti` | token expiry |
@@ -54,7 +54,7 @@ IPv4-mapped address (`::ffff:203.0.113.7`) counts as its IPv4 form.
 | `{i:<id>}:logout` | Parked RP-initiated logout request | 10 min |
 | `{o:<state>}:state` | Social sign-in state consumed with `GETDEL` | 5 min |
 | `{a:<client id>}:assertion:<jti hash>` | Accepted `private_key_jwt` assertion | assertion expiry |
-| `{otp:<challenge>}:passwordless` | Passwordless email login challenge | OTP TTL |
+| `{otp:<challenge>}:passwordless` | Passwordless email login challenge, with the login generation it must confirm | OTP TTL |
 | `{otp:<challenge>}:login` | MFA challenge of a pending login | OTP TTL |
 | `{u:<user_id>}:mfa:<challenge>` | Authenticated MFA challenge | OTP TTL |
 | `{s:<sid>}:mfa:<purpose>` | Step-up marker verified in a session | step-up TTL |
@@ -69,7 +69,7 @@ IPv4-mapped address (`::ffff:203.0.113.7`) counts as its IPv4 form.
 | `{ip:<net>}:login-attempts` | Reserved password attempts from one client network | 5 min from the first reservation |
 | `{u:<user_id>}:login-attempts:<net>` | Reserved password attempts against a user from one client network | 5 min from the first reservation |
 | `{id:<identifier hash>}:login-attempts:<net>` | Reserved password attempts for an unknown identifier from one client network | 5 min from the first reservation |
-| `{u:<user_id>}:login-generation` | Full-revocation fence for password logins and pending login MFA | persistent; replaced on every full revocation |
+| `{u:<user_id>}:login-generation` | Full-revocation fence for password, passwordless, social and organization-switch sessions | persistent for a live account; expires after the longest in-flight challenge once the user is deleted; replaced on every full revocation |
 | `{u:<user_id>}:login-known` | Recognized client networks of completed password logins (network → deadline) | per-field TTL, 30 days renewed on completed password login |
 | `{u:<user_id>}:login-attempts` | Account-wide password attempts and backoff timestamp | 5 min from the last reservation |
 | `{id:<identifier hash>}:login-attempts` | Password attempts and backoff for an unknown identifier across addresses | 5 min from the last reservation |
@@ -139,9 +139,24 @@ generation and deletes `login-known` atomically, before reading the session inde
 it also covers password reset/change and expired-password completion. Thus a
 revocation either finds the session or prevents its confirmation, and a delayed
 login cannot restore a forgotten network. Missing generation means no prior full
-revocation. The marker has no expiry: expiring it could make an arbitrarily delayed
-login appear current again. Keep it until the user is permanently removed and no
-in-flight authentication remains; never clear it during ordinary state cleanup.
+revocation.
+
+Every session record keeps the generation it was confirmed with; an
+organization switch inherits it from the old session and compares the new session
+against it, so a revocation that advances the marker after the old session was
+confirmed still fences the switch. Passwordless challenges read the marker when the
+background task stores them, before the code can be verified, and social callbacks
+read it once the provider returns the account. After indexing and reconciling their
+new session, these paths compare the generation without writing `login-known`; a
+mismatch deletes the unconfirmed session. A refresh or OAuth refresh only extends an
+existing session and fails once its record is gone, so it needs no separate fence.
+
+For a live account the marker has no expiry: expiring it could make an arbitrarily
+delayed login appear current again. Never clear it during ordinary state cleanup.
+When a user is deleted, the `store_cleanup` intent that revokes their sessions
+writes the generation with a lifetime longer than the longest in-flight
+authentication (an email OTP challenge or a social state, plus a margin), so the
+marker expires only after every login that read the old value can have ended.
 Generation reads and confirmation are security state operations and fail closed
 when the store is unavailable. The in-memory backend admits a revocation marker
 even at its memory limit, like JWT revocations.
@@ -172,11 +187,11 @@ an expiry on most security state (sessions, JWT revocations, OAuth state, counte
 so the `volatile-*` policies can evict it as well as the `allkeys-*` ones.
 Evicting a session signs its user out. Evicting a revocation
 (`{s:<sid>}:revoked:<jti>` or `{j:<jti>}:revoked`) makes the revoked token valid
-again until the token's own expiry. Evicting a persistent `login-generation` marker can let an old, paused
-password login confirm after a revocation; evicting a login-guard counter resets
-a brute-force budget. Redis
-itself starts with `noeviction` and no bound (`maxmemory 0`), and many managed
-services start with `volatile-lru`, so set both explicitly.
+again until the token's own expiry. Evicting a persistent `login-generation`
+marker can let an old, paused password login confirm after a revocation;
+evicting a login-guard counter resets a brute-force budget. Redis itself starts
+with `noeviction` and no bound (`maxmemory 0`), and many managed services start
+with `volatile-lru`, so set both explicitly.
 
 With `noeviction` a full Redis refuses writes that need memory. New sign-ins,
 OTP and MFA challenges and OAuth state fail closed with
@@ -206,8 +221,8 @@ allows.
 
 On standalone and Sentinel Redis, an idempotent revocation gets one reconnect attempt when
 its socket drops, including when Redis executed the write but its reply was
-lost. This covers `set_confirmed`, `delete_confirmed` and `commit_confirmed`
-transactions containing only unconditional deletions, with or without
+lost. This covers `delete_confirmed` and `commit_confirmed` transactions
+containing only unconditional deletions, with or without
 `REDIS_WAIT_REPLICAS`. The explicit `commit_confirmed_rebuilt` API additionally
 accepts a constructor for an atomic transaction. Every permitted attempt through
 this API reconstructs the operation and its optional write + WAIT pipeline; it

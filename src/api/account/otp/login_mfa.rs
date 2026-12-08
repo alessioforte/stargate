@@ -44,8 +44,12 @@ pub async fn put_login_mfa_challenge(
     // The user is now fully authenticated (password + MFA); an expired
     // password swaps the session for a change-password token.
     if let Some(response) =
-        crate::api::account::credentials::expired::maybe_password_expired_response(&user, None)
-            .await?
+        crate::api::account::credentials::expired::maybe_password_expired_response(
+            &user,
+            None,
+            &generation,
+        )
+        .await?
     {
         return Ok(response);
     }

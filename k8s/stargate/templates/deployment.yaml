@@ -190,6 +190,14 @@ spec:
             - name: CONSOLE_PUBLIC_URL
               value: {{ printf "https://%s" (lower .Values.traefik.adminHost) | quote }}
             {{- end }}
+            {{- with .Values.bootstrap.oauthClientId }}
+            - name: CONSOLE_OAUTH_CLIENT_ID
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.bootstrap.oauthRedirectUri }}
+            - name: CONSOLE_OAUTH_REDIRECT_URI
+              value: {{ . | quote }}
+            {{- end }}
             {{- if not .Values.listeners }}
             {{- with .Values.trustedProxies }}
             - name: TRUSTED_PROXIES

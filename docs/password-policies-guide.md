@@ -215,6 +215,16 @@ Ordering and scope:
 - **MFA accounts**: the expiry check runs *after* MFA verification (on
   `PUT /account/login/mfa/challenges/{id}`), so an expired password alone
   never yields a reset token — password + OTP are still both required.
+- **Concurrent changes**: a reset consumes the pending request, writes the new
+  credential and deletes the request again once the write is committed. An
+  expired-password login rechecks that the password credential
+  (`credentials.updated_at`) and the login generation are still the values it
+  authenticated, both before and after renewing the request. If a reset or
+  password change landed in between, the login deletes the renewed request and
+  answers `401 invalid credentials`; MFA completion runs the same checks. The
+  only remaining window is a server crash or a store error between the
+  credential commit and the reset's second deletion, which can leave a request
+  the login just renewed valid until it expires.
 - **Passwordless email-OTP login** is not gated (no password is involved),
   and **refresh tokens** keep working for existing sessions; expiry is
   enforced at password login.

@@ -315,8 +315,8 @@ server configuration.
 
 Timeouts bound waits when the server is unresponsive. A command whose reply was
 lost may already have run. Standalone and Sentinel Redis allow one reconnect attempt for
-idempotent revocations: `set_confirmed`, `delete_confirmed`, and `commit_confirmed`
-transactions containing only unconditional deletions. The reads and index-field
+idempotent revocations: `delete_confirmed` and `commit_confirmed` transactions
+containing only unconditional deletions. The reads and index-field
 cleanup in a `with_revocation_retries` scope also get one attempt after a dropped
 socket. Other commands are not resent after a lost reply. See
 [Revocation retries and replica confirmation](../../docs/redis-keys.md#revocation-retries-and-replica-confirmation).
