@@ -430,8 +430,8 @@ mod tests {
                 KeyMaterial::from_secret("unknown-kid", Algorithm::HS256, SECRET.as_bytes())
                     .unwrap(),
                 Vec::new(),
-                chrono::Duration::hours(1),
-                chrono::Duration::hours(1),
+                std::time::Duration::from_secs(3_600),
+                std::time::Duration::from_secs(3_600),
             )
             .unwrap();
             for token in [
