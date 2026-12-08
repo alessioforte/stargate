@@ -1569,6 +1569,17 @@ def promotion_sample(sample):
     return failover_sample(sample)
 
 
+def recovering_sample(sample):
+    """Healthy at any latency, or a documented failure within its budget.
+
+    A healthy traffic response already closed its checks within
+    `ingress.timeout`; the end-to-end latency can still exceed the bench's HTTP
+    margin while pool entries reopen sockets. Only failures must stay within
+    the budget to be accepted as documented.
+    """
+    return healthy_sample(sample) or promotion_sample(sample)
+
+
 def failover_windows(
     samples, baseline_start, fault_start, promoted, recovered, recovery_reference=None
 ):
@@ -1772,7 +1783,7 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         expect(before, healthy_sample, f"{name} before")
         + expect(during, failover_sample, f"{name} during")
         + expect(disturbed, promotion_sample, f"{name} at the transitions")
-        + expect(settling, promotion_sample, f"{name} while recovering")
+        + expect(settling, recovering_sample, f"{name} while recovering")
         + expect(after, healthy_sample, f"{name} after")
     )
     return {

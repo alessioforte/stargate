@@ -61,6 +61,18 @@ class FailoverWindowsTest(unittest.TestCase):
         self.assertTrue(bench.promotion_sample(transient))
         self.assertFalse(bench.healthy_sample(transient))
 
+    def test_recovering_sample_accepts_only_healthy_or_documented_responses(self):
+        healthy = sample("public", 10.0, 10.32)
+        self.assertTrue(bench.recovering_sample(healthy))
+        self.assertFalse(bench.promotion_sample(healthy))
+        fail_open = sample("public", 10.0, 10.32, allowance=False, quota=False)
+        self.assertFalse(bench.recovering_sample(fail_open))
+        denied = sample(
+            "deny", 10.0, 10.32, 503, allowance=False, quota=False,
+            retry_after="10", code="gateway.limiter_unavailable",
+        )
+        self.assertFalse(bench.recovering_sample(denied))
+
     def test_failures_after_the_recovery_bound_are_rejected(self):
         late = sample("api_key", 15.9, 16.0, 500)
         windows = self.windows([late])
