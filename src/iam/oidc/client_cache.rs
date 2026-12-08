@@ -55,33 +55,37 @@ impl ClientCache {
         read: impl Future<Output = anyhow::Result<Option<Client>>>,
     ) -> anyhow::Result<Option<Client>> {
         let slot = self.slots.get_with_by_ref(id, Default::default);
-        let started = Instant::now();
-        let mut waiting = None;
-        {
-            let mut state = slot.lock().expect("OAuth client cache lock poisoned");
-            if let Some(cached) = &state.entry
-                && started < cached.until
+        loop {
+            let started = Instant::now();
+            let mut waiting = None;
             {
-                return Ok(cached.client.clone());
-            }
-            match &state.inflight {
-                Some(sender) => waiting = Some(sender.subscribe()),
-                None => {
-                    let (sender, _) = watch::channel(None);
-                    state.inflight = Some(sender);
+                let mut state = slot.lock().expect("OAuth client cache lock poisoned");
+                if let Some(cached) = &state.entry
+                    && started < cached.until
+                {
+                    return Ok(cached.client.clone());
+                }
+                match &state.inflight {
+                    Some(sender) => waiting = Some(sender.subscribe()),
+                    None => {
+                        let (sender, _) = watch::channel(None);
+                        state.inflight = Some(sender);
+                    }
                 }
             }
+            let Some(mut waiting) = waiting else {
+                return Self::load(slot, started, read).await;
+            };
+            let Ok(outcome) = waiting.wait_for(Option::is_some).await else {
+                // The request performing the read was cancelled and published no
+                // outcome: the first waiter to take the lock reads instead.
+                continue;
+            };
+            let outcome = outcome
+                .clone()
+                .expect("wait_for returns only for a published outcome");
+            return outcome.map_err(anyhow::Error::msg);
         }
-        let Some(mut waiting) = waiting else {
-            return Self::load(slot, started, read).await;
-        };
-        let outcome = waiting
-            .wait_for(Option::is_some)
-            .await
-            .map_err(|_| anyhow::anyhow!("the OAuth client read ended without a result"))?
-            .clone()
-            .expect("wait_for returns only for a published outcome");
-        outcome.map_err(anyhow::Error::msg)
     }
 
     async fn load(
@@ -110,8 +114,8 @@ impl ClientCache {
 }
 
 /// Owns one in-flight read. Dropping it before publication means the request
-/// was cancelled, so its waiters are unblocked with an error instead of
-/// waiting for an outcome that will never come.
+/// was cancelled: the marker is removed and its sender dropped, so a waiter
+/// starts the next read instead of receiving an outcome that does not exist.
 struct Read {
     slot: Slot,
     started: Instant,
@@ -145,13 +149,10 @@ impl Drop for Read {
         if self.published {
             return;
         }
-        let sender = {
-            let mut state = self.slot.lock().expect("OAuth client cache lock poisoned");
-            state.inflight.take()
-        };
-        if let Some(sender) = sender {
-            let _ = sender.send(Some(Err("the OAuth client read was cancelled".into())));
-        }
+        // No outcome exists to share; dropping the sender wakes the waiters,
+        // whose `get` starts a fresh read.
+        let mut state = self.slot.lock().expect("OAuth client cache lock poisoned");
+        state.inflight = None;
     }
 }
 
@@ -330,8 +331,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_cancelled_read_unblocks_its_waiters() {
+    async fn a_cancelled_read_lets_one_waiter_read_again() {
         let cache = Arc::new(ClientCache::new());
+        let calls = Arc::new(AtomicUsize::new(0));
         let (entered, loading) = oneshot::channel();
         let (_release, gate) = oneshot::channel::<()>();
         let reader = cache.clone();
@@ -345,30 +347,31 @@ mod tests {
                 .await
         });
         loading.await.unwrap();
-        let waiting = cache.clone();
-        let waiter = tokio::spawn(async move {
-            waiting
-                .get("app", async {
-                    panic!("a waiting request repeated the read")
-                })
-                .await
-        });
-        for _ in 0..4 {
+        let mut waiters = tokio::task::JoinSet::new();
+        for _ in 0..8 {
+            let cache = cache.clone();
+            let calls = calls.clone();
+            waiters.spawn(async move {
+                cache
+                    .get("app", async {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        tokio::task::yield_now().await;
+                        Ok(client(true))
+                    })
+                    .await
+            });
+        }
+        // Let every waiter subscribe to the read before it is cancelled.
+        for _ in 0..8 {
             tokio::task::yield_now().await;
         }
         cancelled.abort();
         assert!(cancelled.await.unwrap_err().is_cancelled());
-        let error = waiter.await.unwrap().unwrap_err();
-        assert!(error.to_string().contains("cancelled"), "{error}");
-        // The cancelled read left no entry behind: the next request reads again.
-        assert!(
-            cache
-                .get("app", async { Ok(client(true)) })
-                .await
-                .unwrap()
-                .unwrap()
-                .enabled
-        );
+        while let Some(result) = waiters.join_next().await {
+            assert!(result.unwrap().unwrap().unwrap().enabled);
+        }
+        // Exactly one waiter performed the read after the cancellation.
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test(start_paused = true)]
