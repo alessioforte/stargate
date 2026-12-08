@@ -1143,8 +1143,8 @@ pending MFA login, cannot restore a session or recognized network after the revo
 An expired-password login rechecks the credential timestamp and the login generation
 before and after renewing its change-password request, deletes the request and fails as
 invalid credentials if either changed. A reset deletes the pending request again after
-committing the new credential; a crash between that commit and the second deletion is
-the only remaining window.
+committing the new credential; a crash or a store error between that commit and
+the second deletion is the only remaining window.
 Generation reads and confirmation fail closed with `503 auth.state_unavailable`.
 Reset, signup email-verification and signup completion JWTs require separate
 purpose types (`pwd_reset`, `signup_verification`, `signup`); untyped tokens are
