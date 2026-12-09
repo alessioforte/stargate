@@ -1,6 +1,6 @@
 use super::geoip;
-use chrono::{DateTime, Utc};
 use http::header::{HeaderName, HeaderValue};
+use jiff::Timestamp;
 use std::{
     net::IpAddr,
     sync::{Arc, OnceLock},
@@ -12,7 +12,7 @@ pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id"
 #[derive(Clone)]
 pub struct RequestContext {
     request_id: Box<str>,
-    pub(super) started_at: DateTime<Utc>,
+    pub(super) started_at: Timestamp,
     pub(super) client_ip: Option<IpAddr>,
     pub(super) user_agent: Option<Box<str>>,
     pub(super) trace_id: Option<Box<str>>,
@@ -22,7 +22,7 @@ pub struct RequestContext {
 impl RequestContext {
     pub fn new(
         request_id: String,
-        started_at: DateTime<Utc>,
+        started_at: Timestamp,
         client_ip: Option<IpAddr>,
         user_agent: Option<String>,
         trace_id: Option<String>,

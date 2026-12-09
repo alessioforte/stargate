@@ -192,6 +192,7 @@ chrono = { workspace = true, default-features = true }
 dotenvy = { workspace = true }
 gate = { workspace = true }
 hex = { workspace = true }
+jiff = { workspace = true, features = ["std"] }
 jwt = { workspace = true }
 lb = { workspace = true }
 mime = { workspace = true }

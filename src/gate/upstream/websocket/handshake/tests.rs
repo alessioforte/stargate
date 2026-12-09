@@ -7,7 +7,6 @@ use crate::{
     },
     iam::auth::identity::VerifiedIdentity,
 };
-use chrono::Utc;
 use ctx::{
     ContextSigner, ContextVerifier, DispatchKind, ExpectedRequest, SignerConfig, StaticKeyResolver,
     VerifierConfig,
@@ -37,7 +36,13 @@ fn internal_dispatch() -> InternalDispatch {
         ContextSigner::from_rsa_pem(SignerConfig::new(ISSUER, KEY_ID, 30).unwrap(), PRIVATE_KEY)
             .unwrap();
     let runtime = InternalContextRuntime::from_signer_for_test(signer);
-    let request = RequestContext::new(REQUEST_ID.to_owned(), Utc::now(), None, None, None);
+    let request = RequestContext::new(
+        REQUEST_ID.to_owned(),
+        jiff::Timestamp::now(),
+        None,
+        None,
+        None,
+    );
     let draft = Arc::new(
         PropagationDraft::build(
             &VerifiedIdentity::anonymous(),
