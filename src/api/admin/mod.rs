@@ -542,7 +542,6 @@ pub fn router() -> axum::Router {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
     use db::ent::{
         AuditScopeSelector, TrustedAdminActor, TrustedAuditActor, TrustedAuditContext,
         TrustedAuditRequest,
@@ -558,7 +557,7 @@ mod tests {
         let mut extensions = http::Extensions::new();
         extensions.insert(RequestContext::new(
             "01JZ000000000000000000000R".to_string(),
-            Utc::now(),
+            jiff::Timestamp::now(),
             Some("192.0.2.20".parse().expect("test IP")),
             Some("test-agent".to_string()),
             Some("4bf92f3577b34da6a3ce929d0e0e4736".to_string()),

@@ -141,3 +141,55 @@ fn decision_cache_is_scoped_to_environment() {
         "regional"
     ));
 }
+
+#[test]
+fn env_date_and_time_are_typed() {
+    let subject = user_subject(None, None);
+    let env = Env {
+        date: "2026-01-05".into(),
+        time: "10:30".into(),
+        day_of_week: "Monday".into(),
+        ..Default::default()
+    };
+    let context = create_context(&subject, &env);
+
+    assert!(matches!(context.get("env.date"), Some(ace::Value::Date(_))));
+    assert!(matches!(context.get("env.time"), Some(ace::Value::Time(_))));
+    assert_eq!(
+        context.get("env.day_of_week"),
+        Some(&ace::Value::String("Monday".to_string()))
+    );
+}
+
+#[test]
+fn env_date_time_and_weekday_drive_access_control() {
+    let policies = engine(
+        r#"ALLOW user FOR "office" WHEN env.date >= 2026-01-01 AND env.time >= "10:00" AND env.day_of_week == "Monday";"#,
+    );
+    let subject = user_subject(None, None);
+    let inside = Env {
+        date: "2026-01-05".into(),
+        time: "10:30".into(),
+        day_of_week: "Monday".into(),
+        ..Default::default()
+    };
+    let before = Env {
+        date: "2025-12-31".into(),
+        ..inside.clone()
+    };
+
+    assert!(access_control(
+        &policies,
+        "sha256:env",
+        &subject,
+        &inside,
+        "office"
+    ));
+    assert!(!access_control(
+        &policies,
+        "sha256:env",
+        &subject,
+        &before,
+        "office"
+    ));
+}

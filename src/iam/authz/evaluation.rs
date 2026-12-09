@@ -1,5 +1,5 @@
 use crate::iam::auth::subject::Subject;
-use chrono::{NaiveDate, NaiveTime};
+use jiff::civil::{Date, Time};
 use lru::LruCache;
 use std::{
     cell::RefCell,
@@ -229,11 +229,12 @@ pub(crate) fn create_context(sub: &Subject, env: &Env) -> HashMap<String, ace::V
 
 fn normalize_env_value(key: &str, value: &str) -> ace::Value {
     match key {
-        "date" => NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        "date" => value
+            .parse::<Date>()
             .map(ace::Value::Date)
             .unwrap_or_else(|_| ace::Value::String(value.to_string())),
-        "time" => NaiveTime::parse_from_str(value, "%H:%M:%S")
-            .or_else(|_| NaiveTime::parse_from_str(value, "%H:%M"))
+        "time" => value
+            .parse::<Time>()
             .map(ace::Value::Time)
             .unwrap_or_else(|_| ace::Value::String(value.to_string())),
         _ => ace::Value::String(value.to_string()),

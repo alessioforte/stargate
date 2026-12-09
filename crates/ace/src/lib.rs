@@ -25,7 +25,11 @@
 //! ALLOW api_key FOR "feature3" WHEN api_key.valid == true AND api_key.scope == "read";
 //! ```
 
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveTime};
+use jiff::{
+    ZonedDateTime,
+    civil::{Date, Time},
+    tz::{Offset, TimeZone},
+};
 use std::collections::HashMap;
 use std::fmt;
 
@@ -225,9 +229,9 @@ pub enum Value {
     Boolean(bool),
     Number(i64),
     Float(f64),
-    Date(NaiveDate),
-    Time(NaiveTime),
-    DateTime(DateTime<FixedOffset>),
+    Date(Date),
+    Time(Time),
+    DateTime(ZonedDateTime),
     Array(Vec<Value>),
 }
 
@@ -256,8 +260,14 @@ impl fmt::Display for Value {
             Value::Number(n) => write!(f, "{}", n),
             Value::Float(f_val) => write!(f, "{}", f_val),
             Value::Date(date) => write!(f, "{}", date),
-            Value::Time(time) => write!(f, "{}", time.format("%H:%M:%S")),
-            Value::DateTime(dt) => write!(f, "{}", dt.to_rfc3339()),
+            Value::Time(time) => write!(
+                f,
+                "{:02}:{:02}:{:02}",
+                time.hour(),
+                time.minute(),
+                time.second()
+            ),
+            Value::DateTime(datetime) => write_rfc3339(f, datetime),
             Value::Array(arr) => {
                 write!(f, "[")?;
                 for (i, v) in arr.iter().enumerate() {
@@ -330,33 +340,259 @@ impl From<&serde_json::Value> for Value {
     }
 }
 
-pub(crate) fn parse_iso_date(input: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(input, "%Y-%m-%d").ok()
+pub(crate) fn parse_iso_date(input: &str) -> Option<Date> {
+    let mut rest = input;
+    let year = take_year(&mut rest)?;
+    expect(&mut rest, '-')?;
+    let month = take_unsigned(&mut rest, 2)?;
+    expect(&mut rest, '-')?;
+    let day = take_unsigned(&mut rest, 2)?;
+    if !rest.is_empty() {
+        return None;
+    }
+    civil_date(year, month, day)
 }
 
-pub(crate) fn parse_time_of_day(input: &str) -> Option<NaiveTime> {
-    NaiveTime::parse_from_str(input, "%H:%M:%S")
+pub(crate) fn parse_time_of_day(input: &str) -> Option<Time> {
+    for with_seconds in [true, false] {
+        let mut rest = input;
+        if let Some(time) = take_clock(&mut rest, with_seconds)
+            && rest.is_empty()
+        {
+            return Some(time);
+        }
+    }
+    None
+}
+
+pub(crate) fn parse_iso_datetime(input: &str) -> Option<ZonedDateTime> {
+    parse_rfc3339(input).or_else(|| parse_datetime_without_seconds(input))
+}
+
+pub(crate) fn parse_time_with_offset(input: &str) -> Option<ZonedDateTime> {
+    parse_iso_datetime(&format!("2000-01-01T{}", input))
+}
+
+/// Skips the whitespace the accepted literals allow before a numeric field.
+fn take_unsigned(rest: &mut &str, max_digits: usize) -> Option<i64> {
+    *rest = rest.trim_start();
+    take_digits(rest, 1, max_digits)
+}
+
+fn take_year(rest: &mut &str) -> Option<i64> {
+    *rest = rest.trim_start();
+    if let Some(after) = rest.strip_prefix('-') {
+        let mut digits = after;
+        let value = take_digits(&mut digits, 1, usize::MAX)?;
+        *rest = digits;
+        return Some(-value);
+    }
+    if let Some(after) = rest.strip_prefix('+') {
+        let mut digits = after;
+        let value = take_digits(&mut digits, 1, usize::MAX)?;
+        *rest = digits;
+        return Some(value);
+    }
+    take_digits(rest, 1, 4)
+}
+
+fn take_digits(rest: &mut &str, min_digits: usize, max_digits: usize) -> Option<i64> {
+    let count = rest
+        .as_bytes()
+        .iter()
+        .take(max_digits)
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
+    if count < min_digits {
+        return None;
+    }
+    let (digits, tail) = rest.split_at(count);
+    *rest = tail;
+    digits.parse().ok()
+}
+
+fn expect(rest: &mut &str, expected: char) -> Option<()> {
+    *rest = rest.strip_prefix(expected)?;
+    Some(())
+}
+
+fn take_clock(rest: &mut &str, with_seconds: bool) -> Option<Time> {
+    let hour = take_unsigned(rest, 2)?;
+    expect(rest, ':')?;
+    let minute = take_unsigned(rest, 2)?;
+    let second = if with_seconds {
+        expect(rest, ':')?;
+        // A leap second keeps the value chrono accepted for it.
+        let second = take_unsigned(rest, 2)?;
+        if second == 60 { 59 } else { second }
+    } else {
+        0
+    };
+    civil_time(hour, minute, second, 0)
+}
+
+/// Parses the RFC 3339 profile: a four-digit year, two-digit fields, an
+/// optional fractional second and a `T`, `t` or space separator. Lower-case
+/// designators and the `Z` suffix were part of the literal set the engine
+/// already accepted.
+fn parse_rfc3339(input: &str) -> Option<ZonedDateTime> {
+    let (year, rest) = take_raw_digits(input, 4)?;
+    let rest = rest.strip_prefix('-')?;
+    let (month, rest) = take_raw_digits(rest, 2)?;
+    let rest = rest.strip_prefix('-')?;
+    let (day, rest) = take_raw_digits(rest, 2)?;
+    let rest = rest.strip_prefix(|c| matches!(c, 'T' | 't' | ' '))?;
+    let (hour, rest) = take_raw_digits(rest, 2)?;
+    let rest = rest.strip_prefix(':')?;
+    let (minute, rest) = take_raw_digits(rest, 2)?;
+    let rest = rest.strip_prefix(':')?;
+    let (second, rest) = take_raw_digits(rest, 2)?;
+    let (nanosecond, rest) = take_fraction(rest)?;
+    let (offset_seconds, rest) = take_rfc3339_offset(rest)?;
+    if !rest.is_empty() {
+        return None;
+    }
+    let date = civil_date(year, month, day)?;
+    let time = civil_time(hour, minute, second.min(59), nanosecond)?;
+    zoned_datetime(date, time, offset_seconds)
+}
+
+fn take_fraction(input: &str) -> Option<(i32, &str)> {
+    let Some(rest) = input.strip_prefix('.') else {
+        return Some((0, input));
+    };
+    let count = rest
+        .bytes()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
+    if count == 0 {
+        return None;
+    }
+    let (fraction, rest) = rest.split_at(count);
+    let digits = fraction.len().min(9);
+    let mut nanosecond: i32 = fraction[..digits].parse().ok()?;
+    for _ in digits..9 {
+        nanosecond *= 10;
+    }
+    Some((nanosecond, rest))
+}
+
+fn take_raw_digits(input: &str, count: usize) -> Option<(i64, &str)> {
+    let (head, rest) = input.split_at_checked(count)?;
+    if !head.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some((head.parse().ok()?, rest))
+}
+
+fn take_rfc3339_offset(input: &str) -> Option<(i32, &str)> {
+    if let Some(rest) = input.strip_prefix(|c| matches!(c, 'Z' | 'z')) {
+        return Some((0, rest));
+    }
+    take_colon_offset(input)
+}
+
+/// Parses the `±HH:MM` offset the literals accepted, including the form
+/// without seconds.
+fn take_colon_offset(input: &str) -> Option<(i32, &str)> {
+    let negative = match input.as_bytes().first()? {
+        b'+' => false,
+        b'-' => true,
+        _ => return None,
+    };
+    let (hour, rest) = take_raw_digits(&input[1..], 2)?;
+    let rest = rest.strip_prefix(':')?;
+    let (minute, rest) = take_raw_digits(rest, 2)?;
+    if hour > 23 || minute > 59 {
+        return None;
+    }
+    let seconds = i32::try_from(hour * 3_600 + minute * 60).ok()?;
+    Some((if negative { -seconds } else { seconds }, rest))
+}
+
+/// Parses a datetime without seconds: the one- to four-digit year, the
+/// one- or two-digit fields and the offset the literals accepted.
+fn parse_datetime_without_seconds(input: &str) -> Option<ZonedDateTime> {
+    let mut rest = input;
+    let year = take_year(&mut rest)?;
+    expect(&mut rest, '-')?;
+    let month = take_unsigned(&mut rest, 2)?;
+    expect(&mut rest, '-')?;
+    let day = take_unsigned(&mut rest, 2)?;
+    expect(&mut rest, 'T')?;
+    let hour = take_unsigned(&mut rest, 2)?;
+    expect(&mut rest, ':')?;
+    let minute = take_unsigned(&mut rest, 2)?;
+    rest = rest.trim_start();
+    let (offset_seconds, rest) = if let Some(rest) = rest.strip_prefix('Z') {
+        (0, rest)
+    } else {
+        take_colon_offset(rest)?
+    };
+    if !rest.is_empty() {
+        return None;
+    }
+    let date = civil_date(year, month, day)?;
+    let time = civil_time(hour, minute, 0, 0)?;
+    zoned_datetime(date, time, offset_seconds)
+}
+
+fn civil_date(year: i64, month: i64, day: i64) -> Option<Date> {
+    Date::new(
+        year.try_into().ok()?,
+        month.try_into().ok()?,
+        day.try_into().ok()?,
+    )
+    .ok()
+}
+
+fn civil_time(hour: i64, minute: i64, second: i64, nanosecond: i32) -> Option<Time> {
+    Time::new(
+        hour.try_into().ok()?,
+        minute.try_into().ok()?,
+        second.try_into().ok()?,
+        nanosecond,
+    )
+    .ok()
+}
+
+fn zoned_datetime(date: Date, time: Time, offset_seconds: i32) -> Option<ZonedDateTime> {
+    let offset = Offset::from_seconds(offset_seconds).ok()?;
+    date.to_datetime(time)
+        .to_zoned_datetime(TimeZone::fixed(offset))
         .ok()
-        .or_else(|| NaiveTime::parse_from_str(input, "%H:%M").ok())
 }
 
-pub(crate) fn parse_iso_datetime(input: &str) -> Option<DateTime<FixedOffset>> {
-    DateTime::parse_from_rfc3339(input)
-        .ok()
-        .or_else(|| DateTime::parse_from_str(input, "%Y-%m-%dT%H:%M%:z").ok())
-        .or_else(|| {
-            if let Some(stripped) = input.strip_suffix('Z') {
-                let s = format!("{}+00:00", stripped);
-                DateTime::parse_from_str(&s, "%Y-%m-%dT%H:%M%:z").ok()
-            } else {
-                None
-            }
-        })
-}
-
-pub(crate) fn parse_time_with_offset(input: &str) -> Option<DateTime<FixedOffset>> {
-    let full = format!("2000-01-01T{}", input);
-    parse_iso_datetime(&full)
+fn write_rfc3339(f: &mut fmt::Formatter, datetime: &ZonedDateTime) -> fmt::Result {
+    let civil = datetime.datetime();
+    let time = civil.time();
+    write!(
+        f,
+        "{}T{:02}:{:02}:{:02}",
+        civil.date(),
+        time.hour(),
+        time.minute(),
+        time.second()
+    )?;
+    let nanosecond = time.subsec_nanosecond();
+    if nanosecond != 0 {
+        if nanosecond % 1_000_000 == 0 {
+            write!(f, ".{:03}", nanosecond / 1_000_000)?;
+        } else if nanosecond % 1_000 == 0 {
+            write!(f, ".{:06}", nanosecond / 1_000)?;
+        } else {
+            write!(f, ".{:09}", nanosecond)?;
+        }
+    }
+    let offset = datetime.offset().seconds();
+    let sign = if offset < 0 { '-' } else { '+' };
+    let offset = offset.unsigned_abs();
+    write!(
+        f,
+        "{sign}{:02}:{:02}",
+        offset / 3_600,
+        (offset % 3_600) / 60
+    )
 }
 
 /// Errors that can occur during policy parsing
@@ -1073,6 +1309,89 @@ mod tests {
                 Value::String("read".to_string()),
                 Value::String("write".to_string()),
             ]))
+        );
+    }
+
+    #[test]
+    fn test_accepted_date_and_time_literals() {
+        assert_eq!(
+            parse_iso_date("2026-01-01").unwrap().to_string(),
+            "2026-01-01"
+        );
+        assert_eq!(
+            parse_iso_date("2026-1-1").unwrap(),
+            parse_iso_date("2026-01-01").unwrap()
+        );
+
+        assert_eq!(
+            parse_time_of_day("09:00").unwrap(),
+            parse_time_of_day("09:00:00").unwrap()
+        );
+        assert!(parse_time_of_day("17:30:00").is_some());
+
+        assert_eq!(
+            parse_time_with_offset("09:00:00Z").unwrap(),
+            parse_time_with_offset("09:00:00+00:00").unwrap()
+        );
+        assert_eq!(
+            parse_time_with_offset("17:00Z").unwrap(),
+            parse_time_with_offset("17:00+00:00").unwrap()
+        );
+        assert!(parse_time_with_offset("09:00+02:00").is_some());
+
+        assert!(parse_iso_datetime("2026-01-01T09:00:00Z").is_some());
+        assert!(parse_iso_datetime("2026-01-01T09:00:00+02:00").is_some());
+        assert!(parse_iso_datetime("2026-01-01T09:00+02:00").is_some());
+        assert!(parse_iso_datetime("2026-01-01T09:00Z").is_some());
+        // The RFC 3339 profile accepts a lower-case designator and a space
+        // between date and time; they were accepted before and stay so.
+        assert!(parse_iso_datetime("2026-01-01t09:00:00z").is_some());
+        assert!(parse_iso_datetime("2026-01-01 09:00:00+00:00").is_some());
+    }
+
+    #[test]
+    fn test_jiff_extended_literal_forms_are_rejected() {
+        // jiff parses these; the policy literals do not.
+        assert!("20260101".parse::<Date>().is_ok());
+        assert!(parse_iso_date("20260101").is_none());
+        assert!("09".parse::<Time>().is_ok());
+        assert!(parse_time_of_day("09").is_none());
+        assert!("0900".parse::<Time>().is_ok());
+        assert!(parse_time_of_day("0900").is_none());
+        assert!("2026-01-01T090000Z".parse::<jiff::Timestamp>().is_ok());
+        assert!(parse_iso_datetime("2026-01-01T090000Z").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09:00+0200").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09:00+02").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09:00:00+02:00:30").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09:00:00[UTC]").is_none());
+        assert!(parse_iso_datetime("2026-01-01 09:00+02:00").is_none());
+        assert!(parse_iso_datetime("2026-01-01t09:00+02:00").is_none());
+    }
+
+    #[test]
+    fn test_date_time_display_keeps_offset() {
+        assert_eq!(
+            format!(
+                "{}",
+                Value::DateTime(parse_iso_datetime("2026-01-01T09:00:00+02:00").unwrap())
+            ),
+            "2026-01-01T09:00:00+02:00"
+        );
+        assert_eq!(
+            format!(
+                "{}",
+                Value::DateTime(parse_iso_datetime("2026-01-01T09:00:00.123Z").unwrap())
+            ),
+            "2026-01-01T09:00:00.123+00:00"
+        );
+        assert_eq!(
+            format!("{}", Value::Time(parse_time_of_day("09:00").unwrap())),
+            "09:00:00"
+        );
+        assert_eq!(
+            format!("{}", Value::Date(parse_iso_date("2026-01-01").unwrap())),
+            "2026-01-01"
         );
     }
 }

@@ -216,7 +216,7 @@ async fn verify_nested_failover_contexts(kind: ctx::DispatchKind) {
     )
     .unwrap();
     let request_context =
-        RequestContext::new(REQUEST_ID.into(), chrono::Utc::now(), None, None, None);
+        RequestContext::new(REQUEST_ID.into(), jiff::Timestamp::now(), None, None, None);
     let mut state = state(&runtime);
     state.propagation_draft = Some(Arc::new(
         PropagationDraft::build(

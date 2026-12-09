@@ -9,7 +9,6 @@ use crate::{
     iam::auth::identity::VerifiedIdentity,
 };
 use axum::{Router, body::Body, extract::State, routing::any};
-use chrono::Utc;
 use ctx::{
     ActorType, ContextSigner, ContextVerifier, DispatchKind, ExpectedRequest, SignerConfig,
     StaticKeyResolver, VerifierConfig,
@@ -113,7 +112,7 @@ fn test_runtime() -> Arc<InternalContextRuntime> {
 fn anonymous_draft(trace_id: Option<String>) -> Arc<PropagationDraft> {
     let request_context = RequestContext::new(
         REQUEST_ID.to_owned(),
-        Utc::now(),
+        jiff::Timestamp::now(),
         Some("203.0.113.10".parse().unwrap()),
         Some("gateway-test/1.0".to_owned()),
         trace_id,

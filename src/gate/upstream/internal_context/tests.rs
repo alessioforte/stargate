@@ -3,7 +3,6 @@ use crate::ctx::sign::test_support::{PRIVATE_KEY, PUBLIC_KEY};
 use crate::gate::execution::replay::ReplayRequest;
 use crate::{ctx::RequestContext, iam::auth::identity::VerifiedIdentity};
 use axum::body::Body;
-use chrono::Utc;
 use ctx::{
     ContextSigner, ContextVerifier, ExpectedRequest, SignerConfig, StaticKeyResolver,
     VerifierConfig,
@@ -26,7 +25,13 @@ fn runtime() -> Arc<InternalContextRuntime> {
 }
 
 fn draft() -> Arc<PropagationDraft> {
-    let request = RequestContext::new(REQUEST_ID.to_owned(), Utc::now(), None, None, None);
+    let request = RequestContext::new(
+        REQUEST_ID.to_owned(),
+        jiff::Timestamp::now(),
+        None,
+        None,
+        None,
+    );
     Arc::new(
         PropagationDraft::build(
             &VerifiedIdentity::anonymous(),
