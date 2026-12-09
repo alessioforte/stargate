@@ -29,10 +29,9 @@ samples, SQL pool usage, hashing activity, error counts and Redis latency sample
 | Capacity-test admission | Stargate ingress burst 10,000, refill 1/ms; Traefik backstop disabled; policy ceilings raised |
 
 The sizing image explicitly selected Rust 1.99.1 because Cargo 1.96.0 rejected
-the workspace's inherited `chrono` feature declaration before compilation.
-The workspace declarations have since been corrected, and the `cluster` image
-builds with the Dockerfile's default Rust 1.96.0. These measurements still describe
-the original Rust 1.99.1 build.
+the workspace's inherited feature declarations before compilation. The workspace
+declarations have since been corrected, and the Dockerfile now builds with the
+same Rust 1.99.1 toolchain.
 
 CPU comes from metrics-server averaging windows, typically 10–20 seconds; adjacent
 stages can overlap in those samples. SQL/activity gauges are sampled at one second,
