@@ -320,6 +320,10 @@ class SentinelPromotion:
         with self.lock:
             return [dict(sample) for sample in self.samples]
 
+    def errors_snapshot(self):
+        with self.lock:
+            return dict(self.errors)
+
     def wait(self, timeout=20):
         if not self.announced.wait(timeout):
             raise AssertionError(f"Sentinels did not announce the promoted primary: {self.errors}")

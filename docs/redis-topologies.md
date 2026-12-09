@@ -68,10 +68,18 @@ new master within a few hundred milliseconds of the promotion. A master that
 stops answering, after a host or network loss, keeps its sockets open; a
 process abandons such a socket after up to two seconds without replies (see
 [Connection timeouts and budgets](#connection-timeouts-and-budgets)). A process
-with steady traffic does this during the outage and recovers as quickly as
-after a crash. A process with almost no traffic starts with its first request
-after the promotion, and its requests fail as during the outage for about two
-more seconds ([recorded results](redis-failure-bench.md#cluster-failover)).
+with steady traffic does this during the outage and recovers within the same
+few hundred milliseconds. A process with almost no traffic starts with its
+first request after the promotion; the socket has usually already been silent
+for the two-second bound, so it is replaced at once and the recorded recovery
+is a few hundred milliseconds
+([recorded results](redis-failure-bench.md#cluster-failover)).
+
+Each Cluster pool entry follows the topology on its own. A process under load
+can therefore still answer a documented `503` for about two seconds after its
+first success, while the remaining entries replace their silent sockets; the
+five-second recovery bound covers that window, and no other failure is
+accepted.
 
 Replication is asynchronous. A session or revocation that reached the replica
 survives the promotion; a write acknowledged by the master alone can be lost.
