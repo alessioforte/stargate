@@ -93,9 +93,11 @@ pub fn use_store() -> &'static MemoryStore {
 ///
 /// # Failure handling
 ///
-/// A missing or corrupt snapshot is treated as a normal cold start — the error is logged
-/// at `INFO` level and the empty store is used. The process never panics here; losing
-/// the snapshot is recoverable (state will rebuild from application traffic).
+/// A missing snapshot is a normal cold start and is logged at `INFO`; an unreadable
+/// snapshot (corrupt, or written by a previous version) is discarded and logged at
+/// `WARN`, because the state it held is lost. Both cases start from an empty store.
+/// The process never panics here; losing the snapshot is recoverable (state will
+/// rebuild from application traffic).
 async fn restore_memory_backup() {
     if RESTORE_ATTEMPTED.swap(true, Ordering::AcqRel) {
         return;
