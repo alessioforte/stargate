@@ -156,8 +156,10 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   a full store evicts nothing and refuses new entries with `StoreError::Full`,
   except revocations; existing entries keep updating; limit checks follow
   `on_store_error`, other security state answers `503`; sizes are counted by the
-  writes and credited by deletions, and a one-second sweep (`MemoryStore::sweep`)
-  frees expired entries without re-measuring the live ones),
+  writes and credited by deletions, transactions settle the bytes `apply`
+  actually changed, and a one-second sweep (`MemoryStore::sweep`) takes only due
+  deadlines from a sharded expiry index, in bounded batches, without visiting
+  the live entries),
   `redis.rs` init/readiness and
   Redis TLS/credential settings (`settings.rs`). Redis uses verified TLS for
   `rediss://`, public roots by default or `REDIS_CA_FILE`, and

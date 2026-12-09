@@ -37,6 +37,7 @@ crates/store/
 │   │   ├── memory.rs       # MemoryStore impl (DashMap)
 │   │   ├── capacity.rs     # Memory bound: noeviction admission of new entries
 │   │   ├── config.rs       # MemoryStoreConfig + presets
+│   │   ├── expiry.rs       # Ordered deadline index the sweep visits in batches
 │   │   ├── persistence.rs  # Save/load to binary (MsgPack) and JSON
 │   │   └── stats.rs        # AtomicOperationStats, StorageStats, metrics
 │   └── redis/
@@ -186,6 +187,8 @@ let store = MemoryStore::with_config(MemoryStoreConfig::development());
 
 TTL is stored as an absolute deadline in Unix milliseconds (`i64`, from `SystemTime`) alongside each value (and per hash field). Reads treat an expired entry as missing and remove it. The sweep removes the expired entries nothing reads again.
 
+Every write also records the new deadlines (the key's and each hash field's) in a sharded, time-ordered index, under the entry lock that made the change. The sweep takes only deadlines that are due, in bounded batches per index lock; it never walks the live map, so its work follows expirations, not occupancy.
+
 ### Sweep and memory bound
 
 ```rust
@@ -202,8 +205,11 @@ would exceed the bound it refuses to create keys and hash fields with
 `StoreError::Full`. Updates of existing entries still apply, and revocation keys
 (`{j:<jti>}:revoked`) are always accepted. Usage is the sum the writes maintain:
 a new key, hash or hash field adds its size, a replaced value adjusts it and a
-deletion credits it at once. The sweep only subtracts what it removes, so it
-checks expirations without re-measuring the live entries.
+deletion credits it at once. A transaction reserves only the bytes its
+projection may create, then settles the estimate with the bytes `apply`
+actually added and removed, so a removal that races the projection cannot be
+credited twice. The sweep only subtracts what it removes, so it checks
+expirations without re-measuring the live entries.
 
 ### Extra operations (not part of the `Store` trait)
 

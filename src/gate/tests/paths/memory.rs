@@ -35,6 +35,14 @@ fn rss_bytes() -> u64 {
         * 1024
 }
 
+/// Lifetime of the long-lived filler entries: session- and OTP-like keys in a
+/// running store have deadlines, and the sweep has to skip them without
+/// walking the map.
+const FILLER_LONG_TTL_SECONDS: u64 = 12 * 60 * 60;
+/// Lifetime of the small short-lived share, so some deadlines come due while
+/// the workload runs as the rate-limit and OTP buckets do.
+const FILLER_SHORT_TTL_SECONDS: u64 = 15;
+
 async fn fill(store: &store::MemoryStore) -> u64 {
     let small = "s".repeat(64);
     let large = "l".repeat(1024);
@@ -42,10 +50,18 @@ async fn fill(store: &store::MemoryStore) -> u64 {
     let mut index = 0_u64;
     loop {
         let key = store::keys::scoped(&format!("benchmark:{index}"), "fill");
+        // Every filler has a deadline: 75% long simple values, 25% hashes with
+        // four long-lived fields, and one in 64 hashes with short-lived fields
+        // so some deadlines come due while the workload runs.
+        let ttl = if index % 64 == 63 {
+            Some(FILLER_SHORT_TTL_SECONDS)
+        } else {
+            Some(FILLER_LONG_TTL_SECONDS)
+        };
         let result = if index % 4 == 3 {
             let mut result = Ok(());
             for name in ["a", "b", "c", "d"] {
-                result = store.hset(&key, name, &field, None).await.map(|_| ());
+                result = store.hset(&key, name, &field, ttl).await.map(|_| ());
                 if result.is_err() {
                     break;
                 }
@@ -53,7 +69,7 @@ async fn fill(store: &store::MemoryStore) -> u64 {
             result
         } else {
             store
-                .set(&key, if index % 4 == 2 { &large } else { &small }, None)
+                .set(&key, if index % 4 == 2 { &large } else { &small }, ttl)
                 .await
         };
         match result {
@@ -171,7 +187,7 @@ impl Profile {
             "rss_before_fill_bytes":rss_before, "rss_after_fill_bytes":rss,
             "rss_to_health_estimate":rss as f64 / stats.estimated_memory_bytes as f64,
             "rss_increment_to_health_estimate":rss.saturating_sub(rss_before) as f64 / stats.estimated_memory_bytes as f64,
-            "composition":"50% simple 64-byte strings, 25% simple 1024-byte strings, 25% four-field hashes with 32-byte strings; no expiry",
+            "composition":"50% simple 64-byte strings, 25% simple 1024-byte strings, 25% four-field hashes with 32-byte strings; every entry has a deadline, 1/64 of the hashes expire 15 seconds after filling, the rest in 12 hours",
         });
         profile.origin = Instant::now();
         // Separate native thread: a blocked shard must not prevent the probe
