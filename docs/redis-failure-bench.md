@@ -218,6 +218,13 @@ the first traffic check and five seconds for every endpoint. One persistent
 connection per Sentinel polls every 10ms, independently of Stargate. The JSON
 records both monotonic timestamps in `failover_timestamps.writes_accepted` and
 `failover_timestamps.first_announcement`, plus each Sentinel's announcement.
+`failover_timestamps.sentinel_watch` lists the configuration epoch and announced
+address reported by every Sentinel, sampled on each change and at least every
+500ms until the scenario ends. It therefore covers the whole window after
+recovery: a second promotion or an epoch reset appears with its timestamp, which
+distinguishes it from a slow recovery. Because Sentinel only advances the epoch
+after a failover is visible, a stable lowered epoch in that list indicates a
+reset of the Sentinel fleet.
 `recovery_reference` identifies the clock used by `recovery_by_endpoint_ms` and
 `recovery_seconds`. `disturbance_seconds` still ends at the first accepted write.
 The returning old primary must replicate from the primary currently announced
@@ -296,6 +303,7 @@ write attempts. The load checks the usual one-second first traffic recovery and
 five-second endpoint recovery from the first announcement.
 
 Reports include `old_primary_closed_ms` and `revocation_visible_ms`, both measured
-from the first Sentinel announcement, plus `failover_timestamps.revocation_written`
-and the existing announcement and write-acceptance timestamps. These are correctness
-checks of bounded failover behavior, not throughput or p99 comparisons.
+from the first Sentinel announcement, plus `failover_timestamps.revocation_written`,
+the existing announcement and write-acceptance timestamps, and the same
+`sentinel_watch` epoch and address samples. These are correctness checks of
+bounded failover behavior, not throughput or p99 comparisons.
