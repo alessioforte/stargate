@@ -183,3 +183,21 @@ impl Claims {
         self
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Claims;
+
+    #[test]
+    fn absent_optional_claims_are_omitted() {
+        let value = serde_json::to_value(Claims::default()).expect("claims must serialize");
+        let mut keys = value
+            .as_object()
+            .expect("claims must be a JSON object")
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        keys.sort();
+        assert_eq!(keys, ["exp", "iat", "iss", "sub"]);
+    }
+}

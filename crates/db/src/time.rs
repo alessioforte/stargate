@@ -206,6 +206,9 @@ mod tests {
             .fetch_all(&pool)
             .await
             .unwrap();
+        // The legacy rows 1 and 2 fall in the same millisecond but keep their
+        // relative text order; only the new values are guaranteed to order by
+        // time against the others.
         assert_eq!(
             rows.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
             vec![3, 4, 1, 2]
