@@ -374,6 +374,70 @@ row used a session directory that is absent from both revisions in this
 comparison; the measured A cost was five. These results do not justify adding
 an identity cache: revocation and logout remain visible at the next verification.
 
+### Bearer classification comparison (2026-12-08)
+
+A is `ef10c2f`; B is `f26639b`. A verified and decoded a bearer token once
+when the claims classified as a native session, but twice when they classified
+as a user-delegated OAuth access token: the session attempt failed and the OAuth
+attempt repeated header parsing, signature verification and claims decoding. B
+decodes and validates the token once, then classifies it from `azp` and `sid`.
+Only the OAuth path can gain; the session path is the correctness and
+regression control.
+
+The release `edge` and `cluster` test executables were built in separate target
+directories and frozen before the measurement window. Their SHA-256 hashes are:
+
+- edge A: `ab9720dcd020356f7d08c726d738cec47d8f404e984c94bc97d4d132b4e3a994`
+- edge B: `a9b55d460a416f38940febe6307ba7a797b4e09a6744134c1461746488c1a55d`
+- cluster A: `411f553535e0dc6e7ad442e7b83657abad3d176d21410fe1b7f811efaca6f562`
+- cluster B: `136b79fb2d073717a46b0eec6233c78159345345b05d3f10833723fbd7dcd3f2`
+
+The machine was the Apple M1 Pro above: 10 CPUs, 16 GiB, macOS 27.2.1,
+Rust 1.99.1. The workload was `edge_request_path_workload` or
+`cluster_request_path_workload` with sixteen closed-loop clients, five seconds
+per path and the `session` and `oauth` paths. Edge used an isolated data
+directory; cluster used the same pinned native Redis and PostgreSQL images as
+the request-path fixture above. Direct responses return 200 without a body, so
+upstream work is excluded.
+
+Three blocks of `(A/A, A/B/B/A)` per profile produced 36 executions: six A/B
+pairs and three A/A pairs for each profile. All 7,499,243 requests succeeded;
+no execution was replaced, every run started with Docker empty, Spotlight
+indexing disabled and the one-minute load below 4 (observed range 2.737 to
+3.996), and each execution removed its backend containers. The latency columns
+are medians of the six A or B observations used in the comparison.
+
+| Profile | Path | A p99, ms | B p99, ms | p99 target, ms | Redis round trips A → B |
+| --- | --- | ---: | ---: | ---: | ---: |
+| edge | `session` | 0.841 | 0.871 | - | 0 → 0 |
+| edge | `oauth` | 0.925 | 0.888 | - | 0 → 0 |
+| cluster | `session` | 3.916 | 3.938 | 5.6 | 3 → 3 |
+| cluster | `oauth` | 4.223 | 4.123 | 12.0 | 4 → 4 |
+
+For each pair the percentage difference is `100 × (B − A) / A`; the table
+reports the median of the six differences, which can differ from the percentage
+change between the displayed medians. A/A noise is the largest absolute
+percentage difference among the three control pairs for that path and metric.
+Lower p99 and higher throughput are better.
+
+| Profile | Path | Median p99 Δ, % | Max A/A p99 noise, % | Median req/s Δ, % | Max A/A req/s noise, % |
+| --- | --- | ---: | ---: | ---: | ---: |
+| edge | `session` | +3.87 | 5.33 | −2.66 | 4.42 |
+| edge | `oauth` | −4.50 | 2.10 | +7.47 | 8.29 |
+| cluster | `session` | −1.57 | 5.30 | −0.33 | 2.60 |
+| cluster | `oauth` | −1.95 | 4.85 | +1.03 | 1.49 |
+
+A path regresses if its median deterioration exceeds its maximum A/A noise, or
+if B is worse in all six A/B pairs, for either metric. No path met either
+condition, and every B cluster p99 stayed within its target. The session control
+stayed inside its A/A noise in both profiles. Edge OAuth p99 improved beyond
+its p99 noise, and its throughput improved in all six pairs although the median
+gain stayed inside the throughput noise; cluster OAuth medians stayed inside
+their noise. Removing one decode moves a smaller fraction of the end-to-end
+cost than of gateway CPU, and the cluster path already spends three or four
+Redis round trips per request, so the measured gain is smaller than the
+planning estimate from the CPU profiles. Round-trip counts did not change.
+
 ## CPU profiles of the request paths (2026-12-06)
 
 The seven request paths were recorded separately on edge and cluster using

@@ -1,6 +1,17 @@
-use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
-use std::env;
+use std::{
+    env,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+/// Whole Unix seconds from the system clock; a clock before the epoch reads
+/// as zero.
+pub(crate) fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
 
 pub fn issuer_from_env() -> String {
     env::var("JWT_ISSUER").unwrap_or_else(|_| {
@@ -9,44 +20,63 @@ pub fn issuer_from_env() -> String {
     })
 }
 
-#[serde_with::skip_serializing_none]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
-    pub iat: usize,                         // issued at
-    pub iss: String,                        // issuer
-    pub exp: usize,                         // expiration
-    pub sub: String,                        // subject
-    pub sub_id: Option<String>,             // subject id
-    pub email: Option<String>,              // email
-    pub name: Option<String>,               // name
-    pub email_verified: Option<bool>,       // email_verified
-    pub nickname: Option<String>,           // nickname
-    pub jti: Option<String>,                // JWT ID
-    pub aud: Option<String>,                // audience
-    pub typ: Option<String>,                // type
-    pub azp: Option<String>,                // authorized party
-    pub sid: Option<String>,                // session ID
-    pub scope: Option<String>,              // scope
-    pub role: Option<String>,               // role
-    pub org_id: Option<String>,             // active organization
-    pub auth_time: Option<usize>,           // authentication time
-    pub acr: Option<String>,                // authentication context class
-    pub amr: Option<Vec<String>>,           // authentication methods
-    pub nonce: Option<String>,              // OIDC nonce
+    pub iat: usize,  // issued at
+    pub iss: String, // issuer
+    pub exp: usize,  // expiration
+    pub sub: String, // subject
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_id: Option<String>, // subject id
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>, // email
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>, // name
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_verified: Option<bool>, // email_verified
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>, // nickname
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jti: Option<String>, // JWT ID
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aud: Option<String>, // audience
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typ: Option<String>, // type
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub azp: Option<String>, // authorized party
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sid: Option<String>, // session ID
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>, // scope
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>, // role
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<String>, // active organization
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_time: Option<usize>, // authentication time
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub acr: Option<String>, // authentication context class
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amr: Option<Vec<String>>, // authentication methods
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nonce: Option<String>, // OIDC nonce
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub preferred_username: Option<String>, // OIDC preferred username
-    pub picture: Option<String>,            // OIDC profile picture
-    pub locale: Option<String>,             // OIDC locale
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>, // OIDC profile picture
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>, // OIDC locale
 }
 
 impl Default for Claims {
     fn default() -> Self {
-        let now = Utc::now();
+        let now = now_secs() as usize;
         let iss = issuer_from_env();
 
         Claims {
             iss,
-            iat: now.timestamp() as usize,
-            exp: (now + Duration::minutes(60)).timestamp() as usize,
+            iat: now,
+            exp: now.saturating_add(3_600),
             sub: "".to_string(),
             email: None,
             sub_id: None,
@@ -151,5 +181,23 @@ impl Claims {
     pub fn locale(mut self, locale: String) -> Self {
         self.locale = Some(locale);
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Claims;
+
+    #[test]
+    fn absent_optional_claims_are_omitted() {
+        let value = serde_json::to_value(Claims::default()).expect("claims must serialize");
+        let mut keys = value
+            .as_object()
+            .expect("claims must be a JSON object")
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        keys.sort();
+        assert_eq!(keys, ["exp", "iat", "iss", "sub"]);
     }
 }

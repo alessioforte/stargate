@@ -61,7 +61,7 @@ pub async fn get_account_organizations(req: Request) -> Result<Response, ErrorRe
             name: membership.organization.name,
             description: membership.organization.description,
             role: membership.role,
-            member_since: membership.member_since.to_rfc3339(),
+            member_since: membership.member_since.to_string(),
         })
         .collect();
 
@@ -103,7 +103,7 @@ pub async fn put_session_organization(req: Request) -> Result<Response, ErrorRes
     // old session is still being deleted.
     let auth_time = session
         .auth_time
-        .unwrap_or_else(|| chrono::Utc::now().timestamp() as usize);
+        .unwrap_or_else(|| jiff::Timestamp::now().as_second() as usize);
     let (record, _) =
         crate::iam::sess::registry::get_active_session(&session.sid, &session.user.id)
             .await?

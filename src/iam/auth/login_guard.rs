@@ -66,7 +66,7 @@ pub(crate) async fn check_network(client: &str) -> StoreResult<Admission<()>> {
     let current = use_store()
         .get::<Attempts>(&store::keys::account::login_ip(client))
         .await?;
-    let now = chrono::Utc::now().timestamp_millis();
+    let now = jiff::Timestamp::now().as_millisecond();
     let Some(attempts) = current.filter(|attempts| attempts.expires_at > now) else {
         return Ok(Admission::Allowed(()));
     };
@@ -143,7 +143,7 @@ impl LoginThrottle {
             Some(known) => store
                 .hget::<i64>(&known.key, &known.field)
                 .await?
-                .is_some_and(|expires_at| expires_at > chrono::Utc::now().timestamp()),
+                .is_some_and(|expires_at| expires_at > jiff::Timestamp::now().as_second()),
             None => false,
         };
         let buckets = if known_ip {
@@ -196,7 +196,7 @@ pub(crate) async fn record_success(
     .await;
     let mut transaction = generation.require(store::Transaction::new(), user_id)?;
     if client != UNKNOWN_CLIENT {
-        let expires_at = chrono::Utc::now().timestamp() + KNOWN_IP_TTL_SECS as i64;
+        let expires_at = jiff::Timestamp::now().as_second() + KNOWN_IP_TTL_SECS as i64;
         transaction = transaction.hset(
             &store::keys::account::login_known(user_id),
             client,
@@ -232,7 +232,7 @@ pub(crate) async fn remember_for_test(user_id: &str, client: &str) {
 pub(crate) async fn seed_account_backoff(user_id: &str) {
     let paused = Attempts {
         count: 40,
-        ..Attempts::new(chrono::Utc::now().timestamp_millis())
+        ..Attempts::new(jiff::Timestamp::now().as_millisecond())
     };
     use_store()
         .set(
@@ -317,7 +317,7 @@ impl Bucket {
     async fn reserve(&self, store: &impl Store) -> StoreResult<Admission<Reservation<'_>>> {
         for _ in 0..MAX_CAS_ATTEMPTS {
             let current = store.get::<Attempts>(&self.key).await?;
-            let now = chrono::Utc::now().timestamp_millis();
+            let now = jiff::Timestamp::now().as_millisecond();
             let attempts = current
                 .filter(|attempts| attempts.expires_at > now)
                 .unwrap_or_else(|| Attempts::new(now));
@@ -354,7 +354,7 @@ impl Reservation<'_> {
             let Some(current) = store.get::<Attempts>(self.key).await? else {
                 return Ok(());
             };
-            let now = chrono::Utc::now().timestamp_millis();
+            let now = jiff::Timestamp::now().as_millisecond();
             // A delayed refund must never credit a replacement window.
             if current.generation != self.generation || current.expires_at <= now {
                 return Ok(());
@@ -427,7 +427,7 @@ mod tests {
             throttle.reserve().await.unwrap(),
             Admission::Limited { .. }
         ));
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
 
         remember_for_test(&user_id, known_ip).await;
         let known = throttle.known.as_ref().unwrap();
@@ -438,7 +438,7 @@ mod tests {
             .unwrap();
         assert!(
             (now + KNOWN_IP_TTL_SECS as i64
-                ..=chrono::Utc::now().timestamp() + KNOWN_IP_TTL_SECS as i64)
+                ..=jiff::Timestamp::now().as_second() + KNOWN_IP_TTL_SECS as i64)
                 .contains(&expires_at)
         );
         let Admission::Allowed(attempt) = throttle.reserve().await.unwrap() else {

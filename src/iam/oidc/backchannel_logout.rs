@@ -88,7 +88,7 @@ async fn deliver(target: Target) {
         &target.user_id,
         &target.client_id,
         Some(&target.sid),
-        chrono::Utc::now().timestamp(),
+        jiff::Timestamp::now().as_second(),
     );
     let token = match crate::iam::auth::jwt::jwt_config().generate_logout_token(&claims) {
         Ok(token) => token,

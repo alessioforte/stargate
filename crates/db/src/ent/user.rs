@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -186,14 +186,14 @@ pub struct User {
     pub picture: Option<String>,
     pub phone_number: Option<String>,
     pub attrs: Value,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 impl User {
     pub fn new(email: String, nickname: String) -> Self {
         let id = ulid::Ulid::generate().to_string();
-        let now = Utc::now();
+        let now = Timestamp::now();
         User {
             id,
             email,

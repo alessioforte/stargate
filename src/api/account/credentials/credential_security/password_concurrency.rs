@@ -50,7 +50,10 @@ async fn expire_password(user: &User) {
     .unwrap();
     assert_eq!(
         crate::data::db::service()
-            .set_credential_updated_at(&user.id, chrono::Utc::now() - chrono::Duration::days(2))
+            .set_credential_updated_at(
+                &user.id,
+                db::Timestamp::now() - jiff::SignedDuration::from_hours(2 * 24),
+            )
             .await
             .unwrap(),
         1
@@ -176,7 +179,7 @@ async fn park_mfa_login(user: &User, ip: &str) -> (String, String) {
         verify_login_password(&client_network(ip), None, &user.email, OLD_PASSWORD)
             .await
             .unwrap();
-    let now = chrono::Utc::now().timestamp() as u64;
+    let now = jiff::Timestamp::now().as_second() as u64;
     let issued = otp::issue_email_otp(
         &user.email,
         DEFAULT_MFA_PURPOSE,
@@ -416,7 +419,7 @@ async fn changed_credential_without_generation_change_issues_no_token(hash: &str
     let generation = LoginGeneration::read(&user.id).await.unwrap();
     // A reset writes the credential before revoking sessions; a failing
     // revocation leaves the generation behind until the worker retries.
-    let changed_at = chrono::Utc::now() - chrono::Duration::days(1);
+    let changed_at = db::Timestamp::now() - jiff::SignedDuration::from_hours(24);
     assert_eq!(
         crate::data::db::service()
             .set_credential_updated_at(&user.id, changed_at)

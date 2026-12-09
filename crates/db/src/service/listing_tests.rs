@@ -1,4 +1,5 @@
 use super::*;
+use crate::Timestamp;
 use crate::ent::{ApiKeyFilter, ApiKeyOwner, ListCursor, SearchPage};
 
 async fn database() -> Service {
@@ -60,9 +61,7 @@ async fn ids(service: &Service, table: &str, page: &SearchPage<'_>) -> Vec<Strin
 async fn indexed_search_preserves_literals_and_keyset_order_for_every_collection() {
     let service = database().await;
     let prefix = ulid::Ulid::generate().to_string().to_lowercase();
-    let created = DateTime::parse_from_rfc3339("2020-01-02T03:04:05Z")
-        .unwrap()
-        .with_timezone(&Utc);
+    let created: Timestamp = "2020-01-02T03:04:05Z".parse().unwrap();
     for (table, key, column, insert) in [
         (
             "users",
@@ -174,7 +173,7 @@ async fn indexed_search_preserves_literals_and_keyset_order_for_every_collection
             .bind(format!("{prefix}-new"))
             .bind(format!("{prefix}-new@example.test"))
             .bind(format!("{prefix} needle newer"))
-            .bind(created + chrono::Duration::days(1))
+            .bind(created + jiff::SignedDuration::from_hours(24))
             .execute(&service.pool)
             .await
             .unwrap();
@@ -391,7 +390,7 @@ async fn postgres_search_and_keyset_indexes_are_eligible() {
     );
     let plan: Vec<(String,)> = sqlx::query_as(
         "EXPLAIN SELECT * FROM organizations WHERE (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC LIMIT 20"
-    ).bind(Utc::now()).bind("position").fetch_all(&mut *tx).await.unwrap();
+    ).bind(Timestamp::now()).bind("position").fetch_all(&mut *tx).await.unwrap();
     assert!(
         plan.iter().any(|r| r.0.contains("idx_organizations_page")),
         "{plan:?}"

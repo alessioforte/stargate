@@ -50,7 +50,7 @@ async fn session_for(
 ) -> (String, crate::iam::sess::issuance::IssuedSession) {
     let issued = issuance::start_user_session(
         user.clone(),
-        chrono::Utc::now().timestamp() as usize,
+        jiff::Timestamp::now().as_second() as usize,
         org_id,
         vec!["pwd".into()],
         &login_generation(user).await,
@@ -73,6 +73,106 @@ async fn assert_no_sessions(user: &User) {
             .unwrap(),
         0
     );
+}
+
+/// A password login through the account endpoint, with the connection facts
+/// its handlers read.
+async fn password_login(user: &User, org_id: &str) -> crate::api::account::AuthResponse {
+    let mut request = Request::builder()
+        .method("POST")
+        .uri("/account/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"username": user.email, "password": PASSWORD, "orgId": org_id}).to_string(),
+        ))
+        .unwrap();
+    request.extensions_mut().insert(crate::srv::test_connection(
+        "127.0.0.1:1234".parse().unwrap(),
+    ));
+    crate::srv::client_ip::prepare(&mut request);
+    let response = crate::api::account::login::post_login(request)
+        .await
+        .expect("password login");
+    let body = axum::body::to_bytes(response.into_body(), 32 * 1024)
+        .await
+        .unwrap();
+    serde_json::from_slice(&body).expect("login response")
+}
+
+/// Switch the session to `org_id` and return the tokens of the forked session.
+async fn switch_organization(
+    access_token: &str,
+    org_id: &str,
+) -> Result<crate::api::account::AuthResponse, crate::err::ErrorResponse> {
+    let request = Request::builder()
+        .method("PUT")
+        .uri("/account/session/organization")
+        .header(header::AUTHORIZATION, bearer(access_token))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({"orgId": org_id}).to_string()))
+        .unwrap();
+    let response = crate::api::account::organizations::put_session_organization(request).await?;
+    let body = axum::body::to_bytes(response.into_body(), 32 * 1024)
+        .await
+        .unwrap();
+    Ok(serde_json::from_slice(&body).expect("switch response"))
+}
+
+/// Both tokens of a switched session work and keep the new organization.
+async fn assert_switched_tokens_work(tokens: &crate::api::account::AuthResponse, org_id: &str) {
+    let session = registry::authenticated_session(Some(tokens.access_token.clone()))
+        .await
+        .expect("the switched access token authenticates");
+    assert_eq!(session.subject.org_id.as_deref(), Some(org_id));
+
+    let request = Request::builder()
+        .method("PUT")
+        .uri("/account/refresh-token")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"refresh_token": tokens.refresh_token}).to_string(),
+        ))
+        .unwrap();
+    let response = crate::api::account::refresh_token::put_refresh_token(request)
+        .await
+        .expect("the switched refresh token renews the session");
+    let body = axum::body::to_bytes(response.into_body(), 32 * 1024)
+        .await
+        .unwrap();
+    let renewed: crate::api::account::AuthResponse =
+        serde_json::from_slice(&body).expect("refresh response");
+    assert_eq!(renewed.org_id.as_deref(), Some(org_id));
+    let session = registry::authenticated_session(Some(renewed.access_token))
+        .await
+        .expect("the renewed access token authenticates");
+    assert_eq!(session.subject.org_id.as_deref(), Some(org_id));
+}
+
+/// Login, switch to the other organization, and use both tokens of the forked
+/// session. Repeating it after a full revocation covers the new generation.
+async fn organization_switch_succeeds() {
+    let user = user_with_password().await;
+    let first = organization_with(&user).await;
+    let second = organization_with(&user).await;
+
+    let login = password_login(&user, &first).await;
+    assert_eq!(login.org_id.as_deref(), Some(first.as_str()));
+    let switched = switch_organization(&login.access_token, &second)
+        .await
+        .expect("organization switch");
+    assert_eq!(switched.org_id.as_deref(), Some(second.as_str()));
+    assert_switched_tokens_work(&switched, &second).await;
+
+    registry::revoke_all_sessions(&user.id).await.unwrap();
+    assert_no_sessions(&user).await;
+
+    let login = password_login(&user, &first).await;
+    assert_eq!(login.org_id.as_deref(), Some(first.as_str()));
+    let switched = switch_organization(&login.access_token, &second)
+        .await
+        .expect("organization switch after a full revocation");
+    assert_eq!(switched.org_id.as_deref(), Some(second.as_str()));
+    assert_switched_tokens_work(&switched, &second).await;
 }
 
 /// A revocation advances the generation after the old session was confirmed.
@@ -156,7 +256,7 @@ async fn passwordless_race() {
 
     // A known code lets the race pause after the code is verified and before
     // the session is registered.
-    let now = chrono::Utc::now().timestamp() as u64;
+    let now = jiff::Timestamp::now().as_second() as u64;
     let issued = otp::issue_email_otp(
         user.email.clone(),
         DEFAULT_PASSWORDLESS_PURPOSE,
@@ -274,6 +374,45 @@ async fn new_sessions_cannot_outlive_concurrent_revocation() {
         crate::data::store::init().await.unwrap();
         db::init().await.unwrap();
         suite().await;
+    }
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "redis",
+    ignore = "requires the disposable PostgreSQL/Redis fixture"
+)]
+async fn a_successful_organization_switch_issues_usable_tokens() {
+    const CHILD: &str = "STARGATE_TEST_ORGANIZATION_SWITCH";
+    if std::env::var_os(CHILD).is_none() {
+        let output = tokio::task::spawn_blocking(|| {
+            crate::conf::child_test::run(
+                "api::session_tests::creation_fence::a_successful_organization_switch_issues_usable_tokens",
+                |command| {
+                    command
+                        .env(CHILD, "1")
+                        .env("MFA_MODE", "optional")
+                        .env("EMAIL_OTP_PEPPER", "synthetic-organization-switch-pepper");
+                },
+            )
+        })
+        .await
+        .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    #[cfg(feature = "memory")]
+    db::with_test_database(organization_switch_succeeds()).await;
+    #[cfg(feature = "redis")]
+    {
+        crate::data::store::init().await.unwrap();
+        db::init().await.unwrap();
+        organization_switch_succeeds().await;
     }
 }
 

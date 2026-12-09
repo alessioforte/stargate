@@ -94,8 +94,8 @@ mod tests {
         assert_eq!(stats.admin_keys_revoked, 0);
         assert_eq!(stats.audit_pending, 2);
         assert_eq!(
-            stats.audit_oldest_pending_at.unwrap().to_rfc3339(),
-            "2026-01-01T00:00:00+00:00"
+            stats.audit_oldest_pending_at.unwrap().to_string(),
+            "2026-01-01T00:00:00Z"
         );
     }
 }

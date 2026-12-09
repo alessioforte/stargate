@@ -7,7 +7,7 @@ use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::sess::listing::{self, SessionCursor, SessionFilter};
 use axum::Json;
 use axum::extract::Request;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -80,9 +80,9 @@ pub struct UserSessionsRevocationResponse {
 fn timestamp(value: u64) -> Result<String, ErrorResponse> {
     let seconds =
         i64::try_from(value).map_err(|_| ErrorResponse::internal("invalid session timestamp"))?;
-    DateTime::<Utc>::from_timestamp(seconds, 0)
-        .map(|value| value.to_rfc3339())
-        .ok_or_else(|| ErrorResponse::internal("invalid session timestamp"))
+    Timestamp::from_second(seconds)
+        .map(|value| value.to_string())
+        .map_err(|_| ErrorResponse::internal("invalid session timestamp"))
 }
 
 fn normalized(value: Option<String>) -> Option<String> {
@@ -295,6 +295,6 @@ mod tests {
 
     #[test]
     fn session_timestamp_is_rfc3339() {
-        assert_eq!(timestamp(0).unwrap(), "1970-01-01T00:00:00+00:00");
+        assert_eq!(timestamp(0).unwrap(), "1970-01-01T00:00:00Z");
     }
 }

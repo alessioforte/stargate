@@ -33,7 +33,10 @@ pub mod service;
     all(feature = "sqlite", not(feature = "postgres")),
     all(feature = "postgres", not(feature = "sqlite")),
 ))]
+mod time;
+
 pub use db::{DbStore, InstanceBootstrapResult};
+pub use time::Timestamp;
 
 #[cfg(feature = "postgres")]
 pub use sqlx::postgres::{PgConnectOptions, PgListener, PgSslMode};

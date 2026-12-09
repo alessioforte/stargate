@@ -88,7 +88,6 @@ impl RuntimeSettings {
         let duration = |name: &str, value: &str| {
             tools::parse_duration(value)
                 .ok()
-                .and_then(|value| value.to_std().ok())
                 .filter(|value| !value.is_zero() && Instant::now().checked_add(*value).is_some())
                 .ok_or_else(|| {
                     CompileError::new(

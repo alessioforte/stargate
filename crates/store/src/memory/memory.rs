@@ -1,5 +1,6 @@
 use super::capacity::Capacity;
 use super::config::MemoryStoreConfig;
+use super::now_millis;
 use super::stats::{
     AtomicOperationStats, MemoryEfficiencyStats, MemoryStorePerformanceMetrics, StorageStats,
 };
@@ -7,7 +8,6 @@ use crate::error::{StoreError, StoreResult};
 use crate::store::{AtomicStore, DeserializeValue, SerializeValue, Store};
 use crate::transaction::{Requirement, Transaction, Write};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use dashmap::mapref::entry::Entry as DashEntry;
 use portable_atomic::AtomicI64;
@@ -16,7 +16,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub type Data = Arc<[u8]>;
-pub type HashFields = DashMap<String, (Data, Option<DateTime<Utc>>)>;
+pub type HashFields = DashMap<String, (Data, Option<i64>)>;
 
 /// The test latch fails an operation on a latched key before it touches the
 /// store; shipped builds resolve it to nothing.
@@ -33,9 +33,9 @@ fn check_fault(_key: &str) -> StoreResult<()> {
 
 #[derive(Debug, Clone)]
 pub enum StoreValue {
-    Simple(Data, Option<DateTime<Utc>>),
-    Hash(HashFields, Option<DateTime<Utc>>),
-    AtomicI64(Arc<AtomicI64>, Option<DateTime<Utc>>),
+    Simple(Data, Option<i64>),
+    Hash(HashFields, Option<i64>),
+    AtomicI64(Arc<AtomicI64>, Option<i64>),
 }
 
 /// Shards of a hash value. A write to a hash already holds its key's slot in
@@ -76,7 +76,7 @@ fn slot_size(key: &str) -> usize {
 
 /// Estimated bytes one hash field adds.
 fn field_size(field: &str, data: &Data) -> usize {
-    std::mem::size_of::<(String, (Data, Option<DateTime<Utc>>))>()
+    std::mem::size_of::<(String, (Data, Option<i64>))>()
         + field.len()
         + ARC_HEADER_BYTES
         + data.len()
@@ -152,29 +152,29 @@ impl MemoryStore {
         self.sweep();
     }
 
-    /// Get cached current time to reduce syscalls
-    fn get_cached_now(&self) -> DateTime<Utc> {
+    /// Get cached current time to reduce syscalls.
+    fn get_cached_now(&self) -> i64 {
         if !self.config.enable_time_caching {
-            return Utc::now();
+            return now_millis();
         }
 
         thread_local! {
-            static CACHED_TIME: std::cell::Cell<Option<(DateTime<Utc>, std::time::Instant)>> = const { std::cell::Cell::new(None) };
+            static CACHED_TIME: std::cell::Cell<Option<(i64, std::time::Instant)>> = const { std::cell::Cell::new(None) };
         }
 
         CACHED_TIME.with(|cached| {
             let now_instant = std::time::Instant::now();
             match cached.get() {
-                Some((cached_utc, cached_instant))
+                Some((cached_millis, cached_instant))
                     if now_instant.duration_since(cached_instant)
                         < std::time::Duration::from_millis(50) =>
                 {
-                    cached_utc
+                    cached_millis
                 }
                 _ => {
-                    let now_utc = Utc::now();
-                    cached.set(Some((now_utc, now_instant)));
-                    now_utc
+                    let now = now_millis();
+                    cached.set(Some((now, now_instant)));
+                    now
                 }
             }
         })
@@ -183,15 +183,15 @@ impl MemoryStore {
     /// Compute an absolute expiration from a TTL in seconds.
     ///
     /// Out-of-range TTLs saturate to the far future instead of wrapping
-    /// negative or panicking inside chrono arithmetic.
+    /// negative.
     #[inline]
-    fn expiration_from_ttl(&self, ttl: Option<u64>) -> Option<DateTime<Utc>> {
+    fn expiration_from_ttl(&self, ttl: Option<u64>) -> Option<i64> {
         ttl.map(|seconds| {
             i64::try_from(seconds)
                 .ok()
-                .and_then(chrono::Duration::try_seconds)
-                .and_then(|duration| self.get_cached_now().checked_add_signed(duration))
-                .unwrap_or(DateTime::<Utc>::MAX_UTC)
+                .and_then(|seconds| seconds.checked_mul(1000))
+                .and_then(|millis| self.get_cached_now().checked_add(millis))
+                .unwrap_or(i64::MAX)
         })
     }
 
@@ -234,12 +234,12 @@ impl MemoryStore {
     }
 
     #[inline]
-    fn is_expired_at(&self, exp: &Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    fn is_expired_at(&self, exp: &Option<i64>, now: i64) -> bool {
         exp.is_some_and(|date| now > date)
     }
 
     #[inline]
-    fn store_value_is_expired_at(&self, value: &StoreValue, now: DateTime<Utc>) -> bool {
+    fn store_value_is_expired_at(&self, value: &StoreValue, now: i64) -> bool {
         match value {
             StoreValue::Simple(_, exp) => self.is_expired_at(exp, now),
             StoreValue::Hash(_, exp) => self.is_expired_at(exp, now),
@@ -248,7 +248,7 @@ impl MemoryStore {
     }
 
     #[inline]
-    fn remove_key_if_expired_at(&self, key: &str, now: DateTime<Utc>) -> bool {
+    fn remove_key_if_expired_at(&self, key: &str, now: i64) -> bool {
         self.data
             .remove_if(key, |_, value| self.store_value_is_expired_at(value, now))
             .is_some_and(|(key, value)| {
@@ -260,12 +260,7 @@ impl MemoryStore {
     /// Removes `field` from `hash` while it is still expired at `now`,
     /// crediting its bytes. The caller holds no guard on that field.
     #[inline]
-    fn remove_field_if_expired_at(
-        &self,
-        hash: &HashFields,
-        field: &str,
-        now: DateTime<Utc>,
-    ) -> bool {
+    fn remove_field_if_expired_at(&self, hash: &HashFields, field: &str, now: i64) -> bool {
         hash.remove_if(field, |_, (_, expiration)| {
             self.is_expired_at(expiration, now)
         })
@@ -291,13 +286,13 @@ impl MemoryStore {
         self.capacity.reset(self.measured_usage());
     }
 
-    pub fn is_expired(&self, exp: &Option<DateTime<Utc>>) -> bool {
+    pub fn is_expired(&self, exp: &Option<i64>) -> bool {
         self.is_expired_at(exp, self.get_cached_now())
     }
 
     /// Remove `key` if still expired at `now`, updating cleanup stats.
     /// The caller must not hold a guard for `key` (would deadlock the shard).
-    fn remove_expired_key(&self, key: &str, now: DateTime<Utc>) {
+    fn remove_expired_key(&self, key: &str, now: i64) {
         if self.remove_key_if_expired_at(key, now) {
             self.stats
                 .expired_entries_cleaned
@@ -429,7 +424,7 @@ impl MemoryStore {
 
     /// When `key` expires, for diagnostics and tests. `None` for a missing key
     /// or one stored without a deadline.
-    pub fn expiry(&self, key: &str) -> Option<DateTime<Utc>> {
+    pub fn expiry(&self, key: &str) -> Option<i64> {
         let now = self.get_cached_now();
         let expiration = match self.data.get(key)?.value() {
             StoreValue::Simple(_, expiration)
@@ -472,7 +467,7 @@ impl MemoryStore {
         })
     }
 
-    fn holds(&self, requirement: &Requirement, now: DateTime<Utc>) -> StoreResult<bool> {
+    fn holds(&self, requirement: &Requirement, now: i64) -> StoreResult<bool> {
         let Some(entry) = self.data.get(requirement.key()) else {
             return Ok(matches!(requirement, Requirement::Absent(_)));
         };
@@ -489,7 +484,7 @@ impl MemoryStore {
         }
     }
 
-    fn apply(&self, write: &Write, now: DateTime<Utc>) {
+    fn apply(&self, write: &Write, now: i64) {
         match write {
             Write::Set(key, value, ttl) => {
                 let expiration = self.expiration_from_ttl(Some(*ttl));
@@ -1836,7 +1831,7 @@ impl MemoryStore {
     /// one short write lock per entry, so a request never waits for the scan to
     /// measure the map.
     pub fn sweep(&self) -> usize {
-        let now = Utc::now();
+        let now = now_millis();
         let mut expired_entries = Vec::new();
         let mut expired_fields = Vec::new();
         let mut empty_hashes = Vec::new();
@@ -2162,10 +2157,7 @@ mod tests {
         // An expired guard ceases to block a live value.
         store.data.insert(
             guard.clone(),
-            StoreValue::Simple(
-                Arc::from([0xc3]),
-                Some(Utc::now() - chrono::Duration::seconds(1)),
-            ),
+            StoreValue::Simple(Arc::from([0xc3]), Some(now_millis() - 1000)),
         );
         assert!(
             store
@@ -2276,9 +2268,9 @@ mod tests {
             Some("second")
         );
         assert_eq!(store.get::<i32>(record).await.unwrap(), Some(2));
-        let kept = store.expiry(record).unwrap() - Utc::now();
-        assert!(kept <= chrono::Duration::seconds(30), "{kept}");
-        assert!(store.expiry(live).unwrap() - Utc::now() > chrono::Duration::seconds(30));
+        let kept = store.expiry(record).unwrap() - now_millis();
+        assert!(kept <= 30_000, "{kept}");
+        assert!(store.expiry(live).unwrap() - now_millis() > 30_000);
 
         let close = Transaction::new()
             .delete(live)

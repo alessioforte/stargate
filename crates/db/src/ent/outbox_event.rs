@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 
 #[derive(sqlx::FromRow, Debug, Clone, Eq, PartialEq)]
 pub struct OutboxEventRow {
@@ -6,8 +6,8 @@ pub struct OutboxEventRow {
     pub payload: String,
     pub seq: i64,
     pub operation_id: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub published_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub published_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Default, Eq, PartialEq)]
@@ -21,5 +21,5 @@ pub struct OutboxEventFilter {
 #[derive(sqlx::FromRow, Debug, Clone, PartialEq, Eq)]
 pub struct OutboxBacklog {
     pub pending_events: i64,
-    pub oldest_pending: Option<DateTime<Utc>>,
+    pub oldest_pending: Option<Timestamp>,
 }

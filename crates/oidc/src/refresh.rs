@@ -1,5 +1,5 @@
 use crate::authentication::Authentication;
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use store::{Store, StoreResult};
 
@@ -12,11 +12,11 @@ pub struct RefreshTokenFamily {
     pub current_secret_hash: String,
     pub scope: String,
     pub audience: Option<String>,
-    pub auth_time: DateTime<Utc>,
+    pub auth_time: Timestamp,
     pub nonce: Option<String>,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
     pub generation: u64,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<Timestamp>,
     pub sid: Option<String>,
     pub authentication: Authentication,
 }
@@ -41,9 +41,9 @@ pub fn parse_refresh_token(token: &str) -> Option<(&str, &str)> {
     Some((family_id, secret))
 }
 
-fn ttl_until(expires_at: DateTime<Utc>) -> Option<u64> {
-    let now = Utc::now();
-    (expires_at > now).then_some((expires_at - now).num_seconds().max(1) as u64)
+fn ttl_until(expires_at: Timestamp) -> Option<u64> {
+    let now = Timestamp::now();
+    (expires_at > now).then_some(expires_at.duration_since(now).as_secs().max(1) as u64)
 }
 
 fn new_secret() -> String {
@@ -58,7 +58,7 @@ pub async fn issue<S: Store>(
     sid: Option<String>,
     scope: String,
     audience: Option<String>,
-    auth_time: DateTime<Utc>,
+    auth_time: Timestamp,
     nonce: Option<String>,
     authentication: Authentication,
     ttl_secs: u64,
@@ -66,7 +66,11 @@ pub async fn issue<S: Store>(
     let ttl_secs = ttl_secs.max(1);
     let family_id = ulid::Ulid::generate().to_string();
     let secret = new_secret();
-    let expires_at = Utc::now() + chrono::Duration::seconds(ttl_secs as i64);
+    let expires_at = Timestamp::now()
+        .saturating_add(SignedDuration::from_secs(
+            ttl_secs.min(i64::MAX as u64) as i64
+        ))
+        .unwrap_or(Timestamp::MAX);
     let family = RefreshTokenFamily {
         client_id,
         user_id,
@@ -99,7 +103,7 @@ async fn revoke_family<S: Store>(
     }
 
     let mut revoked = current.clone();
-    revoked.revoked_at = Some(Utc::now());
+    revoked.revoked_at = Some(Timestamp::now());
     let ttl = ttl_until(revoked.expires_at).unwrap_or(1);
     let _ = store
         .compare_and_swap(&family_key(family_id), current, &revoked, Some(ttl))
@@ -122,7 +126,7 @@ pub async fn rotate<S: Store>(
     };
 
     if current.revoked_at.is_some()
-        || current.expires_at <= Utc::now()
+        || current.expires_at <= Timestamp::now()
         || current.client_id != client_id
     {
         return Ok(None);
@@ -178,7 +182,7 @@ mod tests {
             Some("session-1".to_string()),
             "openid offline_access".to_string(),
             Some("gateway".to_string()),
-            Utc::now(),
+            Timestamp::now(),
             Some("nonce-1".to_string()),
             Authentication {
                 amr: vec!["pwd".to_string(), "otp".to_string(), "mfa".to_string()],
@@ -206,5 +210,37 @@ mod tests {
         let (next_token, _) = rotated.unwrap();
         let after_replay = rotate(&store, &next_token, "client-1").await.unwrap();
         assert!(after_replay.is_none());
+    }
+
+    #[test]
+    fn reads_the_timestamps_chrono_wrote() {
+        let family = RefreshTokenFamily {
+            client_id: "client-1".to_string(),
+            user_id: "user-1".to_string(),
+            current_secret_hash: "hash".to_string(),
+            scope: "openid offline_access".to_string(),
+            audience: Some("gateway".to_string()),
+            auth_time: Timestamp::from_second(1).unwrap(),
+            nonce: Some("nonce-1".to_string()),
+            expires_at: Timestamp::from_second(2).unwrap(),
+            generation: 0,
+            revoked_at: Some(Timestamp::from_second(3).unwrap()),
+            sid: Some("session-1".to_string()),
+            authentication: Authentication {
+                amr: vec!["pwd".to_string()],
+                acr: crate::authentication::ACR_SINGLE_FACTOR.to_string(),
+            },
+        };
+        let mut value = serde_json::to_value(family).unwrap();
+        // chrono's serde impl writes RFC 3339, with `Z` or a numeric offset.
+        value["auth_time"] = serde_json::json!("2026-12-06T09:00:23.769601Z");
+        value["expires_at"] = serde_json::json!("2026-12-06T10:00:23+00:00");
+        value["revoked_at"] = serde_json::json!("2026-12-06T10:00:23.5+00:00");
+
+        let family: RefreshTokenFamily = serde_json::from_value(value).unwrap();
+
+        assert_eq!(family.auth_time.as_second(), 1_796_547_623);
+        assert_eq!(family.expires_at.as_second(), 1_796_551_223);
+        assert_eq!(family.revoked_at.unwrap().as_second(), 1_796_551_223);
     }
 }

@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 
 /// Database-backed counters used by the read-only admin overview.
 #[derive(sqlx::FromRow, Debug, Clone, PartialEq, Eq)]
@@ -13,5 +13,5 @@ pub struct AdminOverviewStats {
     pub admin_keys_total: i64,
     pub admin_keys_revoked: i64,
     pub audit_pending: i64,
-    pub audit_oldest_pending_at: Option<DateTime<Utc>>,
+    pub audit_oldest_pending_at: Option<Timestamp>,
 }

@@ -3,13 +3,12 @@ use crate::iam::auth::{
     identity::VerifiedIdentity,
     subject::{Subject, SubjectType},
 };
-use chrono::Utc;
 use serde_json::json;
 
 fn request_context(user_agent: Option<String>) -> RequestContext {
     RequestContext::new(
         "01JZ000000000000000000000R".to_owned(),
-        Utc::now(),
+        jiff::Timestamp::now(),
         Some("203.0.113.10".parse().unwrap()),
         user_agent,
         Some("4bf92f3577b34da6a3ce929d0e0e4736".to_owned()),

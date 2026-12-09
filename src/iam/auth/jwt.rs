@@ -25,10 +25,14 @@ pub static JWT_CONFIG: Lazy<JwtConfig> = Lazy::new(|| {
         env::var("JWT_ACCESS_EXP").unwrap_or_else(|_| DEFAULT_ACCESS_EXP.to_owned());
     let jwt_refresh_exp =
         env::var("JWT_REFRESH_EXP").unwrap_or_else(|_| DEFAULT_REFRESH_EXP.to_owned());
-    let access_exp =
-        parse_duration(&jwt_access_exp).expect("Invalid JWT access expiration duration");
-    let refresh_exp =
-        parse_duration(&jwt_refresh_exp).expect("Invalid JWT refresh expiration duration");
+    let access_exp = representable_ttl(
+        "JWT_ACCESS_EXP",
+        parse_duration(&jwt_access_exp).expect("Invalid JWT access expiration duration"),
+    );
+    let refresh_exp = representable_ttl(
+        "JWT_REFRESH_EXP",
+        parse_duration(&jwt_refresh_exp).expect("Invalid JWT refresh expiration duration"),
+    );
 
     let key_id = env::var("JWT_KID")
         .ok()
@@ -104,6 +108,17 @@ pub static JWT_CONFIG: Lazy<JwtConfig> = Lazy::new(|| {
     config
 });
 
+/// Reject a token lifetime whose expiry would leave the range of
+/// [`jiff::Timestamp`]. The limit is technical, not a policy on how long a
+/// token may live: every deadline the server computes has to be representable.
+fn representable_ttl(name: &str, ttl: std::time::Duration) -> std::time::Duration {
+    let duration = jiff::SignedDuration::try_from(ttl).ok();
+    if duration.is_none_or(|duration| jiff::Timestamp::now().checked_add(duration).is_err()) {
+        panic!("{name} is too large: a token expiry would leave the supported timestamp range");
+    }
+    ttl
+}
+
 /// The HMAC secret, generated on a keyring that has none. An existing secret
 /// is never replaced: when several replicas start together on a fresh
 /// keyring, the first publication wins and the others load it, so every
@@ -139,6 +154,32 @@ pub fn jwt_config() -> &'static JwtConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_rejects_token_lifetimes_outside_the_supported_timestamp_range() {
+        const CHILD: &str = "STARGATE_JWT_TTL_RANGE_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            for variable in ["JWT_ACCESS_EXP", "JWT_REFRESH_EXP"] {
+                let output = crate::conf::child_test::run(
+                    "iam::auth::jwt::tests::startup_rejects_token_lifetimes_outside_the_supported_timestamp_range",
+                    |command| {
+                        command.env(CHILD, "1").env(variable, "253402300800s");
+                    },
+                );
+                assert!(
+                    !output.status.success(),
+                    "{variable} outside the timestamp range must stop startup"
+                );
+                assert!(
+                    String::from_utf8_lossy(&output.stderr).contains(variable),
+                    "{variable}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            return;
+        }
+        init();
+    }
 
     /// Replicas that share one keyring volume can start together on a fresh
     /// keyring. Threads stand in for them: the secret has no in-process lock,

@@ -124,8 +124,8 @@ async fn start_session(
 
     let refresh_exp = jwt_config().refresh_exp;
     let access_exp = jwt_config().access_exp;
-    let sttl: u64 = refresh_exp.as_seconds_f64() as u64;
-    let cttl: i64 = access_exp.as_seconds_f64() as i64;
+    let sttl: u64 = refresh_exp.as_secs_f64() as u64;
+    let cttl: i64 = access_exp.as_secs_f64() as i64;
 
     #[cfg(test)]
     super::test_support::pause_at(super::test_support::Stage::Registration).await;

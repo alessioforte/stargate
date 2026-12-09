@@ -55,7 +55,7 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
     assert_eq!(check_stream(&store, &config, &mut state).await?, None);
     // No pending entries yet: XRANGE finds the first undelivered event.
     let age = state.oldest_unconfirmed_age_secs.unwrap();
-    assert!(age > chrono::Utc::now().timestamp() as f64 - 2.0);
+    assert!(age > jiff::Timestamp::now().as_second() as f64 - 2.0);
     type ReadReply = Vec<(String, Vec<(String, Vec<(String, String)>)>)>;
     async fn read(
         con: &mut redis::aio::MultiplexedConnection,
@@ -130,7 +130,8 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
     assert_eq!(retained.len(), 1);
     // The old pending event, rather than recent acknowledged IDs, determines age.
     assert!(
-        state.oldest_unconfirmed_age_secs.unwrap() > chrono::Utc::now().timestamp() as f64 - 2.0
+        state.oldest_unconfirmed_age_secs.unwrap()
+            > jiff::Timestamp::now().as_second() as f64 - 2.0
     );
     // Work queued during the pause remains durable in PostgreSQL.
     let tag = format!("audit-{}", ulid::Ulid::generate());

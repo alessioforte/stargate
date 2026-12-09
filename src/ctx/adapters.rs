@@ -2,6 +2,7 @@ use super::RequestContext;
 use crate::iam::authz::evaluation::Env;
 use db::ent::{TrustedAuditContext, TrustedAuditRequest};
 use gate::cfg::EnvProfile;
+use jiff::{civil::Weekday, tz::TimeZone};
 use ulid::Ulid;
 
 impl RequestContext {
@@ -23,6 +24,9 @@ impl RequestContext {
     }
 
     fn basic_env(&self) -> Env {
+        let started_at = self.started_at.to_zoned_datetime(TimeZone::UTC);
+        let date = started_at.date();
+        let time = started_at.time();
         Env {
             ip_address: self
                 .client_ip
@@ -32,13 +36,9 @@ impl RequestContext {
             country_code: Box::default(),
             country_name: Box::default(),
             city_name: Box::default(),
-            date: self
-                .started_at
-                .format("%Y-%m-%d")
-                .to_string()
-                .into_boxed_str(),
-            time: self.started_at.format("%H:%M").to_string().into_boxed_str(),
-            day_of_week: self.started_at.format("%A").to_string().into_boxed_str(),
+            date: date.to_string().into_boxed_str(),
+            time: format!("{:02}:{:02}", time.hour(), time.minute()).into_boxed_str(),
+            day_of_week: weekday_name(started_at.weekday()).into(),
         }
     }
 
@@ -49,6 +49,18 @@ impl RequestContext {
         env.country_name = geo.country_name.clone().unwrap_or_else(|| "unknown".into());
         env.city_name = geo.city_name.clone().unwrap_or_else(|| "unknown".into());
         env
+    }
+}
+
+fn weekday_name(weekday: Weekday) -> &'static str {
+    match weekday {
+        Weekday::Monday => "Monday",
+        Weekday::Tuesday => "Tuesday",
+        Weekday::Wednesday => "Wednesday",
+        Weekday::Thursday => "Thursday",
+        Weekday::Friday => "Friday",
+        Weekday::Saturday => "Saturday",
+        Weekday::Sunday => "Sunday",
     }
 }
 
@@ -85,3 +97,6 @@ pub fn build_env_from(extensions: &mut http::Extensions, profile: EnvProfile) ->
         .map(|ctx| ctx.env(profile))
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests;

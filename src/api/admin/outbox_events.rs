@@ -86,8 +86,8 @@ impl TryFrom<OutboxEventRow> for OutboxEventSchema {
             seq: row.seq,
             operation_id: row.operation_id,
             status,
-            created_at: row.created_at.to_rfc3339(),
-            published_at: row.published_at.map(|value| value.to_rfc3339()),
+            created_at: row.created_at.to_string(),
+            published_at: row.published_at.map(|value| value.to_string()),
         })
     }
 }
@@ -178,8 +178,6 @@ pub async fn get_outbox_event(mut req: Request) -> Result<Response, ErrorRespons
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
-
     use super::*;
 
     #[test]
@@ -208,10 +206,7 @@ mod tests {
             payload: r#"{"event_id":"01JZ0000000000000000000001"}"#.to_string(),
             seq: 42,
             operation_id: None,
-            created_at: Utc
-                .with_ymd_and_hms(2026, 7, 23, 12, 0, 0)
-                .single()
-                .expect("test timestamp"),
+            created_at: "2026-07-23T12:00:00Z".parse().expect("test timestamp"),
             published_at: None,
         };
 

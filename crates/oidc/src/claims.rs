@@ -1,5 +1,6 @@
 use crate::authentication::Authentication;
 use crate::scopes::{SCOPE_EMAIL, SCOPE_PROFILE, contains};
+use jiff::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserClaimsProfile {
@@ -43,7 +44,7 @@ pub fn user_access_claims(
     sid: Option<&str>,
     scope: Option<String>,
     audience: Option<String>,
-    auth_time: chrono::DateTime<chrono::Utc>,
+    auth_time: Timestamp,
     authentication: &Authentication,
 ) -> jwt::Claims {
     let mut claims = jwt::Claims::default()
@@ -53,7 +54,7 @@ pub fn user_access_claims(
     claims.sid = sid.map(str::to_string);
     claims.scope = scope;
     claims.aud = audience;
-    claims.auth_time = Some(auth_time.timestamp() as usize);
+    claims.auth_time = Some(auth_time.as_second() as usize);
     // For resource servers that require a level (RFC 9068 §2.2.1, RFC 9470).
     claims.acr = Some(authentication.acr.clone());
     claims.amr = Some(authentication.amr.clone());
@@ -65,7 +66,7 @@ pub fn id_token_claims(
     client_id: &str,
     sid: Option<&str>,
     scopes: &[String],
-    auth_time: chrono::DateTime<chrono::Utc>,
+    auth_time: Timestamp,
     nonce: Option<String>,
     authentication: &Authentication,
 ) -> jwt::Claims {
@@ -75,7 +76,7 @@ pub fn id_token_claims(
         .aud(client_id.to_string());
     claims.azp = Some(client_id.to_string());
     claims.sid = sid.map(str::to_string);
-    claims.auth_time = Some(auth_time.timestamp() as usize);
+    claims.auth_time = Some(auth_time.as_second() as usize);
     claims.nonce = nonce;
     claims.acr = Some(authentication.acr.clone());
     claims.amr = Some(authentication.amr.clone());
@@ -101,7 +102,6 @@ pub fn id_token_claims(
 mod tests {
     use super::*;
     use crate::scopes::{SCOPE_EMAIL, SCOPE_OPENID, SCOPE_PROFILE};
-    use chrono::Utc;
 
     fn mfa() -> Authentication {
         Authentication {
@@ -129,7 +129,7 @@ mod tests {
             "client-1",
             Some("session-1"),
             &[SCOPE_OPENID.to_string()],
-            Utc::now(),
+            Timestamp::now(),
             None,
             &mfa(),
         );
@@ -163,7 +163,7 @@ mod tests {
                 SCOPE_EMAIL.to_string(),
                 SCOPE_PROFILE.to_string(),
             ],
-            Utc::now(),
+            Timestamp::now(),
             Some("nonce-1".to_string()),
             &mfa(),
         );

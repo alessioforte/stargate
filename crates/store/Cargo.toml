@@ -8,7 +8,6 @@ license.workspace = true
 
 [dependencies]
 async-trait = { workspace = true }
-chrono = { workspace = true, default-features = true, features = ["serde"] }
 dashmap = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 lz4_flex = { workspace = true, optional = true }
@@ -35,7 +34,6 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true, features = ["async_tokio"] }
-env_logger = { workspace = true }
 ulid = { workspace = true }
 
 [features]

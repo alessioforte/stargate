@@ -96,7 +96,7 @@ fn record_key(sid: &str) -> String {
 }
 
 pub(super) fn now_unix() -> u64 {
-    chrono::Utc::now().timestamp().max(0) as u64
+    jiff::Timestamp::now().as_second().max(0) as u64
 }
 
 /// Index the session for its user until `ttl_secs` from now, its expiry.
@@ -1035,7 +1035,6 @@ mod index_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{TimeZone, Utc};
     use db::ent::Organization;
 
     fn membership(org_id: &str, role: &str, member_since_unix: i64) -> OrgMembership {
@@ -1044,7 +1043,7 @@ mod tests {
         OrgMembership {
             organization,
             role: role.to_string(),
-            member_since: Utc.timestamp_opt(member_since_unix, 0).unwrap(),
+            member_since: db::Timestamp::from_second(member_since_unix).unwrap(),
         }
     }
 

@@ -208,7 +208,7 @@ fn rules_response(document: ConfigDocument) -> AccessControlRulesResponse {
     AccessControlRulesResponse {
         revision: document.revision,
         version: document.version,
-        updated_at: document.created_at.to_rfc3339(),
+        updated_at: document.created_at.to_string(),
         updated_by: document.created_by,
         content: document.content,
         valid: parsed.diagnostics.is_empty(),

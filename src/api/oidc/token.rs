@@ -10,9 +10,9 @@ use crate::iam::oidc::refresh;
 use axum::Json;
 use axum::extract::{Form, FromRequest, Request};
 use axum::response::{IntoResponse, Response};
-use chrono::Utc;
 use http::HeaderValue;
 use http::header::{CACHE_CONTROL, PRAGMA};
+use jiff::Timestamp;
 use oidc::scopes::{
     GRANT_AUTHORIZATION_CODE, GRANT_CLIENT_CREDENTIALS, GRANT_REFRESH_TOKEN, SCOPE_OFFLINE_ACCESS,
     SCOPE_OPENID, contains as scope_contains, parse_space_delimited, resolve_audience,
@@ -144,7 +144,7 @@ fn issue_client_credentials_token(
         id_token: None,
         refresh_token: None,
         token_type: "Bearer".to_string(),
-        expires_in: jwt.access_exp.as_seconds_f64() as u64,
+        expires_in: jwt.access_exp.as_secs_f64() as u64,
         scope,
     })
 }
@@ -188,7 +188,7 @@ fn issue_user_token_response(
     sid: Option<&str>,
     scopes: &[String],
     audience: Option<String>,
-    auth_time: chrono::DateTime<Utc>,
+    auth_time: Timestamp,
     nonce: Option<String>,
     authentication: &oidc::authentication::Authentication,
     refresh_token: Option<String>,
@@ -218,7 +218,12 @@ fn issue_user_token_response(
     let access_jti = ulid::Ulid::generate().to_string();
     access_claims.jti = Some(access_jti.clone());
     // Upper bound for the token's exp (timed_claims stamps it a moment later).
-    let access_exp = Utc::now().timestamp() as usize + jwt.access_exp.as_seconds_f64() as usize + 1;
+    let access_exp = i64::try_from(jwt.access_exp.as_secs())
+        .ok()
+        .and_then(|ttl| Timestamp::now().as_second().checked_add(ttl))
+        .and_then(|expiry| expiry.checked_add(1))
+        .and_then(|expiry| usize::try_from(expiry).ok())
+        .ok_or_else(|| OAuthErrorResponse::internal("access token expiry is out of range"))?;
 
     let access_token = jwt
         .generate_oauth_access_token(access_claims)
@@ -247,7 +252,7 @@ fn issue_user_token_response(
         id_token,
         refresh_token,
         token_type: "Bearer".to_string(),
-        expires_in: jwt.access_exp.as_seconds_f64() as u64,
+        expires_in: jwt.access_exp.as_secs_f64() as u64,
         scope,
     };
     Ok((response, grant))
@@ -306,7 +311,7 @@ async fn issue_authorization_code_token(
 fn refresh_token_ttl_secs() -> u64 {
     crate::iam::auth::jwt::jwt_config()
         .refresh_exp
-        .as_seconds_f64()
+        .as_secs_f64()
         .max(1.0) as u64
 }
 

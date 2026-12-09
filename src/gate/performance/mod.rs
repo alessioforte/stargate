@@ -50,7 +50,7 @@ async fn gateway_release_workloads() {
             sub: session.clone(),
             sub_id: Some(session.clone()),
             sid: Some(session.clone()),
-            auth_time: Some(chrono::Utc::now().timestamp() as usize),
+            auth_time: Some(jiff::Timestamp::now().as_second() as usize),
             ..jwt::Claims::default()
         })
         .unwrap();

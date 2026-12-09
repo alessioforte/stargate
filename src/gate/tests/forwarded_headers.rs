@@ -117,7 +117,7 @@ fn request_state(
                 &VerifiedIdentity::anonymous(),
                 &RequestContext::new(
                     "01JZ000000000000000000000R".into(),
-                    chrono::Utc::now(),
+                    jiff::Timestamp::now(),
                     None,
                     None,
                     None,

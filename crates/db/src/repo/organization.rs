@@ -1,7 +1,7 @@
 use super::USER;
+use crate::Timestamp;
 use crate::ent::{OrgMember, OrgMembership, Organization};
 use anyhow::Result;
-use chrono::Utc;
 pub const ORGANIZATION: &str = "organizations";
 pub const USER_ORGANIZATION: &str = "user_organizations";
 
@@ -121,7 +121,7 @@ impl OrganizationRepository {
         description: Option<&str>,
         attrs: Option<&serde_json::Value>,
     ) -> Result<Organization> {
-        let updated_at = Utc::now();
+        let updated_at = Timestamp::now();
         let row = sqlx::query_as::<_, Organization>(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {tbl} SET name = $2, description = $3, attrs = $4, updated_at = $5 WHERE id = $1
@@ -172,7 +172,7 @@ impl OrganizationRepository {
         .bind(user_id)
         .bind(org_id)
         .bind(role)
-        .bind(Utc::now())
+        .bind(Timestamp::now())
         .execute(&mut **tx)
         .await?;
 

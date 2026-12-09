@@ -93,7 +93,7 @@ pub async fn post_login(req: Request) -> Response {
         Err(_) => return back_to_login(page(), "server_error"),
     }
 
-    let auth_time = chrono::Utc::now().timestamp() as usize;
+    let auth_time = jiff::Timestamp::now().as_second() as usize;
     let password = vec![oidc::authentication::AMR_PASSWORD.to_string()];
     let session = match issue_password_session(
         user,

@@ -96,11 +96,13 @@ pub async fn put_credentials(req: Request) -> Result<Json<MessageWithContinuatio
     // recreated the request between the consumption above and this commit.
     // Delete again: from here the login's recheck sees the new credential, and
     // the request it may have just renewed must not outlive the reset. A crash
-    // between the commit and this deletion is the only remaining window until
-    // that request expires.
-    let _ = pwd::reset::delete_change_password_request(&email).await?;
-
-    crate::iam::cleanup::retry_resource("user", &user.id).await?;
+    // or a store error between the commit and this deletion is the only
+    // remaining window until that request expires. Revoke even when the
+    // deletion fails, then answer with the first failure.
+    let deletion = pwd::reset::delete_change_password_request(&email).await;
+    let revocation = crate::iam::cleanup::retry_resource("user", &user.id).await;
+    deletion?;
+    revocation?;
 
     let given_name = user.given_name.clone().unwrap_or_default();
     let family_name = user.family_name.clone().unwrap_or_default();
@@ -131,11 +133,16 @@ pub async fn put_credentials(req: Request) -> Result<Json<MessageWithContinuatio
 mod tests {
     use super::put_credentials;
     use crate::data::db::with_test_database;
+    use crate::err::ErrorCode;
+    use crate::iam::auth::login_generation::LoginGeneration;
     use crate::iam::oidc::continuation::LoginContinuation;
+    use crate::iam::sess::test_support::{Pause, Stage};
+    use crate::iam::sess::{issuance, registry};
     use crate::iam::{auth::jwt::jwt_config, pwd};
     use axum::body::Body;
     use db::ent::{CredentialType, OAuthClient, Profile, TrustedAuditActor, TrustedAuditContext};
     use http::{Method, Request, header::CONTENT_TYPE};
+    use store::memory::faults;
 
     const PASSWORD: &str = "Str0ng-Passw0rd!";
 
@@ -194,11 +201,7 @@ mod tests {
             .expect("create client");
     }
 
-    async fn change_password(
-        user_id: &str,
-        email: &str,
-        sid: &str,
-    ) -> crate::web::messages::MessageWithContinuation {
+    fn change_password_request(user_id: &str, email: &str, sid: &str) -> Request<Body> {
         let claim = jwt::Claims::default()
             .sub_id(user_id.to_string())
             .email(email.to_string())
@@ -207,13 +210,23 @@ mod tests {
             .generate_password_reset_token(claim)
             .expect("reset token");
         let body = serde_json::json!({ "token": token, "password": PASSWORD });
-        let request = Request::builder()
+        Request::builder()
             .method(Method::PUT)
             .uri("/account/credentials")
             .header(CONTENT_TYPE, "application/json")
             .body(Body::from(serde_json::to_vec(&body).unwrap()))
-            .expect("request");
-        put_credentials(request).await.expect("password changes").0
+            .expect("request")
+    }
+
+    async fn change_password(
+        user_id: &str,
+        email: &str,
+        sid: &str,
+    ) -> crate::web::messages::MessageWithContinuation {
+        put_credentials(change_password_request(user_id, email, sid))
+            .await
+            .expect("password changes")
+            .0
     }
 
     #[tokio::test]
@@ -297,6 +310,102 @@ mod tests {
             let response = change_password(&user_id, email, &sid).await;
 
             assert_eq!(response.continue_url, None);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_store_error_on_the_second_deletion_still_revokes_the_sessions() {
+        const CHILD: &str = "STARGATE_TEST_RESET_SECOND_DELETION";
+        if std::env::var_os(CHILD).is_none() {
+            let output = tokio::task::spawn_blocking(|| {
+                crate::conf::child_test::run(
+                    "api::account::credentials::reset::tests::a_store_error_on_the_second_deletion_still_revokes_the_sessions",
+                    |command| {
+                        command.env(CHILD, "1");
+                    },
+                )
+            })
+            .await
+            .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        with_test_database(async {
+            let email = "linus@example.com";
+            let user_id = user(email, "linus").await;
+            let user = crate::data::db::get_user_by_id(&user_id)
+                .await
+                .expect("read user")
+                .expect("user exists");
+            let issued = issuance::start_user_session(
+                user.clone(),
+                jiff::Timestamp::now().as_second() as usize,
+                None,
+                vec!["pwd".to_string()],
+                &LoginGeneration::read(&user.id).await.unwrap(),
+            )
+            .await
+            .expect("session");
+            let sid = jwt_config()
+                .validate_session_access_token(&issued.access_token)
+                .unwrap()
+                .sid
+                .unwrap();
+            let token_sid = pwd::reset::issue_change_password_request(email, None)
+                .await
+                .expect("pending reset");
+            let reset_key = store::keys::account::password_reset(email);
+
+            // The latch starts after the reset consumed the request, so only
+            // the second deletion can fail.
+            let pause = Pause::new(Stage::ResetRequestConsumed);
+            let reset = pause.scope(put_credentials(change_password_request(
+                &user_id, email, &token_sid,
+            )));
+            let fail_the_second_deletion = async {
+                pause.wait().await;
+                faults::fail_keys_ending_with([reset_key.clone()]);
+                pause.resume();
+            };
+            let (reset, ()) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                tokio::join!(reset, fail_the_second_deletion)
+            })
+            .await
+            .expect("the reset reached its concurrency barrier");
+
+            let error = reset.expect_err("the reset reports the failed deletion");
+            let failed_keys = faults::failed_keys();
+            let failures = faults::failures();
+            faults::clear();
+            assert_eq!(error.code, ErrorCode::AuthStateUnavailable);
+            assert_eq!(failed_keys, vec![reset_key]);
+            assert_eq!(failures, 1);
+
+            let credential = crate::data::db::get_credential(&user_id, CredentialType::Password)
+                .await
+                .expect("read credential")
+                .expect("credential exists");
+            assert!(
+                pwd::hash::check_password(PASSWORD.to_string(), credential.value)
+                    .await
+                    .expect("password check")
+                    .valid,
+                "the password was committed before the failed deletion"
+            );
+            assert!(
+                registry::load_active_session(&sid)
+                    .await
+                    .expect("load session")
+                    .is_none(),
+                "the failed deletion must not skip the revocation"
+            );
         })
         .await;
     }

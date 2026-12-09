@@ -266,7 +266,7 @@ fn ensure_pair(
 mod tests {
     use super::*;
     use crate::{Claims, JwtConfig};
-    use chrono::Duration;
+    use std::time::Duration;
 
     fn rsa_pair() -> (String, String) {
         crate::generate_rsa_keys(2048).unwrap()
@@ -290,8 +290,8 @@ mod tests {
         JwtConfig::from_keyring(
             active,
             additional,
-            Duration::minutes(5),
-            Duration::minutes(5),
+            Duration::from_secs(300),
+            Duration::from_secs(300),
         )
         .unwrap()
     }
@@ -442,8 +442,8 @@ mod tests {
             JwtConfig::from_keyring(
                 public_only,
                 vec![],
-                Duration::minutes(1),
-                Duration::minutes(1)
+                Duration::from_secs(60),
+                Duration::from_secs(60)
             )
             .is_err()
         );
@@ -451,8 +451,8 @@ mod tests {
         let duplicate = JwtConfig::from_keyring(
             signing("k1", Algorithm::RS256, &first),
             vec![verifying("k1", Algorithm::RS256, &second)],
-            Duration::minutes(1),
-            Duration::minutes(1),
+            Duration::from_secs(60),
+            Duration::from_secs(60),
         );
         assert!(duplicate.is_err());
     }
