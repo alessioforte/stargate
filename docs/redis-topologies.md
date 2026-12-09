@@ -149,21 +149,31 @@ idle and confirmation sockets, before attempting to open the replacement.
 Polling recovers missed changes without depending on Pub/Sub delivery.
 
 If Sentinel configuration is lost (for example after recreating its pods without
-persistent state), a lower epoch can be accepted by both discovery and the
-monitor. This requires a fresh query of every configured Sentinel: a strict
-majority must reply with lower epochs, and no reply may have an equal or higher
-epoch. Missing or unknown seeds supply no vote. Stargate adopts the highest
-of the lower epochs and still verifies `ROLE` before using a new data socket.
-An insufficient majority keeps the existing sockets and epoch; after a socket
-is lost, discovery fails until the condition is satisfied. Replies already in
-flight before a confirmed reset cannot restore the retired epoch.
+persistent state), the monitor can adopt a lower epoch after a sustained
+confirmation. In every 500ms monitor round for five seconds, more than half of
+the configured Sentinels must reply with lower epochs, no reply may have an
+equal or higher epoch, and every such round must select the same lower
+announcement.
+Five seconds exceeds the two-second Sentinel HELLO period, so a majority that is
+still propagating a promotion cannot undo it. Any equal or higher reply, or a
+round without that majority, restarts the wait; missing or unknown seeds supply
+no vote. After confirmation Stargate adopts the highest of the lower epochs and
+still verifies `ROLE` before using a new data socket. Discovery never lowers the
+epoch on its own: it waits for the monitor's decision, so a lagging minority
+does not make each opening query every seed. Until the monitor confirms, the
+existing sockets and epoch stay in place; after a socket is lost, discovery
+fails for about five seconds until the condition has held long enough.
+Replies already in flight before a confirmed reset cannot restore the retired
+epoch.
 
 This rule protects against a stale minority but cannot distinguish a genuine
 reset from a reachable stale majority while the Sentinel with the latest
-configuration is unreachable. That majority can restore an isolated server
-that still reports `ROLE master`. Keep Sentinel configurations persistent and
-retain the Redis replica write limits and revocation confirmations described
-below to limit this residual partition risk.
+configuration stays unreachable. Such a majority can restore an isolated server
+that still reports `ROLE master` only after the condition has held without
+interruption for the full confirmation period; a brief lag during failover
+propagation does not qualify. Keep Sentinel configurations persistent and retain
+the Redis replica write limits and revocation confirmations described below to
+limit this residual partition risk.
 
 With the default 250ms connect timeout, no new command is dispatched through the
 old primary later than **750ms after the first announcement**, provided at least

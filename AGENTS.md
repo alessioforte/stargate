@@ -172,9 +172,12 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   After first use, a shared monitor polls every Sentinel independently every 500 ms,
   reusing one connection per seed until an error or timeout. It checks the address
   and `SENTINEL master` configuration epoch so a stale minority cannot restore an
-  older primary. Discovery and the monitor accept a lower epoch only after a fresh
-  round where a majority of configured Sentinels replies with lower epochs and
-  none with an equal or higher epoch; missing seeds supply no vote. New data
+  older primary. Only the monitor accepts a lower epoch, and only when every round
+  for five seconds (longer than Sentinel's two-second HELLO period) has more than
+  half of the configured Sentinels replying with lower epochs, none with an equal
+  or higher epoch, and the same lower announcement throughout; any veto or a round
+  without that majority restarts the wait, and missing seeds supply no vote.
+  Discovery waits for that decision and never lowers the epoch itself. New data
   sockets still require `ROLE`. New announcements close all old sockets before
   a replacement opens. With the default 250 ms connect timeout, no new command goes
   to the old primary after 750 ms from the first announcement, provided an updated

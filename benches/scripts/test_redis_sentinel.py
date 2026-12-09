@@ -46,6 +46,9 @@ def main():
                     while len(observer.snapshot()) != 3 and time.monotonic() < deadline:
                         time.sleep(0.01)
                     assert len(observer.snapshot()) == 3, observer.errors
+                    history = observer.history()
+                    assert {sample["sentinel"] for sample in history} == set(fixture.sentinel_ports), observer.errors
+                    assert all(sample["address"] and sample["epoch"] >= 0 for sample in history), history
                 with tempfile.TemporaryDirectory(prefix='redis-sentinel-test-') as directory:
                     write_transactional_templates(Path(directory))
                     (Path(directory) / 'config.yaml').write_text(CONFIG)

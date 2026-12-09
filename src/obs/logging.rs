@@ -3,7 +3,6 @@ use crate::{
     obs::telemetry,
     web::request::RequestExt,
 };
-use chrono::Utc;
 use std::{io::IsTerminal, time::Instant};
 use tracing::info;
 use tracing_subscriber::{
@@ -137,7 +136,7 @@ pub async fn trace_middleware(
     use tracing::Instrument;
 
     let request_id = Ulid::generate().to_string();
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let started = Instant::now();
     let method = telemetry::normalized_method(req.method().as_str());
     let original_method =
