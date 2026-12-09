@@ -29,10 +29,15 @@ bucket, so every request meets the failover.
 | `sentinel-isolated-writable` | The same partition without a minimum replica count: the old primary still accepts writes. Polling must leave it without relying on a socket error or rejected write. |
 
 The process that performs the successful confirmed logout in
-`replicated-logout` uses a one-second `WAIT` window, and the bench waits for the
-replica's replication link before that logout, so a busy CI scheduler cannot
-turn a confirmation into a shortfall. The no-replica shortfall checks keep the
-default 250ms window and their existing bounds.
+`replicated-logout` uses a one-second `WAIT` window. That window, not the
+bench's wait for the replica's replication link, is what keeps a busy CI
+scheduler from turning a confirmation into a shortfall: after a diskless sync
+the command stream starts at the next `REPLCONF ACK`, up to one second after
+`master_link_status:up`, so the replica may take that long to acknowledge the
+write. With the default 250ms window the logout reports
+`503 auth.state_unavailable` even though the replica's link is up. The
+no-replica shortfall checks keep the default 250ms window and their existing
+bounds.
 
 The report records recovery per endpoint when the workload can probe it
 continuously. The first successful traffic check of the process under load must
@@ -102,7 +107,11 @@ The job builds the cluster profile, runs the prefix/ACL smoke test and the 3+3
 cluster suites, the failure sampling self-tests, then this bench with
 `redis:7.4-alpine` and `postgres:17-alpine`. It ends with a short
 `benches/scripts/benchmark_request_paths.py` run that fails when a gateway path
-exceeds its Redis round-trip cap (`docs/gateway-performance.md`).
+exceeds its Redis round-trip cap (`docs/gateway-performance.md`). The bench
+writes its JSON report to `$RUNNER_TEMP` and the job uploads it as the
+`redis-failures` artifact even when a step fails. The report is rewritten after
+every scenario, so a failing run keeps the scenarios that completed and an
+`error` entry for the one that failed.
 
 ## Report
 
@@ -121,13 +130,21 @@ samples before, during and after the fault. An empty failover window reports
 its bounds, collected and in-window sample counts, HTTP statuses and Stargate
 process exit statuses (`null`/`None` means still running).
 
+The second process's probes are checked on both sides of the recovery bound:
+until the bound every response must be healthy or its documented ingress
+`503 *_unavailable` within the ingress budget, and from the bound on every
+response must be healthy. `failover_timestamps.sentinel_watch_errors` keeps the
+Sentinel watcher's errors next to the `sentinel_watch` samples.
+
 ## Recorded results
 
 Recorded on 2026-11-27 on an Apple M1 Pro with macOS 27.2.1 and Docker 29.9.3.
 The run used `redis:7.4-alpine` and `postgres:17` pinned by index digest
 (`sha256:8da19c7399dc` and `sha256:3b0cda93be7c`, native images for the host),
 `redis:7.2-alpine` for `incompatible`, and wrote the report with `--output`.
-The two cluster scenarios ran twice more in the same session.
+The two cluster scenarios ran twice more in the same session. Their rows below
+come from that session; the newer measurements in
+[Cluster failover](#cluster-failover) replace them.
 
 | Scenario | Requests | Unexpected | Errors | Disturbance (s) | Recovery (s) | Final state |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -160,38 +177,50 @@ moment the relay resumed traffic.
 
 ### Cluster failover
 
+On 2026-12-09, three runs of each cluster scenario passed on an Apple M1 Pro
+(macOS 27.2.1) with Docker 29.10.1, using the cluster debug binary. Docker was
+empty before each run and the one-minute starting loads were 3.29, 3.87 and
+3.47. Native images were pinned to these index digests:
+
+- Redis: `redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe`.
+- PostgreSQL: `postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73`.
+
 Over the three runs, the failed master's slots had no writable master for
-2.28–2.52 s when the process was killed and 1.97–2.84 s when it was paused,
-the time the fixture's cluster needs to detect the failure and promote the
-replica. Every error was a documented `503`, none on the fail-open `public`
-endpoint. Recovery times are measured from the moment the promoted replica
-accepts writes; the table gives the range over the three runs.
+2.21–2.87 s when the process was killed and 2.25–2.54 s when it was paused, the
+time the fixture's cluster needs to detect the failure and promote the replica.
+Every error was a documented `503`, none on the fail-open `public` endpoint.
+Recovery times are measured from the moment the promoted replica accepts
+writes; the table gives the range over the three runs.
 
 | Endpoint | Master killed (ms) | Master paused (ms) |
 | --- | ---: | ---: |
-| `public` | 50–189 | 58–420 |
-| `deny` | 53–176 | 58–409 |
-| `profile` | 155–326 | 187–412 |
-| `jwt` | 146–155 | 165–404 |
-| `api_key` | 74–155 | 222–412 |
-| `oauth` | 43–157 | 191–432 |
-| `userinfo` | 46–157 | 158–422 |
-| `iam_ingress_deny` | 130–316 | 2063–2538 |
-| `gateway_ingress_deny` | 136–322 | 2081–2547 |
+| `public` | 153–202 | 44–249 |
+| `deny` | 146–200 | 43–312 |
+| `profile` | 50–174 | 123–207 |
+| `jwt` | 52–218 | 44–159 |
+| `api_key` | 51–217 | 107–197 |
+| `oauth` | 43–170 | 117–261 |
+| `userinfo` | 46–227 | 126–315 |
+| `iam_ingress_deny` | 39–56 | 155–352 |
+| `gateway_ingress_deny` | 47–61 | 156–355 |
 
 The last two rows come from the second process, which receives only these
-probes. A killed master closes its sockets and both processes recover
-within a few hundred milliseconds. A paused master keeps them open: Stargate
-probes a socket after one second without replies and replaces it when the
-probe stays unanswered for another second, and the cluster client then reads
-the new topology. The process under load completes these steps during the
-outage. A process with only occasional traffic starts them with its first
-request after the promotion. The bench now probes that process from the
-recovery reference, so its requests begin as soon as a client can discover the
-new primary and its recovery stays within the five-second bound
-([Redis topologies](redis-topologies.md#failover)). The 2063–2538 ms values in
-the table were recorded while the probes started only after the main process
-had settled; they include that idle start.
+probes. A killed master closes its sockets and both processes recover within a
+few hundred milliseconds. A paused master keeps them open: Stargate probes a
+socket after one second without replies and replaces it when the probe stays
+unanswered for another second, and the cluster client then reads the new
+topology. The process under load completes these steps during the outage. A
+process with only occasional traffic starts them with its first request after
+the promotion. The bench probes that process from the recovery reference to the
+end of the scenario: until the recovery bound each response must be healthy or
+its documented ingress `503` within the ingress budget, and from the bound on
+every response must be healthy. Its recovery stays within the five-second bound
+([Redis topologies](redis-topologies.md#failover)).
+
+Each Cluster pool entry follows the topology on its own. Until every entry has
+replaced a silent socket, a process under load can still answer the documented
+`503` for about two seconds after its first success; the recovery bound covers
+that window, and the bench fails on any other response.
 
 ## Durable store cleanup
 
@@ -225,6 +254,8 @@ recovery: a second promotion or an epoch reset appears with its timestamp, which
 distinguishes it from a slow recovery. Because Sentinel only advances the epoch
 after a failover is visible, a stable lowered epoch in that list indicates a
 reset of the Sentinel fleet.
+`failover_timestamps.sentinel_watch_errors` keeps any per-Sentinel watcher
+errors next to those samples.
 `recovery_reference` identifies the clock used by `recovery_by_endpoint_ms` and
 `recovery_seconds`. `disturbance_seconds` still ends at the first accepted write.
 The returning old primary must replicate from the primary currently announced
