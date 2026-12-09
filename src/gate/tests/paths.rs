@@ -201,7 +201,7 @@ impl Fixtures {
             Some(&sid),
             None,
             Some(AUDIENCE.to_string()),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
             &oidc::authentication::Authentication {
                 amr: vec![oidc::authentication::AMR_PASSWORD.to_string()],
                 acr: oidc::authentication::ACR_SINGLE_FACTOR.to_string(),

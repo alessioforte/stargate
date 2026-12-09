@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use http::HeaderValue;
 use http::header::{CACHE_CONTROL, PRAGMA};
+use jiff::Timestamp;
 use oidc::scopes::{
     GRANT_AUTHORIZATION_CODE, GRANT_CLIENT_CREDENTIALS, GRANT_REFRESH_TOKEN, SCOPE_OFFLINE_ACCESS,
     SCOPE_OPENID, contains as scope_contains, parse_space_delimited, resolve_audience,
@@ -188,7 +189,7 @@ fn issue_user_token_response(
     sid: Option<&str>,
     scopes: &[String],
     audience: Option<String>,
-    auth_time: chrono::DateTime<Utc>,
+    auth_time: Timestamp,
     nonce: Option<String>,
     authentication: &oidc::authentication::Authentication,
     refresh_token: Option<String>,

@@ -247,7 +247,7 @@ async fn refresh_family(user: &User, sid: &str) -> String {
         Some(sid.to_owned()),
         "openid offline_access".into(),
         Some(AUDIENCE.into()),
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         None,
         oidc::authentication::Authentication {
             amr: vec!["pwd".into()],

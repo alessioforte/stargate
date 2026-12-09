@@ -69,7 +69,7 @@ async fn replay_revokes_issued_tokens() {
             nonce: None,
             code_challenge: oidc::pkce::s256_challenge(verifier),
             code_challenge_method: "S256".into(),
-            auth_time: chrono::Utc::now(),
+            auth_time: jiff::Timestamp::now(),
             sid: Some(sid.clone()),
             authentication: oidc::authentication::Authentication {
                 amr: vec!["pwd".into()],

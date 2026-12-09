@@ -1,5 +1,5 @@
 use crate::authentication::Authentication;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use store::{Store, StoreResult};
 
@@ -17,7 +17,7 @@ pub struct AuthorizationCodeRecord {
     pub nonce: Option<String>,
     pub code_challenge: String,
     pub code_challenge_method: String,
-    pub auth_time: DateTime<Utc>,
+    pub auth_time: Timestamp,
     pub sid: Option<String>,
     pub authentication: Authentication,
 }
@@ -127,7 +127,7 @@ pub(crate) mod tests_support {
             nonce: Some("nonce-1".to_string()),
             code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM".to_string(),
             code_challenge_method: "S256".to_string(),
-            auth_time: chrono::Utc::now(),
+            auth_time: jiff::Timestamp::now(),
             authentication: crate::authentication::Authentication {
                 amr: vec!["pwd".to_string()],
                 acr: crate::authentication::ACR_SINGLE_FACTOR.to_string(),
@@ -152,7 +152,7 @@ mod tests {
             nonce: Some("nonce-1".to_string()),
             code_challenge: "challenge".to_string(),
             code_challenge_method: "S256".to_string(),
-            auth_time: Utc::now(),
+            auth_time: Timestamp::now(),
             authentication: crate::authentication::Authentication {
                 amr: vec!["pwd".to_string()],
                 acr: crate::authentication::ACR_SINGLE_FACTOR.to_string(),
@@ -203,5 +203,16 @@ mod tests {
             get(&store, &code_hash).await.unwrap(),
             CodeLookup::Redeemed(Some(grant))
         );
+    }
+
+    #[test]
+    fn reads_the_timestamps_chrono_wrote() {
+        let mut value = serde_json::to_value(record()).unwrap();
+        // chrono's serde impl writes RFC 3339 with `Z` and optional fraction.
+        value["auth_time"] = serde_json::json!("2026-12-06T09:00:23.769601Z");
+
+        let decoded: AuthorizationCodeRecord = serde_json::from_value(value).unwrap();
+
+        assert_eq!(decoded.auth_time.as_second(), 1_796_547_623);
     }
 }

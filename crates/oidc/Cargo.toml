@@ -8,7 +8,7 @@ readme.workspace = true
 
 [dependencies]
 base64 = { workspace = true }
-chrono = { workspace = true, default-features = true, features = ["serde"] }
+jiff = { workspace = true, features = ["std", "serde"] }
 jwt = { workspace = true }
 pw = { workspace = true }
 serde = { workspace = true }

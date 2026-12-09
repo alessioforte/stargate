@@ -248,7 +248,7 @@ mod tests {
             .await;
             let renewed_deadline = store.expiry(&key).expect("pending request");
             assert!(
-                renewed_deadline > first_deadline + chrono::Duration::seconds(1),
+                renewed_deadline > first_deadline + 1000,
                 "{first_deadline} and {renewed_deadline}"
             );
             assert_eq!(request.sid, first.sid);
