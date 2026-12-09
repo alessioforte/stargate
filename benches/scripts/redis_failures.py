@@ -744,14 +744,28 @@ def probe_healthy_sample(sample):
 
 
 def probe_recovering_sample(sample):
+    """Before the bound: healthy, a fail-open `200` in budget, or the ingress `503`.
+
+    Only the ingress check denies on the gateway probe: its rate limit and
+    quota keep the default fail-open policy and share the same timeout. An
+    ingress check that completes late in its budget leaves those checks no
+    time, so a documented `200` can carry no allowance headers during
+    recovery; after the bound only a fully healthy response is accepted.
+    """
+    if sample["name"] == "gateway_ingress_deny" and (
+        sample["status"] == 200
+        and sample["latency_ms"] <= INGRESS_MS + HTTP_MARGIN_MS
+    ):
+        return True
     return probe_healthy_sample(sample) or probe_unavailable_sample(sample)
 
 
 def check_probe(samples, name, boundary):
-    """Before the bound only documented ingress failures, after it only health.
+    """Before the bound a served response is accepted; after it must be healthy.
 
-    A probe that succeeds before the bound is already healthy; a pool entry
-    that still answers its documented `503` is accepted until the bound.
+    A gateway `200` can lack the allowance headers because the route's other
+    checks fail open when the shared budget is spent; a `503` is accepted only
+    when it is the documented ingress error within its budget.
     """
     collected = [sample for sample in samples if sample["name"] == name]
     before = [sample for sample in collected if sample["at"] < boundary]
@@ -1815,35 +1829,54 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         deny_probe.stop()
     load.stop()
 
-    probe_samples = deny_probe.snapshot()
-    check_probe_samples(probe_samples, recovery_reference + RECOVERY_S)
-    deny_recovery = {
-        endpoint: round((deny_probe.first_success(endpoint) - recovery_reference) * 1000)
-        for endpoint in PROBE_CODES
+    recovery_clock = "first_sentinel_announcement" if observer else "writes_accepted"
+    failover_timestamps = {
+        "fault": fault_start,
+        "writes_accepted": promoted,
+        "first_announcement": recovery_reference if observer else None,
+        "sentinel_announcements": observer.snapshot() if observer else {},
+        "sentinel_watch": observer.history() if observer else [],
+        "sentinel_watch_errors": observer.errors_snapshot() if observer else {},
     }
-    for endpoint, recovery in deny_recovery.items():
-        require(recovery <= RECOVERY_MS,
-                f"{endpoint} recovery exceeded 5s: {recovery}ms")
+    try:
+        probe_samples = deny_probe.snapshot()
+        check_probe_samples(probe_samples, recovery_reference + RECOVERY_S)
+        deny_recovery = {
+            endpoint: round((deny_probe.first_success(endpoint) - recovery_reference) * 1000)
+            for endpoint in PROBE_CODES
+        }
+        for endpoint, recovery in deny_recovery.items():
+            require(recovery <= RECOVERY_MS,
+                    f"{endpoint} recovery exceeded 5s: {recovery}ms")
 
-    samples = load.snapshot()
-    before, during, settling, disturbed, after = failover_windows(
-        samples, baseline_start, fault_start, promoted, recovered, recovery_reference,
-    )
-    for endpoint in load.endpoints:
-        for label, window, start, end in (
-            ("before", before, baseline_start, fault_start - 0.3),
-            ("during", during, fault_start + 0.3, promoted),
-            ("settling", settling, promoted, recovery_reference + RECOVERY_S),
-            ("after", after, recovery_reference + RECOVERY_S, time.monotonic()),
-        ):
-            require_failover_samples(ctx, samples, window, endpoint, label, start, end)
-    unexpected = (
-        expect(before, healthy_sample, f"{name} before")
-        + expect(during, failover_sample, f"{name} during")
-        + expect(disturbed, promotion_sample, f"{name} at the transitions")
-        + expect(settling, recovering_sample, f"{name} while recovering")
-        + expect(after, healthy_sample, f"{name} after")
-    )
+        samples = load.snapshot()
+        before, during, settling, disturbed, after = failover_windows(
+            samples, baseline_start, fault_start, promoted, recovered, recovery_reference,
+        )
+        for endpoint in load.endpoints:
+            for label, window, start, end in (
+                ("before", before, baseline_start, fault_start - 0.3),
+                ("during", during, fault_start + 0.3, promoted),
+                ("settling", settling, promoted, recovery_reference + RECOVERY_S),
+                ("after", after, recovery_reference + RECOVERY_S, time.monotonic()),
+            ):
+                require_failover_samples(ctx, samples, window, endpoint, label, start, end)
+        unexpected = (
+            expect(before, healthy_sample, f"{name} before")
+            + expect(during, failover_sample, f"{name} during")
+            + expect(disturbed, promotion_sample, f"{name} at the transitions")
+            + expect(settling, recovering_sample, f"{name} while recovering")
+            + expect(after, healthy_sample, f"{name} after")
+        )
+        recovery_by_endpoint_ms = (
+            recovery_by_endpoint(load, recovery_reference) | deny_recovery
+        )
+    except AssertionError as error:
+        error.report = {
+            "failover_timestamps": failover_timestamps,
+            "recovery_reference": recovery_clock,
+        }
+        raise
     return {
         "name": name,
         "requests": len(samples),
@@ -1852,16 +1885,9 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         "disturbance_seconds": round(promoted - fault_start, 2),
         "recovery_seconds": round(recovered - recovery_reference, 2),
         "final": "healthy, old master rejoined as a replica",
-        "recovery_by_endpoint_ms": recovery_by_endpoint(load, recovery_reference) | deny_recovery,
-        "recovery_reference": "first_sentinel_announcement" if observer else "writes_accepted",
-        "failover_timestamps": {
-            "fault": fault_start,
-            "writes_accepted": promoted,
-            "first_announcement": recovery_reference if observer else None,
-            "sentinel_announcements": observer.snapshot() if observer else {},
-            "sentinel_watch": observer.history() if observer else [],
-            "sentinel_watch_errors": observer.errors_snapshot() if observer else {},
-        },
+        "recovery_by_endpoint_ms": recovery_by_endpoint_ms,
+        "recovery_reference": recovery_clock,
+        "failover_timestamps": failover_timestamps,
     }
 
 
@@ -2065,6 +2091,11 @@ class Context(ExitStack):
         self.postgres_port = None
 
 
+def failure_entry(name, error):
+    """A failed scenario keeps the report its assertion attached, if any."""
+    return {"name": name, "error": str(error)} | getattr(error, "report", {})
+
+
 def write_report(path, results):
     """Write the report after every scenario, so a failing run keeps it."""
     if path is None:
@@ -2125,7 +2156,7 @@ def main():
                 try:
                     results.append(scenarios[name](scenario))
                 except Exception as error:
-                    results.append({"name": name, "error": str(error)})
+                    results.append(failure_entry(name, error))
                     raise
                 finally:
                     write_report(args.output, results)

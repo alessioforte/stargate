@@ -154,6 +154,23 @@ class ProbeRecoveryTest(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, "before the recovery bound"):
                 bench.check_probe([bad, healthy], "iam_ingress_deny", self.BOUNDARY)
 
+    def test_a_late_fail_open_gateway_response_is_accepted_before_the_bound(self):
+        bare = self.probe(
+            "gateway_ingress_deny", 14.0, 14.28, allowance=False, quota=False
+        )
+        healthy = self.probe("gateway_ingress_deny", 15.2, 15.21)
+        self.assertTrue(bench.probe_recovering_sample(bare))
+        bench.check_probe([bare, healthy], "gateway_ingress_deny", self.BOUNDARY)
+
+    def test_a_fail_open_gateway_response_over_budget_is_rejected(self):
+        slow = self.probe(
+            "gateway_ingress_deny", 14.0, 14.3, allowance=False, quota=False
+        )
+        healthy = self.probe("gateway_ingress_deny", 15.2, 15.21)
+        self.assertFalse(bench.probe_recovering_sample(slow))
+        with self.assertRaisesRegex(AssertionError, "before the recovery bound"):
+            bench.check_probe([slow, healthy], "gateway_ingress_deny", self.BOUNDARY)
+
     def test_a_recovered_denied_path_needs_its_allowance(self):
         bare = self.probe("gateway_ingress_deny", 15.2, 15.21, quota=False)
         with self.assertRaisesRegex(AssertionError, "after the recovery bound"):
@@ -171,6 +188,30 @@ class ProbeRecoveryTest(unittest.TestCase):
                 [self.probe("iam_ingress_deny", 15.2, 15.21)],
                 "iam_ingress_deny", self.BOUNDARY,
             )
+
+
+class FailureReportTest(unittest.TestCase):
+    def test_an_assertion_report_is_kept_in_the_failure_entry(self):
+        error = AssertionError("unexpected response")
+        error.report = {
+            "failover_timestamps": {"fault": 1.0, "writes_accepted": 2.0},
+            "recovery_reference": "writes_accepted",
+        }
+        self.assertEqual(
+            bench.failure_entry("cluster-failover", error),
+            {
+                "name": "cluster-failover",
+                "error": "unexpected response",
+                "failover_timestamps": {"fault": 1.0, "writes_accepted": 2.0},
+                "recovery_reference": "writes_accepted",
+            },
+        )
+
+    def test_an_assertion_without_a_report_keeps_name_and_error(self):
+        self.assertEqual(
+            bench.failure_entry("restart", AssertionError("boom")),
+            {"name": "restart", "error": "boom"},
+        )
 
 
 class SentinelRecoveryTest(unittest.TestCase):

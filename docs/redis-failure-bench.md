@@ -111,7 +111,8 @@ exceeds its Redis round-trip cap (`docs/gateway-performance.md`). The bench
 writes its JSON report to `$RUNNER_TEMP` and the job uploads it as the
 `redis-failures` artifact even when a step fails. The report is rewritten after
 every scenario, so a failing run keeps the scenarios that completed and an
-`error` entry for the one that failed.
+`error` entry for the one that failed; a failover scenario's entry also carries
+its `failover_timestamps` and `recovery_reference`.
 
 ## Report
 
@@ -131,10 +132,12 @@ its bounds, collected and in-window sample counts, HTTP statuses and Stargate
 process exit statuses (`null`/`None` means still running).
 
 The second process's probes are checked on both sides of the recovery bound:
-until the bound every response must be healthy or its documented ingress
-`503 *_unavailable` within the ingress budget, and from the bound on every
-response must be healthy. `failover_timestamps.sentinel_watch_errors` keeps the
-Sentinel watcher's errors next to the `sentinel_watch` samples.
+until the bound a response may be healthy, a `200` without allowance headers
+within the ingress budget (the route's rate limit and quota fail open when the
+shared budget is spent), or its documented ingress `503 *_unavailable` within
+that budget; from the bound on every response must be healthy.
+`failover_timestamps.sentinel_watch_errors` keeps the Sentinel watcher's errors
+next to the `sentinel_watch` samples.
 
 ## Recorded results
 
@@ -212,9 +215,10 @@ unanswered for another second, and the cluster client then reads the new
 topology. The process under load completes these steps during the outage. A
 process with only occasional traffic starts them with its first request after
 the promotion. The bench probes that process from the recovery reference to the
-end of the scenario: until the recovery bound each response must be healthy or
-its documented ingress `503` within the ingress budget, and from the bound on
-every response must be healthy. Its recovery stays within the five-second bound
+end of the scenario: until the recovery bound a response may be healthy, a
+`200` without allowance headers within the ingress budget, or its documented
+ingress `503` within that budget; from the bound on every response must be
+healthy. Its recovery stays within the five-second bound
 ([Redis topologies](redis-topologies.md#failover)).
 
 Each Cluster pool entry follows the topology on its own. Until every entry has
