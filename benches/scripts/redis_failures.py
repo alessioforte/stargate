@@ -606,7 +606,8 @@ class Probe:
     The process with only occasional traffic starts repairing the failed
     socket on its first request. Probes start as soon as the recovery
     reference is known, so its documented start is not delayed by the main
-    process's health checks.
+    process's health checks. They run to the end of the scenario so every
+    response on both sides of the recovery bound is checked.
     """
 
     def __init__(self, base, paths, interval=0.05, timeout=1.5):
@@ -632,33 +633,38 @@ class Probe:
         for thread in self.threads:
             thread.join(timeout=5)
 
-    def first_success(self, name, since, deadline):
-        while True:
-            with self.lock:
-                successes = [
-                    sample["done"]
-                    for sample in self.samples
-                    if sample["name"] == name
-                    and sample["at"] >= since
-                    and sample["status"] == 200
-                ]
-            if successes:
-                return min(successes)
-            require(
-                time.monotonic() < deadline,
-                f"{name}: no successful response by the recovery deadline",
-            )
-            time.sleep(0.01)
+    def snapshot(self):
+        with self.lock:
+            return list(self.samples)
+
+    def first_success(self, name):
+        successes = [
+            sample["done"]
+            for sample in self.snapshot()
+            if sample["name"] == name and sample["status"] == 200
+        ]
+        require(successes, f"{name}: no successful response after the recovery reference")
+        return min(successes)
 
     def _worker(self, name, path):
         while not self.stopped.is_set():
             started = time.monotonic()
-            status, _, _, _ = request(
-                self.base + path, timeout=self.timeout
-            )
+            status, headers, body, error = request(self.base + path, timeout=self.timeout)
+            finished = time.monotonic()
             with self.lock:
                 self.samples.append(
-                    {"name": name, "at": started, "done": time.monotonic(), "status": status}
+                    {
+                        "name": name,
+                        "at": started,
+                        "done": finished,
+                        "status": status,
+                        "allowance": "x-ratelimit-limit" in headers,
+                        "quota": "x-quota-remaining" in headers,
+                        "retry_after": headers.get("retry-after"),
+                        "code": body.get("code") if isinstance(body, dict) else None,
+                        "error": error,
+                        "latency_ms": round((finished - started) * 1000),
+                    }
                 )
             if self.stopped.wait(self.interval):
                 return
@@ -709,6 +715,56 @@ def memory_during(sample):
     if sample["name"] == "profile":
         return sample["status"] == 200
     return unavailable_sample(sample)
+
+
+# The second process receives only these two probes, and each fails with its
+# own ingress check's code while Redis is unavailable.
+PROBE_CODES = {
+    "iam_ingress_deny": "iam.limiter_unavailable",
+    "gateway_ingress_deny": "gateway.ingress_unavailable",
+}
+
+
+def probe_unavailable_sample(sample):
+    """A documented ingress failure within the ingress budget."""
+    return (
+        sample["status"] == 503
+        and sample["code"] == PROBE_CODES[sample["name"]]
+        and sample["retry_after"] == "10"
+        and sample["latency_ms"] <= INGRESS_MS + HTTP_MARGIN_MS
+    )
+
+
+def probe_healthy_sample(sample):
+    """A healthy probe response, with the allowance the denied path carries."""
+    healthy = healthy_sample(sample)
+    if sample["name"] == "gateway_ingress_deny":
+        return healthy and sample["allowance"] and sample["quota"]
+    return healthy
+
+
+def probe_recovering_sample(sample):
+    return probe_healthy_sample(sample) or probe_unavailable_sample(sample)
+
+
+def check_probe(samples, name, boundary):
+    """Before the bound only documented ingress failures, after it only health.
+
+    A probe that succeeds before the bound is already healthy; a pool entry
+    that still answers its documented `503` is accepted until the bound.
+    """
+    collected = [sample for sample in samples if sample["name"] == name]
+    before = [sample for sample in collected if sample["at"] < boundary]
+    after = [sample for sample in collected if sample["at"] >= boundary]
+    require(before, f"{name}: no probe samples before the recovery bound")
+    require(after, f"{name}: no probe samples after the recovery bound")
+    expect(before, probe_recovering_sample, f"{name} before the recovery bound")
+    expect(after, probe_healthy_sample, f"{name} after the recovery bound")
+
+
+def check_probe_samples(samples, boundary):
+    for name in PROBE_CODES:
+        check_probe(samples, name, boundary)
 
 
 def require_samples(samples, label):
@@ -1733,15 +1789,6 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
                 "a replicated session was lost in the promotion")
         require(request(server.url("/account/profile"), token=revoked)[0] == 401,
                 "a confirmed logout was lost in the promotion")
-        deny_recovery = {}
-        for endpoint in ("iam_ingress_deny", "gateway_ingress_deny"):
-            recovered_at = deny_probe.first_success(
-                endpoint, promoted, recovery_reference + RECOVERY_S
-            )
-            deny_recovery[endpoint] = round((recovered_at - recovery_reference) * 1000)
-            require(deny_recovery[endpoint] <= RECOVERY_MS,
-                    f"{endpoint} recovery exceeded 5s: {deny_recovery[endpoint]}ms")
-        deny_probe.stop()
         status, _, _, _ = request(server.url("/oauth/token"), "POST", form=credentials[2])
         require(status == 200, f"OAuth refresh did not recover: {status}")
 
@@ -1765,7 +1812,18 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         after_start = recovery_reference + RECOVERY_S
         if time.monotonic() < after_start + 0.5:
             time.sleep(after_start + 0.5 - time.monotonic())
+        deny_probe.stop()
     load.stop()
+
+    probe_samples = deny_probe.snapshot()
+    check_probe_samples(probe_samples, recovery_reference + RECOVERY_S)
+    deny_recovery = {
+        endpoint: round((deny_probe.first_success(endpoint) - recovery_reference) * 1000)
+        for endpoint in PROBE_CODES
+    }
+    for endpoint, recovery in deny_recovery.items():
+        require(recovery <= RECOVERY_MS,
+                f"{endpoint} recovery exceeded 5s: {recovery}ms")
 
     samples = load.snapshot()
     before, during, settling, disturbed, after = failover_windows(
@@ -1802,6 +1860,7 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
             "first_announcement": recovery_reference if observer else None,
             "sentinel_announcements": observer.snapshot() if observer else {},
             "sentinel_watch": observer.history() if observer else [],
+            "sentinel_watch_errors": observer.errors_snapshot() if observer else {},
         },
     }
 
@@ -1968,7 +2027,8 @@ def scenario_sentinel_isolated(ctx, require_replica):
         "failover_timestamps": {"fault": fault, "writes_accepted": promoted,
                                 "first_announcement": announced, "revocation_written": written,
                                 "sentinel_announcements": observer.snapshot(),
-                                "sentinel_watch": observer.history()},
+                                "sentinel_watch": observer.history(),
+                                "sentinel_watch_errors": observer.errors_snapshot()},
     }
 
 
@@ -2003,6 +2063,15 @@ class Context(ExitStack):
         self.servers = []
         self.callback(self.containers.cleanup)
         self.postgres_port = None
+
+
+def write_report(path, results):
+    """Write the report after every scenario, so a failing run keeps it."""
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(results, indent=2) + "\n")
+    print(f"Results written to {path}")
 
 
 def main():
@@ -2053,7 +2122,13 @@ def main():
         for name in selected:
             with Context(args) as scenario:
                 scenario.postgres_port = ctx.postgres_port
-                results.append(scenarios[name](scenario))
+                try:
+                    results.append(scenarios[name](scenario))
+                except Exception as error:
+                    results.append({"name": name, "error": str(error)})
+                    raise
+                finally:
+                    write_report(args.output, results)
 
     print(
         f"{'scenario':<20}{'requests':>9}{'unexpected':>12}{'errors':>8}"
@@ -2074,10 +2149,6 @@ def main():
         "errors = responses in the disturbed window with no status or status >= 400;"
         " public/deny/profile break it down."
     )
-    if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(results, indent=2) + "\n")
-        print(f"Results written to {args.output}")
     print("PASS: every scenario matched its documented behavior")
 
 
