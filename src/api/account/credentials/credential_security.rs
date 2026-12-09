@@ -87,7 +87,7 @@ async fn oauth_family(user: &User, sid: &str) -> String {
         Some(sid.to_string()),
         "openid offline_access".to_string(),
         None,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         None,
         oidc::authentication::Authentication {
             amr: vec!["pwd".to_string()],

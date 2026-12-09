@@ -4,7 +4,7 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use store::{MemoryStore, memory::MemoryStoreConfig};
+use store::{MemoryStore, StoreError, memory::MemoryStoreConfig};
 
 const MAX_MEMORY_ENV: &str = "STORE_MAX_MEMORY_MB";
 const DEFAULT_MEMORY_BACKUP_INTERVAL_SECS: u64 = 30;
@@ -93,9 +93,11 @@ pub fn use_store() -> &'static MemoryStore {
 ///
 /// # Failure handling
 ///
-/// A missing or corrupt snapshot is treated as a normal cold start — the error is logged
-/// at `INFO` level and the empty store is used. The process never panics here; losing
-/// the snapshot is recoverable (state will rebuild from application traffic).
+/// A missing snapshot is a normal cold start and is logged at `INFO`; an unreadable
+/// snapshot (corrupt, or written by a previous version) is discarded and logged at
+/// `WARN`, because the state it held is lost. Both cases start from an empty store.
+/// The process never panics here; losing the snapshot is recoverable (state will
+/// rebuild from application traffic).
 async fn restore_memory_backup() {
     if RESTORE_ATTEMPTED.swap(true, Ordering::AcqRel) {
         return;
@@ -108,6 +110,13 @@ async fn restore_memory_backup() {
                 path = %MEMORY_BACKUP_PATH.display(),
                 keys = STORE.get_total_keys(),
                 "Memory store restored from backup"
+            );
+        }
+        Err(StoreError::DeserializationFailed(error)) => {
+            tracing::warn!(
+                path = %MEMORY_BACKUP_PATH.display(),
+                %error,
+                "Memory store snapshot has an unsupported format (for example one written by an older version) and was discarded; edge sessions and revocations are lost"
             );
         }
         Err(error) => {

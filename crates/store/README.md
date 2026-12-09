@@ -178,13 +178,13 @@ let store = MemoryStore::with_config(MemoryStoreConfig::development());
 | Field                | Default  | Purpose                                          |
 |----------------------|----------|--------------------------------------------------|
 | `initial_capacity`   | `1000`   | Pre-allocated DashMap buckets                    |
-| `enable_time_caching`| `true`   | Cache `Utc::now()` for 50ms to reduce syscalls   |
+| `enable_time_caching`| `true`   | Cache the current Unix time in milliseconds for 50ms to reduce syscalls |
 | `enable_preallocation`| `true`  | Pre-allocate `HashMap` on `hgetall`              |
 | `max_memory_usage`   | `0`      | Memory bound in estimated bytes (0 = unbounded)  |
 
 ### TTL and expiry
 
-TTL is stored as an absolute `DateTime<Utc>` alongside each value (and per hash field). Reads treat an expired entry as missing and remove it. The sweep removes the expired entries nothing reads again.
+TTL is stored as an absolute deadline in Unix milliseconds (`i64`, from `SystemTime`) alongside each value (and per hash field). Reads treat an expired entry as missing and remove it. The sweep removes the expired entries nothing reads again.
 
 ### Sweep and memory bound
 
