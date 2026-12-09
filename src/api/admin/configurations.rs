@@ -40,7 +40,7 @@ impl ConfigurationDocument {
         Ok(Self {
             revision: document.revision,
             version: document.version,
-            updated_at: document.created_at.to_rfc3339(),
+            updated_at: document.created_at.to_string(),
             updated_by: document.created_by,
             config,
         })

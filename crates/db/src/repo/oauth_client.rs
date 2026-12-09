@@ -1,6 +1,6 @@
+use crate::Timestamp;
 use crate::ent::OAuthClient;
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 
 pub const OAUTH_CLIENT: &str = "oauth_clients";
 
@@ -127,7 +127,7 @@ impl OAuthClientRepository {
         tx: &mut crate::backend::Tx<'_>,
         client: OAuthClient,
     ) -> Result<OAuthClient> {
-        let updated_at = Utc::now();
+        let updated_at = Timestamp::now();
         let row = sqlx::query_as::<_, OAuthClient>(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {tbl}
@@ -181,7 +181,7 @@ impl OAuthClientRepository {
         client_id: &str,
         client_secret_hash: Option<&str>,
     ) -> Result<OAuthClient> {
-        let updated_at: DateTime<Utc> = Utc::now();
+        let updated_at: Timestamp = Timestamp::now();
         let row = sqlx::query_as::<_, OAuthClient>(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {tbl}
@@ -206,7 +206,7 @@ impl OAuthClientRepository {
         client_id: &str,
         enabled: bool,
     ) -> Result<OAuthClient> {
-        let updated_at = Utc::now();
+        let updated_at = Timestamp::now();
         let row = sqlx::query_as::<_, OAuthClient>(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {tbl}

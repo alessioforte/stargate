@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -31,8 +31,8 @@ pub struct OAuthClient {
     pub scopes: sqlx::types::Json<Vec<String>>,
     pub audiences: sqlx::types::Json<Vec<String>>,
     pub attrs: Value,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 impl OAuthClient {
@@ -50,7 +50,7 @@ impl OAuthClient {
         audiences: Vec<String>,
         attrs: Value,
     ) -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Self {
             client_id,
             client_secret_hash,

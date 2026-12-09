@@ -1,7 +1,6 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
 use db::ent::{Credential, CredentialType, User};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -116,7 +115,7 @@ async fn password_credential(user: &User) -> Result<Option<Credential>, ErrorRes
 /// so no caller can pair an old password with a new reset request.
 async fn ensure_login_is_current(
     user: &User,
-    changed_at: DateTime<Utc>,
+    changed_at: db::Timestamp,
     generation: &LoginGeneration,
 ) -> Result<(), ErrorResponse> {
     let unchanged = password_credential(user)

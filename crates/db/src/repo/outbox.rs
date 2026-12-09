@@ -175,11 +175,7 @@ impl OutboxRepository {
 #[cfg(feature = "postgres")]
 impl OutboxRepository {
     /// Delete only published rows, without waiting on another maintenance task.
-    pub async fn prune_published<'c, E>(
-        &self,
-        ex: E,
-        before: chrono::DateTime<chrono::Utc>,
-    ) -> Result<u64>
+    pub async fn prune_published<'c, E>(&self, ex: E, before: crate::Timestamp) -> Result<u64>
     where
         E: crate::backend::ReadExecutor<'c>,
     {
@@ -287,9 +283,8 @@ fn payload_identity(payload: &str) -> Result<PayloadIdentity> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
-
     use super::*;
+    use crate::Timestamp;
     use crate::ent::{
         AuditActor, AuditOperation, AuditResource, AuditScopeSelector, AuditService,
         RawAuditEventBuilder,
@@ -307,8 +302,8 @@ mod tests {
         let mut builder = RawAuditEventBuilder::new()
             .event_id(AuditId::parse(event_id).expect("test event id must be valid"))
             .occurred_at(
-                Utc.with_ymd_and_hms(2026, 7, 19, 10, 0, 0)
-                    .single()
+                "2026-07-19T10:00:00Z"
+                    .parse()
                     .expect("test timestamp must be valid"),
             )
             .scope(scope)
@@ -338,7 +333,7 @@ mod tests {
             payload: mismatched,
             seq: 1,
             operation_id: None,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             published_at: None,
         };
 
@@ -350,7 +345,6 @@ mod tests {
 
 #[cfg(all(test, feature = "sqlite"))]
 mod sqlite_tests {
-    use chrono::{TimeZone, Utc};
     use sqlx::Row;
 
     use super::*;
@@ -365,8 +359,8 @@ mod sqlite_tests {
         let mut builder = RawAuditEventBuilder::new()
             .event_id(AuditId::parse(event_id).expect("test event id must be valid"))
             .occurred_at(
-                Utc.with_ymd_and_hms(2026, 7, 19, 10, 0, 0)
-                    .single()
+                "2026-07-19T10:00:00Z"
+                    .parse()
                     .expect("test timestamp must be valid"),
             )
             .scope(AuditScopeSelector::control_plane())
@@ -424,8 +418,8 @@ mod sqlite_tests {
         let backlog = repo.backlog(&pool).await.unwrap();
         assert_eq!(backlog.pending_events, 2);
         assert_eq!(
-            backlog.oldest_pending.unwrap().to_rfc3339(),
-            "2026-01-01T00:00:00+00:00"
+            backlog.oldest_pending.unwrap().to_string(),
+            "2026-01-01T00:00:00Z"
         );
     }
 
@@ -714,7 +708,6 @@ mod sqlite_tests {
 
 #[cfg(all(test, feature = "postgres"))]
 mod postgres_tests {
-    use chrono::{TimeZone, Utc};
     use sqlx::Connection;
 
     use super::*;
@@ -736,8 +729,8 @@ mod postgres_tests {
         RawAuditEventBuilder::new()
             .event_id(AuditId::parse(event_id).expect("test event id must be valid"))
             .occurred_at(
-                Utc.with_ymd_and_hms(2026, 7, 19, 10, 0, 0)
-                    .single()
+                "2026-07-19T10:00:00Z"
+                    .parse()
                     .expect("test timestamp must be valid"),
             )
             .scope(AuditScopeSelector::control_plane())
@@ -834,8 +827,8 @@ mod postgres_tests {
         let backlog = repo.backlog(&mut connection).await.unwrap();
         assert_eq!(backlog.pending_events, 1);
         assert_eq!(
-            backlog.oldest_pending.unwrap().to_rfc3339(),
-            "2026-01-01T00:00:00+00:00"
+            backlog.oldest_pending.unwrap().to_string(),
+            "2026-01-01T00:00:00Z"
         );
         let mut locker = sqlx::PgConnection::connect(&database_url()).await.unwrap();
         sqlx::query(sqlx::AssertSqlSafe(format!(

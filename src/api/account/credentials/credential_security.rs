@@ -71,7 +71,7 @@ async fn session(user: &User) -> crate::iam::sess::issuance::IssuedSession {
         .unwrap();
     crate::iam::sess::issuance::start_user_session(
         user.clone(),
-        chrono::Utc::now().timestamp() as usize,
+        jiff::Timestamp::now().as_second() as usize,
         None,
         vec!["pwd".to_string()],
         &generation,
@@ -205,7 +205,7 @@ async fn reset_revokes_every_session(expired: bool) {
         )
         .await
         .unwrap();
-        let updated_at = chrono::Utc::now() - chrono::Duration::days(2);
+        let updated_at = db::Timestamp::now() - jiff::SignedDuration::from_hours(2 * 24);
         assert_eq!(
             crate::data::db::service()
                 .set_credential_updated_at(&user.id, updated_at)
@@ -694,7 +694,7 @@ async fn assert_remembered(user: &User, client: &str, remembered: bool) {
         .unwrap();
     assert_eq!(expires_at.is_some(), remembered);
     if let Some(expires_at) = expires_at {
-        assert!(expires_at > chrono::Utc::now().timestamp());
+        assert!(expires_at > jiff::Timestamp::now().as_second());
     }
     assert!(
         !crate::data::store::use_store()
@@ -788,7 +788,7 @@ async fn completed_password_login_suite() {
         .await
         .unwrap();
     assert_remembered(&user, &mfa_client, false).await;
-    let now = chrono::Utc::now().timestamp() as u64;
+    let now = jiff::Timestamp::now().as_second() as u64;
     let issued = otp::issue_email_otp(
         &user.email,
         DEFAULT_MFA_PURPOSE,

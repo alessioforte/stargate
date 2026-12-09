@@ -42,7 +42,7 @@ queue is part of the security state needed to finish its committed mutations.
   "cleanup": {
     "pending": 2,
     "oldestPendingAgeSecs": 14.5,
-    "updatedAt": "2026-12-02T10:00:00+00:00",
+    "updatedAt": "2026-12-02T10:00:00Z",
     "available": true
   }
 }

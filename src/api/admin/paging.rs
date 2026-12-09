@@ -87,7 +87,7 @@ mod tests {
         }
         assert!(serde_json::from_value::<SearchQuery>(serde_json::json!({"offset": 20})).is_err());
         let cursor = ListCursor {
-            created_at: chrono::Utc::now(),
+            created_at: db::Timestamp::now(),
             id: "nul\0id".into(),
         };
         let encoded = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&cursor).unwrap());
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn overfetch_marks_only_pages_with_more_rows() {
-        let now = chrono::Utc::now();
+        let now = db::Timestamp::now();
         let response = CursorResponse::new(vec!["c", "b", "a"], 2, |id| ListCursor {
             id: id.to_string(),
             created_at: now,

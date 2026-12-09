@@ -3,7 +3,9 @@
 use crate::backend::{FOR_UPDATE, FOR_UPDATE_SKIP_LOCKED, Tx};
 use crate::ent::{StoreCleanupAction, StoreCleanupBacklog, StoreCleanupRow};
 use anyhow::Result;
-use chrono::{Duration, Utc};
+use jiff::SignedDuration;
+
+use crate::Timestamp;
 
 pub struct StoreCleanupClaim {
     tx: Tx<'static>,
@@ -25,14 +27,14 @@ impl StoreCleanupClaim {
     }
 
     pub async fn finish(mut self, succeeded: bool) -> Result<()> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let delay = 2_i64.pow(self.row.attempts.min(9) as u32).min(300);
         sqlx::query(
             "UPDATE store_cleanup SET attempts = attempts + 1,
             next_attempt_at = $2, completed_at = $3 WHERE id = $1",
         )
         .bind(&self.row.id)
-        .bind(now + Duration::seconds(delay))
+        .bind(now + SignedDuration::from_secs(delay))
         .bind(succeeded.then_some(now))
         .execute(&mut *self.tx)
         .await?;
@@ -47,7 +49,7 @@ pub(super) async fn enqueue(
     id: &str,
     action: StoreCleanupAction,
 ) -> Result<()> {
-    let now = Utc::now();
+    let now = Timestamp::now();
     sqlx::query("INSERT INTO store_cleanup (id, resource_kind, resource_id, payload, created_at, next_attempt_at)
         VALUES ($1, $2, $3, $4, $5, $5)")
         .bind(ulid::Ulid::generate().to_string()).bind(kind).bind(id)
@@ -111,7 +113,7 @@ impl super::Service {
         );
         let row = sqlx::query_as(sqlx::AssertSqlSafe(query))
             .bind(id)
-            .bind(Utc::now())
+            .bind(Timestamp::now())
             .fetch_optional(&mut *tx)
             .await?;
         match row {
@@ -132,7 +134,7 @@ impl super::Service {
         .await?)
     }
 
-    pub async fn prune_store_cleanup(&self, before: chrono::DateTime<Utc>) -> Result<u64> {
+    pub async fn prune_store_cleanup(&self, before: Timestamp) -> Result<u64> {
         let query = format!(
             "DELETE FROM store_cleanup WHERE id IN (SELECT id FROM store_cleanup
             WHERE completed_at < $1 ORDER BY completed_at LIMIT 1000 {FOR_UPDATE_SKIP_LOCKED})"

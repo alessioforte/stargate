@@ -173,10 +173,10 @@ Registry of load balancers grouped by probe interval. Each interval gets one Tok
 
 ```rust
 use lb::HealthCheck;
-use chrono::Duration;
+use std::time::Duration;
 
 let mut hc = HealthCheck::new();
-hc.register(Duration::seconds(5), Arc::clone(&lb));  // group by interval
+hc.register(Duration::from_secs(5), Arc::clone(&lb));  // group by interval
 hc.run();   // spawn one task per interval
 // ...
 hc.stop();  // abort all probe tasks

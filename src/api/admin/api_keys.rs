@@ -231,8 +231,8 @@ pub async fn create_api_key(mut req: Request) -> Result<Response, ErrorResponse>
         label: api_key.label,
         attrs: api_key.attrs,
         revoked: api_key.revoked,
-        created_at: api_key.created_at.to_rfc3339(),
-        updated_at: api_key.updated_at.to_rfc3339(),
+        created_at: api_key.created_at.to_string(),
+        updated_at: api_key.updated_at.to_string(),
         api_key: secret,
     };
 

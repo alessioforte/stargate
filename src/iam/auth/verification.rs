@@ -204,7 +204,7 @@ mod tests {
             use crate::iam::sess::registry::{self, NewSession};
             use db::ent::{OAuthClient, TrustedAuditContext};
             crate::data::db::init().await.unwrap();
-            let now = chrono::Utc::now().timestamp() as usize;
+            let now = jiff::Timestamp::now().as_second() as usize;
             let sid = ulid::Ulid::generate().to_string();
             let user = ulid::Ulid::generate().to_string();
             registry::register_session(
@@ -346,7 +346,7 @@ mod tests {
             use jwt::{Algorithm, JwtConfig, KeyMaterial};
 
             crate::data::db::init().await.unwrap();
-            let now = chrono::Utc::now().timestamp() as usize;
+            let now = jiff::Timestamp::now().as_second() as usize;
             let sid = ulid::Ulid::generate().to_string();
             let user = ulid::Ulid::generate().to_string();
             registry::register_session(

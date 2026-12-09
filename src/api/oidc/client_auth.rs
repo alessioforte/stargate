@@ -163,7 +163,7 @@ async fn assertion_client(
         format!("{base}/oauth/token"),
         format!("{base}{endpoint_path}"),
     ];
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     let accepted = oidc::client_assertion::accept(claims, &client.client_id, &audiences, now)
         .map_err(oauth_invalid_client)?;
 

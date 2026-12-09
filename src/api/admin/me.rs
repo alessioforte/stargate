@@ -5,7 +5,7 @@ use super::{
 use crate::err::{ErrorCode, ErrorResponse};
 use axum::Json;
 use axum::extract::Request;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -49,9 +49,9 @@ pub struct AdminMe {
 fn timestamp(value: usize) -> Result<String, ErrorResponse> {
     let seconds =
         i64::try_from(value).map_err(|_| ErrorResponse::internal("invalid token timestamp"))?;
-    DateTime::<Utc>::from_timestamp(seconds, 0)
-        .map(|value| value.to_rfc3339())
-        .ok_or_else(|| ErrorResponse::internal("invalid token timestamp"))
+    Timestamp::from_second(seconds)
+        .map(|value| value.to_string())
+        .map_err(|_| ErrorResponse::internal("invalid token timestamp"))
 }
 
 #[utoipa::path(
@@ -160,6 +160,6 @@ mod tests {
 
     #[test]
     fn timestamp_is_returned_as_rfc3339() {
-        assert_eq!(timestamp(0).unwrap(), "1970-01-01T00:00:00+00:00");
+        assert_eq!(timestamp(0).unwrap(), "1970-01-01T00:00:00Z");
     }
 }

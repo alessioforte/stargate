@@ -54,8 +54,8 @@ pub struct OAuthClientSchema {
 
 impl From<OAuthClient> for OAuthClientSchema {
     fn from(client: OAuthClient) -> Self {
-        let created_at = client.created_at.to_rfc3339();
-        let updated_at = client.updated_at.to_rfc3339();
+        let created_at = client.created_at.to_string();
+        let updated_at = client.updated_at.to_string();
         Self {
             client_id: client.client_id,
             name: client.name,

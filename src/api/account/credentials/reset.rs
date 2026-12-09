@@ -346,7 +346,7 @@ mod tests {
                 .expect("user exists");
             let issued = issuance::start_user_session(
                 user.clone(),
-                chrono::Utc::now().timestamp() as usize,
+                jiff::Timestamp::now().as_second() as usize,
                 None,
                 vec!["pwd".to_string()],
                 &LoginGeneration::read(&user.id).await.unwrap(),

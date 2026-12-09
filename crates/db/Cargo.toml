@@ -9,26 +9,26 @@ license.workspace = true
 [dependencies]
 anyhow = { workspace = true }
 async-trait = { workspace = true }
-chrono = { workspace = true, default-features = true, features = ["serde"] }
+jiff = { workspace = true, features = ["std", "serde"] }
+jiff-sqlx = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true, features = [
-    "chrono",
     "derive",
     "json",
     "macros",
     "migrate",
     "runtime-tokio",
-    "time",
     "tls-rustls-ring-webpki",
 ] }
 tracing = { workspace = true }
 ulid = { workspace = true }
 
 [features]
-postgres = ["sqlx/postgres"]
+postgres = ["sqlx/postgres", "jiff-sqlx/postgres"]
 sqlite = ["sqlx/sqlite"]
+test-support = []
 
 [dev-dependencies]
 dotenvy = { workspace = true }

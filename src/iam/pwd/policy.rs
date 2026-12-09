@@ -10,8 +10,8 @@
 
 use std::sync::LazyLock;
 
-use chrono::{DateTime, Utc};
 use db::ent::{CredentialType, Organization, User};
+use jiff::{SignedDuration, Timestamp};
 use pw::{BannedPasswords, PasswordPolicySet, PolicyContext, PolicyViolation};
 
 use crate::conf::env;
@@ -180,7 +180,7 @@ async fn recently_used(
 /// Organization policies replace the global one; with multiple organizations
 /// the strictest (smallest) configured age wins. `false` when expiry is not
 /// configured anywhere.
-pub async fn password_expired(user_id: &str, changed_at: DateTime<Utc>) -> bool {
+pub async fn password_expired(user_id: &str, changed_at: db::Timestamp) -> bool {
     let org_sets = org_policies_for_user(user_id).await;
     let max_age_days = if org_sets.is_empty() {
         global().set.max_age_days
@@ -188,7 +188,9 @@ pub async fn password_expired(user_id: &str, changed_at: DateTime<Utc>) -> bool 
         org_sets.iter().filter_map(|set| set.max_age_days).min()
     };
     match max_age_days {
-        Some(days) => Utc::now() - changed_at > chrono::Duration::days(days as i64),
+        Some(days) => {
+            Timestamp::now() - changed_at.to_jiff() > SignedDuration::from_hours(24 * days as i64)
+        }
         None => false,
     }
 }

@@ -159,7 +159,7 @@ fn health_response(gate: &Gate, dependencies: DependencyHealth) -> Response {
         name: "stargate",
         version,
         status: overall,
-        checked_at: chrono::Utc::now().to_rfc3339(),
+        checked_at: jiff::Timestamp::now().to_string(),
         runtime_profile: crate::srv::profile::COMPILED_PROFILE,
         database_backend: crate::srv::profile::COMPILED_DB_BACKEND,
         state_backend: crate::srv::profile::COMPILED_STATE_BACKEND,
@@ -238,7 +238,7 @@ mod tests {
             json["audit"]["updatedAt"]
                 .as_str()
                 .unwrap()
-                .parse::<chrono::DateTime<chrono::Utc>>()
+                .parse::<jiff::Timestamp>()
                 .is_ok()
         );
     }

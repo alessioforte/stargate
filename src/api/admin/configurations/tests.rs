@@ -114,7 +114,7 @@ async fn get_returns_document_metadata_and_yaml_with_etags() {
         let body = json_body(response).await;
         assert_eq!(body["revision"], document.revision);
         assert_eq!(body["version"], 1);
-        assert_eq!(body["updatedAt"], document.created_at.to_rfc3339());
+        assert_eq!(body["updatedAt"], document.created_at.to_string());
         assert!(body["updatedBy"].is_null());
         assert_eq!(body["config"]["schema"], "stargate/v1");
         let response = app
@@ -500,7 +500,7 @@ async fn policy_updates_publish_and_conflicts_leave_the_snapshot_unchanged() {
         let read = json_body(response).await;
         assert_eq!(read["revision"], initial.revision);
         assert_eq!(read["version"], initial.version);
-        assert_eq!(read["updatedAt"], initial.created_at.to_rfc3339());
+        assert_eq!(read["updatedAt"], initial.created_at.to_string());
         assert!(read["updatedBy"].is_null());
         let payload =
             json!({"revision": initial.revision, "content": "ALLOW user FOR \"reports:READ\";"});
@@ -520,7 +520,7 @@ async fn policy_updates_publish_and_conflicts_leave_the_snapshot_unchanged() {
             .unwrap()
             .unwrap();
         assert_eq!(saved["version"], 2);
-        assert_eq!(saved["updatedAt"], stored.created_at.to_rfc3339());
+        assert_eq!(saved["updatedAt"], stored.created_at.to_string());
         assert_eq!(saved["updatedBy"], stored.created_by.unwrap());
         assert_eq!(gate.policy_snapshot.load().revision, saved["revision"]);
         assert!(gate.policy_snapshot.load().engine.evaluate_with_action(

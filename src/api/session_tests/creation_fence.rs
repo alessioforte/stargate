@@ -50,7 +50,7 @@ async fn session_for(
 ) -> (String, crate::iam::sess::issuance::IssuedSession) {
     let issued = issuance::start_user_session(
         user.clone(),
-        chrono::Utc::now().timestamp() as usize,
+        jiff::Timestamp::now().as_second() as usize,
         org_id,
         vec!["pwd".into()],
         &login_generation(user).await,
@@ -256,7 +256,7 @@ async fn passwordless_race() {
 
     // A known code lets the race pause after the code is verified and before
     // the session is registered.
-    let now = chrono::Utc::now().timestamp() as u64;
+    let now = jiff::Timestamp::now().as_second() as u64;
     let issued = otp::issue_email_otp(
         user.email.clone(),
         DEFAULT_PASSWORDLESS_PURPOSE,
