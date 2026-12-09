@@ -39,9 +39,11 @@ fn rss_bytes() -> u64 {
 /// running store have deadlines, and the sweep has to skip them without
 /// walking the map.
 const FILLER_LONG_TTL_SECONDS: u64 = 12 * 60 * 60;
-/// Lifetime of the small short-lived share, so some deadlines come due while
-/// the workload runs as the rate-limit and OTP buckets do.
-const FILLER_SHORT_TTL_SECONDS: u64 = 15;
+/// First lifetime of the small short-lived share; each such entry gets the
+/// next value so the deadlines are spread across the workload as the
+/// rate-limit and OTP buckets are in a running store.
+const FILLER_SHORT_TTL_SECONDS: u64 = 10;
+const FILLER_SHORT_TTL_SPREAD_SECONDS: u64 = 40;
 
 async fn fill(store: &store::MemoryStore) -> u64 {
     let small = "s".repeat(64);
@@ -51,10 +53,11 @@ async fn fill(store: &store::MemoryStore) -> u64 {
     loop {
         let key = store::keys::scoped(&format!("benchmark:{index}"), "fill");
         // Every filler has a deadline: 75% long simple values, 25% hashes with
-        // four long-lived fields, and one in 64 hashes with short-lived fields
-        // so some deadlines come due while the workload runs.
-        let ttl = if index % 64 == 63 {
-            Some(FILLER_SHORT_TTL_SECONDS)
+        // four long-lived fields, and one in 128 hashes whose fields expire at
+        // staggered short lifetimes, so some deadlines come due while the
+        // workload runs without a single burst the frozen runs would see.
+        let ttl = if index % 128 == 127 {
+            Some(FILLER_SHORT_TTL_SECONDS + (index / 128) % FILLER_SHORT_TTL_SPREAD_SECONDS)
         } else {
             Some(FILLER_LONG_TTL_SECONDS)
         };
@@ -187,7 +190,7 @@ impl Profile {
             "rss_before_fill_bytes":rss_before, "rss_after_fill_bytes":rss,
             "rss_to_health_estimate":rss as f64 / stats.estimated_memory_bytes as f64,
             "rss_increment_to_health_estimate":rss.saturating_sub(rss_before) as f64 / stats.estimated_memory_bytes as f64,
-            "composition":"50% simple 64-byte strings, 25% simple 1024-byte strings, 25% four-field hashes with 32-byte strings; every entry has a deadline, 1/64 of the hashes expire 15 seconds after filling, the rest in 12 hours",
+            "composition":"50% simple 64-byte strings, 25% simple 1024-byte strings, 25% four-field hashes with 32-byte strings; every entry has a deadline, 1/128 of the hashes expire 10 to 49 seconds after filling, the rest in 12 hours",
         });
         profile.origin = Instant::now();
         // Separate native thread: a blocked shard must not prevent the probe
