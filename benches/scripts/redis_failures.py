@@ -1801,6 +1801,7 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
             "writes_accepted": promoted,
             "first_announcement": recovery_reference if observer else None,
             "sentinel_announcements": observer.snapshot() if observer else {},
+            "sentinel_watch": observer.history() if observer else [],
         },
     }
 
@@ -1966,7 +1967,8 @@ def scenario_sentinel_isolated(ctx, require_replica):
         "revocation_visible_ms": round((visible - announced) * 1000),
         "failover_timestamps": {"fault": fault, "writes_accepted": promoted,
                                 "first_announcement": announced, "revocation_written": written,
-                                "sentinel_announcements": observer.snapshot()},
+                                "sentinel_announcements": observer.snapshot(),
+                                "sentinel_watch": observer.history()},
     }
 
 

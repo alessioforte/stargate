@@ -212,12 +212,15 @@ logfile /tmp/sentinel.log
 
 
 class SentinelPromotion:
-    """Observe the first announcement through one persistent socket per Sentinel."""
+    """Observe announcements and epochs through one persistent socket per Sentinel."""
 
     def __init__(self, cluster, primary):
         self.primary = primary
         self.seen = {}
         self.errors = {}
+        self.samples = []
+        self.latest = {}
+        self.sampled = {}
         self.lock = threading.Lock()
         self.announced = threading.Event()
         self.stopped = threading.Event()
@@ -267,24 +270,47 @@ class SentinelPromotion:
             f"${len(part)}\r\n".encode() + part + b"\r\n" for part in parts))
         return cls.reply(reader)
 
+    @staticmethod
+    def fields(reply):
+        values = [value.decode() for value in reply if value is not None]
+        return dict(zip(values[0::2], values[1::2]))
+
     def watch(self, port, sock, reader):
         try:
             with reader:
                 while not self.stopped.is_set():
+                    fields = self.fields(self.command(sock, reader, "SENTINEL", "master", "sessions"))
                     address = self.command(sock, reader, "SENTINEL", "get-master-addr-by-name", "sessions")
-                    if address and int(address[1]) == self.primary:
-                        with self.lock:
-                            self.seen[port] = time.monotonic()
-                        self.announced.set()
-                        return
+                    now = time.monotonic()
+                    epoch = int(fields["config-epoch"])
+                    observed = (epoch, (address[0].decode(), int(address[1])) if address else None)
+                    with self.lock:
+                        # Record every change and at least one sample every 500ms, so the
+                        # report covers the whole window after recovery.
+                        if self.latest.get(port) != observed or now - self.sampled.get(port, 0.0) >= 0.5:
+                            self.latest[port] = observed
+                            self.sampled[port] = now
+                            self.samples.append({
+                                "sentinel": port,
+                                "time": now,
+                                "epoch": epoch,
+                                "address": list(observed[1]) if observed[1] else None,
+                            })
+                        if address and int(address[1]) == self.primary and port not in self.seen:
+                            self.seen[port] = now
+                            self.announced.set()
                     self.stopped.wait(0.01)
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, KeyError) as error:
             with self.lock:
                 self.errors[port] = str(error)
 
     def snapshot(self):
         with self.lock:
             return dict(self.seen)
+
+    def history(self):
+        with self.lock:
+            return [dict(sample) for sample in self.samples]
 
     def wait(self, timeout=20):
         if not self.announced.wait(timeout):

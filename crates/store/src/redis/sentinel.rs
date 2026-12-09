@@ -8,7 +8,7 @@ use redis::aio::MultiplexedConnection;
 use redis::{AsyncConnectionConfig, ConnectionAddr, RedisError, RedisResult, Value};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Sentinel endpoints have their own authentication and TLS settings. `primary`
 /// is a connection template: its host/port are replaced by the discovered
@@ -26,6 +26,7 @@ pub(super) struct Sentinel {
     discovery_config: AsyncConnectionConfig,
     timeout: Option<Duration>,
     poll_timeout: Duration,
+    reset_confirmation: Duration,
     monitor: OnceLock<tokio::task::AbortHandle>,
 }
 
@@ -35,10 +36,22 @@ struct State {
     era: u64,
     primary: Option<Announcement>,
     links: Vec<Weak<Link>>,
+    pending_reset: Option<PendingReset>,
+}
+
+struct PendingReset {
+    announcement: Announcement,
+    since: Instant,
 }
 
 // Polling also recovers missed announcements without a Pub/Sub reconnect loop.
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+// Sentinel sends HELLO every two seconds after a configuration change. A lower
+// epoch must persist in every monitor round for longer than that, so a lagging
+// majority cannot undo a promotion while the leading Sentinel is briefly
+// unreachable.
+const EPOCH_RESET_CONFIRMATION: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Announcement {
@@ -77,8 +90,15 @@ impl Sentinel {
             discovery_config,
             timeout: config.response_timeout,
             poll_timeout: config.connection_timeout.unwrap_or(Duration::from_secs(5)),
+            reset_confirmation: EPOCH_RESET_CONFIRMATION,
             monitor: OnceLock::new(),
         })
+    }
+
+    #[cfg(test)]
+    fn with_reset_confirmation(mut self, confirmation: Duration) -> Self {
+        self.reset_confirmation = confirmation;
+        self
     }
 
     pub(super) fn db(&self) -> i64 {
@@ -137,7 +157,7 @@ impl Sentinel {
                     if let Some(sentinel) = weak.upgrade()
                         && let Some(primary) = primary
                     {
-                        sentinel.reset_epoch(era, &primary, &replies);
+                        sentinel.confirm_reset(era, &primary, &replies);
                     }
                 }
             })
@@ -279,7 +299,7 @@ impl Sentinel {
     /// an isolated old master that still answers ROLE with `master`.
     fn observe(&self, index: usize, primary: &Announcement, era: u64) -> bool {
         let mut state = self.state.lock().expect("Sentinel topology lock");
-        // Replies started before a quorum-confirmed reset belong to the old era.
+        // Replies started before a confirmed reset belong to the old era.
         if era != state.era {
             return false;
         }
@@ -294,6 +314,9 @@ impl Sentinel {
     }
 
     fn publish(state: &mut State, index: usize, primary: &Announcement) {
+        // Any announcement at or above the current epoch restarts a pending
+        // confirmation, even when it comes from discovery rather than a round.
+        state.pending_reset = None;
         if state
             .primary
             .as_ref()
@@ -308,32 +331,76 @@ impl Sentinel {
         state.preferred = index;
     }
 
-    /// Only a fresh round covering every configured seed may lower the epoch.
-    /// A missing seed supplies no vote; any equal/higher epoch vetoes the reset.
-    fn reset_epoch(
+    /// A lower epoch replaces the current one only after every monitor round
+    /// for `reset_confirmation` agrees: more than half of the configured seeds
+    /// reply with a lower epoch, none with an equal or higher one, and the same
+    /// announcement wins throughout. A round without that condition restarts
+    /// the wait, so a majority that is merely still propagating a promotion
+    /// cannot restore the retired primary. Missing seeds supply no vote.
+    fn confirm_reset(
         &self,
         era: u64,
         previous: &Announcement,
         replies: &[Option<Announcement>],
     ) -> Option<Announcement> {
+        self.confirm_reset_at(Instant::now(), era, previous, replies)
+    }
+
+    fn confirm_reset_at(
+        &self,
+        now: Instant,
+        era: u64,
+        previous: &Announcement,
+        replies: &[Option<Announcement>],
+    ) -> Option<Announcement> {
+        let mut state = self.state.lock().expect("Sentinel topology lock");
+        // A round that moved to another announcement is never a reset round.
+        if state.era != era || state.primary.as_ref() != Some(previous) {
+            state.pending_reset = None;
+            return None;
+        }
         let known: Vec<_> = replies
             .iter()
             .enumerate()
             .filter_map(|(index, reply)| reply.as_ref().map(|reply| (index, reply)))
             .collect();
-        if known.len() <= self.nodes.sentinels.len() / 2
-            || known.iter().any(|(_, reply)| reply.epoch >= previous.epoch)
-        {
+        let lower = known.len() > self.nodes.sentinels.len() / 2
+            && known.iter().all(|(_, reply)| reply.epoch < previous.epoch);
+        let candidate = lower
+            .then(|| {
+                known
+                    .into_iter()
+                    .max_by_key(|(_, reply)| reply.epoch)
+                    .map(|(index, reply)| (index, reply.clone()))
+            })
+            .flatten();
+        let Some((index, candidate)) = candidate else {
+            state.pending_reset = None;
+            return None;
+        };
+        let confirmed = state
+            .pending_reset
+            .as_ref()
+            .is_some_and(|pending| pending.announcement == candidate);
+        if !confirmed {
+            state.pending_reset = Some(PendingReset {
+                announcement: candidate,
+                since: now,
+            });
             return None;
         }
-        let (index, primary) = known.into_iter().max_by_key(|(_, reply)| reply.epoch)?;
-        let mut state = self.state.lock().expect("Sentinel topology lock");
-        if state.era != era || state.primary.as_ref() != Some(previous) {
+        let since = state
+            .pending_reset
+            .as_ref()
+            .expect("confirmed pending reset")
+            .since;
+        if now.duration_since(since) < self.reset_confirmation {
             return None;
         }
+        state.pending_reset = None;
         state.era += 1;
-        Self::publish(&mut state, index, primary);
-        Some(primary.clone())
+        Self::publish(&mut state, index, &candidate);
+        Some(candidate)
     }
 
     async fn accepted_address(&self, index: usize) -> RedisResult<Option<Announcement>> {
@@ -344,28 +411,14 @@ impl Sentinel {
         if self.observe(index, &primary, era) {
             return Ok(Some(primary));
         }
-        let (current_era, current) = self.snapshot();
-        if current.as_ref() == Some(&primary) {
-            return Ok(Some(primary));
-        }
-        let Some(previous) = current.filter(|current| primary.epoch < current.epoch) else {
-            return Err(unavailable("Redis Sentinel announcement is stale"));
-        };
-        let mut queries: FuturesUnordered<_> = (0..self.nodes.sentinels.len())
-            .map(|index| async move { (index, self.address(index).await) })
-            .collect();
-        let mut replies = vec![None; self.nodes.sentinels.len()];
-        while let Some((index, result)) = queries.next().await {
-            replies[index] = result.ok().flatten();
-        }
-        if let Some(primary) = self.reset_epoch(current_era, &previous, &replies) {
-            return Ok(Some(primary));
-        }
-        // Another discovery or the monitor may have completed the same reset.
+        // A lower epoch waits for the monitor's confirmation: discovery never
+        // lowers it on its own.
         if self.snapshot().1.as_ref() == Some(&primary) {
             return Ok(Some(primary));
         }
-        Err(unavailable("Redis Sentinel epoch reset lacks a majority"))
+        Err(unavailable(
+            "Redis Sentinel announcement awaits a confirmed epoch reset",
+        ))
     }
 
     async fn address(&self, index: usize) -> RedisResult<Option<Announcement>> {
