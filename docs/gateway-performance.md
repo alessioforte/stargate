@@ -643,6 +643,64 @@ as the request-path workload. Set `STARGATE_BENCH_SECONDS=5` and
 `STARGATE_BENCH_WORKERS=16`. Alternate the toggles in the order above without
 rebuilding between runs. Its JSON retains raw probe/sweep intervals for audit.
 
+## Bounded edge store sweep (2026-12-09)
+
+The sweep was compared between the base revision `e1c8e1c` (A) and the bounded
+sweep (B). A walks the map with `retain`, holds each shard's write lock while it
+visits the shard, and recomputes the size of every live entry and hash field. B
+keeps the size estimate as the writes change it, scans each shard under its read
+lock for expirations only, and removes every expired entry or field with its own
+short write lock.
+
+Both are release builds with debug symbols, built in separate target
+directories, and run the same frozen edge test binary with
+`STARGATE_BENCH_FULL_STORE=1`, `STARGATE_BENCH_MANUAL_SWEEP=1`, and
+`STARGATE_BENCH_SWEEP=on`: seven paths for five seconds each with 16 clients,
+after filling the configured 256 MiB budget until `StoreError::Full`. Six A/B
+pairs follow ABBA order and three A/A pairs measure noise in the same quiet
+window. All 18 runs started with one-minute load between 2.83 and 4.00, and
+every request succeeded.
+
+| Sweep | Completed | Median | p99 | Max |
+|:--|--:|--:|--:|--:|
+| A, before | 432 | 51.43 ms | 54.45 ms | 72.67 ms |
+| B, after | 216 | 49.71 ms | 53.69 ms | 55.14 ms |
+
+The wall duration barely changes: the remaining cost is walking the map, not the
+size arithmetic. What changes is how the walk holds the locks, and that shows in
+the requests. The `session` path, which the previous comparison flagged as worse
+in all six pairs (+5.75% median p99), no longer regresses: its median p99 delta
+is **−0.67%** and only three of six pairs are worse. Requests that overlap a
+sweep improve from a median per-run p99 of **1.317 to 1.155 ms** on `session`,
+**1.445 to 1.254 ms** on `oauth`, and **1.125 to 1.051 ms** on `api_key`.
+
+| Path | A p99 ms | B p99 ms | Paired p99 delta | A/A p99 noise max | Paired throughput delta | p99 regression rule |
+|:--|--:|--:|--:|--:|--:|:--|
+| anonymous | 0.6085 | 0.6019 | −0.93% | 2.34% | +1.89% | not detected |
+| api_key | 0.7043 | 0.7128 | +1.79% | 0.75% | +0.48% | yes |
+| session | 0.8015 | 0.7998 | −0.67% | 2.15% | +0.88% | not detected |
+| oauth | 0.9065 | 0.8930 | −1.21% | 2.05% | +1.03% | not detected |
+| rate_limit | 0.6660 | 0.6641 | −0.02% | 1.26% | +1.11% | not detected |
+| quota | 0.6671 | 0.6693 | −0.24% | 4.96% | +0.83% | not detected |
+| durable_quota | 1.0314 | 1.0247 | −0.58% | 1.68% | −0.64% | not detected |
+
+Paired deltas are medians of `(B/A − 1) × 100`; noise is the largest absolute
+A/A delta for that path. The rule flags a regression when the median worsening
+exceeds A/A noise, or every one of the six A/B pairs worsens. Six paths meet
+neither rule. `api_key` is the exception: its median +1.79% (about 9 µs) exceeds
+the 0.75% A/A noise, and four of six pairs are worse, while its overlapping
+requests improve. That residual is consistent with writers waiting behind the
+scan that now holds a shard's read lock; it is the cost left by the traversal.
+No path meets the throughput-regression rule.
+
+The [complete pair data and starting loads](gateway-profiles/2026-12-09/sweep.json)
+include every pair, raw sweep durations and RSS. The estimate the memory bound
+uses is now maintained by the writes, and no invariant changed: expirations, the
+`noeviction` refusal of new entries, updates of existing entries, transactions
+and accepted revocations behave as before. Removing the remaining sweep cost
+requires not visiting the live entries at all, for example visiting only shards
+whose earliest expiration is due; that is a separate experiment.
+
 ## Sustained bounded work
 
 Fifteen seconds per case, one continuous process:
