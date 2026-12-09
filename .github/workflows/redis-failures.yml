@@ -88,6 +88,14 @@ jobs:
         run: >-
           python3 benches/scripts/redis_failures.py
           --redis-image "$REDIS_IMAGE" --postgres-image "$POSTGRES_IMAGE"
+          --output "$RUNNER_TEMP/redis-failures.json"
+      - name: Upload the failure bench report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: redis-failures
+          path: ${{ runner.temp }}/redis-failures.json
+          if-no-files-found: warn
       - name: Round trip cap check self-test
         run: python3 benches/scripts/test_benchmark_request_paths.py
       - name: Request path Redis round trips
