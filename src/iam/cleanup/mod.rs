@@ -1,6 +1,7 @@
 //! Durable security cleanup after SQL mutations, in both deployment profiles.
 use crate::data::db::service;
 use crate::err::ErrorResponse;
+use db::Timestamp;
 use db::ent::{StoreCleanupAction, StoreCleanupBacklog};
 use db::service::{Service, StoreCleanupClaim};
 use serde::Serialize;
@@ -23,7 +24,7 @@ pub(crate) struct CleanupStatus {
     pub available: bool,
     #[serde(skip)]
     #[schema(ignore)]
-    oldest_pending_at: Option<chrono::DateTime<chrono::Utc>>,
+    oldest_pending_at: Option<Timestamp>,
 }
 
 pub(crate) fn status() -> CleanupStatus {
@@ -32,19 +33,19 @@ pub(crate) fn status() -> CleanupStatus {
     status
 }
 
-fn age(oldest: Option<chrono::DateTime<chrono::Utc>>) -> f64 {
+fn age(oldest: Option<Timestamp>) -> f64 {
     oldest
-        .map(|date| (chrono::Utc::now() - date).num_milliseconds().max(0) as f64 / 1000.0)
+        .map(|date| (Timestamp::now() - date).as_millis().max(0) as f64 / 1000.0)
         .unwrap_or(0.0)
 }
 
 fn sample(backlog: StoreCleanupBacklog) -> CleanupStatus {
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     CleanupStatus {
         pending: backlog.pending.max(0) as u64,
         oldest_pending_age_secs: age(backlog.oldest_pending),
         oldest_pending_at: backlog.oldest_pending,
-        updated_at: Some(now.to_rfc3339()),
+        updated_at: Some(now.to_string()),
         available: true,
     }
 }
@@ -207,7 +208,9 @@ pub(crate) fn spawn() {
             if last_prune.elapsed() >= Duration::from_secs(60) {
                 last_prune = tokio::time::Instant::now();
                 if let Err(error) = db
-                    .prune_store_cleanup(chrono::Utc::now() - chrono::Duration::days(30))
+                    .prune_store_cleanup(
+                        Timestamp::now() - jiff::SignedDuration::from_hours(30 * 24),
+                    )
                     .await
                 {
                     tracing::warn!(%error, "Cannot prune completed store cleanup");

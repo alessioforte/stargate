@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
@@ -338,7 +338,7 @@ impl AuditRequestContext {
 pub struct RawAuditEvent {
     pub event_id: AuditId,
     pub event_version: i32,
-    pub occurred_at: DateTime<Utc>,
+    pub occurred_at: Timestamp,
     pub scope: AuditScopeSelector,
     pub operation_id: Option<AuditId>,
     pub actor: AuditActor,
@@ -438,7 +438,7 @@ impl ValidatedAuditEvent {
 pub struct RawAuditEventBuilder {
     event_id: Option<AuditId>,
     event_version: i32,
-    occurred_at: Option<DateTime<Utc>>,
+    occurred_at: Option<Timestamp>,
     scope: Option<AuditScopeSelector>,
     operation_id: Option<AuditId>,
     actor: Option<AuditActor>,
@@ -488,7 +488,7 @@ impl RawAuditEventBuilder {
         self
     }
 
-    pub fn occurred_at(mut self, occurred_at: DateTime<Utc>) -> Self {
+    pub fn occurred_at(mut self, occurred_at: Timestamp) -> Self {
         self.occurred_at = Some(occurred_at);
         self
     }
@@ -827,7 +827,6 @@ fn validate_serialized_size(value: &Value, field: &str, maximum: usize) -> Audit
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
     use serde_json::json;
 
     use super::*;
@@ -843,14 +842,17 @@ mod tests {
         AuditId::parse(value).expect("test ULID must be valid")
     }
 
+    fn timestamp(value: &str) -> Timestamp {
+        value
+            .parse::<jiff::Timestamp>()
+            .expect("test timestamp must be valid")
+            .into()
+    }
+
     fn valid_builder() -> RawAuditEventBuilder {
         RawAuditEventBuilder::new()
             .event_id(audit_id("01JZ0000000000000000000001"))
-            .occurred_at(
-                Utc.with_ymd_and_hms(2026, 7, 18, 10, 0, 0)
-                    .single()
-                    .expect("test timestamp must be valid"),
-            )
+            .occurred_at(timestamp("2026-07-18T10:00:00Z"))
             .scope(AuditScopeSelector::application())
             .actor(AuditActor::new("user").with_id("user-123"))
             .service(AuditService::stargate())
@@ -926,11 +928,7 @@ mod tests {
     fn audit_builder_rejects_missing_scope() {
         let builder = RawAuditEventBuilder::new()
             .event_id(audit_id("01JZ0000000000000000000001"))
-            .occurred_at(
-                Utc.with_ymd_and_hms(2026, 7, 18, 10, 0, 0)
-                    .single()
-                    .expect("test timestamp must be valid"),
-            )
+            .occurred_at(timestamp("2026-07-18T10:00:00Z"))
             .actor(AuditActor::new("user").with_id("user-123"))
             .service(AuditService::stargate())
             .resource(AuditResource::new("user", "user-123"))

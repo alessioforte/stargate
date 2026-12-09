@@ -135,8 +135,8 @@ fn admin_key_schema(key: db::ent::AdminKey) -> AdminKeySchema {
         permissions,
         allowed_listeners: key.allowed_listeners.map(|names| names.0),
         revoked: key.revoked,
-        created_at: key.created_at.to_rfc3339(),
-        updated_at: key.updated_at.to_rfc3339(),
+        created_at: key.created_at.to_string(),
+        updated_at: key.updated_at.to_string(),
     }
 }
 
@@ -252,8 +252,8 @@ pub async fn create_admin_key(mut req: Request) -> Result<Response, ErrorRespons
         permissions,
         allowed_listeners: admin_key.allowed_listeners.map(|names| names.0),
         revoked: admin_key.revoked,
-        created_at: admin_key.created_at.to_rfc3339(),
-        updated_at: admin_key.updated_at.to_rfc3339(),
+        created_at: admin_key.created_at.to_string(),
+        updated_at: admin_key.updated_at.to_string(),
         api_key: secret,
     };
 

@@ -154,7 +154,7 @@ impl Fixtures {
         .await
         .unwrap();
 
-        let auth_time = chrono::Utc::now().timestamp() as usize;
+        let auth_time = jiff::Timestamp::now().as_second() as usize;
         let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id)
             .await
             .unwrap();

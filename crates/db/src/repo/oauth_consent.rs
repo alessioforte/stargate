@@ -1,6 +1,6 @@
+use crate::Timestamp;
 use crate::ent::OAuthConsent;
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 
 pub const OAUTH_CONSENT: &str = "oauth_consents";
 
@@ -67,7 +67,7 @@ impl OAuthConsentRepository {
         ex: E,
         user_id: &str,
         client_id: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Option<OAuthConsent>>
     where
         E: crate::backend::ReadExecutor<'c>,
@@ -96,7 +96,7 @@ impl OAuthConsentRepository {
         &self,
         ex: E,
         user_id: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Vec<OAuthConsent>>
     where
         E: crate::backend::ReadExecutor<'c>,
@@ -125,7 +125,7 @@ impl OAuthConsentRepository {
         user_id: &str,
         client_id: &str,
     ) -> Result<()> {
-        let now = Utc::now();
+        let now = Timestamp::now();
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {tbl}

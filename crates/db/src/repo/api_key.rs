@@ -1,7 +1,7 @@
 use super::SERVICE_ACCOUNT;
+use crate::Timestamp;
 use crate::ent::{ApiKey, ApiKeyAuth};
 use anyhow::Result;
-use chrono::Utc;
 
 pub const API_KEY: &str = "api_keys";
 pub const USER_API_KEY: &str = "user_api_keys";
@@ -258,7 +258,7 @@ impl ApiKeyRepository {
             user_api_keys = USER_API_KEY
         )))
         .bind(user_id)
-        .bind(Utc::now())
+        .bind(Timestamp::now())
         .fetch_all(&mut **tx)
         .await?;
 
@@ -289,7 +289,7 @@ impl ApiKeyRepository {
         )))
         .bind(user_id)
         .bind(org_id)
-        .bind(Utc::now())
+        .bind(Timestamp::now())
         .fetch_all(&mut **tx)
         .await?;
 
@@ -316,7 +316,7 @@ impl ApiKeyRepository {
             sa_api_keys = SERVICE_ACCOUNT_API_KEY
         )))
         .bind(service_account_id)
-        .bind(Utc::now())
+        .bind(Timestamp::now())
         .fetch_all(&mut **tx)
         .await?;
 
@@ -341,7 +341,7 @@ impl ApiKeyRepository {
             user_api_keys = USER_API_KEY
         )))
         .bind(org_id)
-        .bind(Utc::now())
+        .bind(Timestamp::now())
         .fetch_all(&mut **tx)
         .await?;
 
@@ -361,7 +361,7 @@ impl ApiKeyRepository {
             service_accounts = SERVICE_ACCOUNT
         )))
         .bind(org_id)
-        .bind(Utc::now())
+        .bind(Timestamp::now())
         .fetch_all(&mut **tx)
         .await?;
 
@@ -370,7 +370,7 @@ impl ApiKeyRepository {
     }
 
     pub async fn revoke_by_id(&self, tx: &mut crate::backend::Tx<'_>, id: &str) -> Result<()> {
-        let updated_at = Utc::now();
+        let updated_at = Timestamp::now();
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {api_keys} SET revoked = TRUE, updated_at = $2 WHERE id = $1
@@ -433,7 +433,7 @@ impl ApiKeyRepository {
     }
 
     pub async fn update(&self, tx: &mut crate::backend::Tx<'_>, api_key: ApiKey) -> Result<ApiKey> {
-        let updated_at = Utc::now();
+        let updated_at = Timestamp::now();
         let row = sqlx::query_as::<_, ApiKey>(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {api_keys}

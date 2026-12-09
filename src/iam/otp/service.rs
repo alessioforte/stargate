@@ -155,7 +155,7 @@ pub(crate) async fn complete_passwordless_email_otp(
         return Err(invalid_or_expired_code());
     }
 
-    let auth_time = chrono::Utc::now().timestamp() as usize;
+    let auth_time = jiff::Timestamp::now().as_second() as usize;
     Ok((user, auth_time, generation))
 }
 

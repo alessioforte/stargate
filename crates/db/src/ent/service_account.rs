@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 
 #[derive(sqlx::FromRow, Debug, Clone, Serialize, Deserialize)]
@@ -8,14 +8,14 @@ pub struct ServiceAccount {
     pub name: String,
     pub description: Option<String>,
     pub org_id: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 impl ServiceAccount {
     pub fn new(name: String, description: Option<String>, org_id: Option<String>) -> Self {
         let id = ulid::Ulid::generate().to_string();
-        let now = Utc::now();
+        let now = Timestamp::now();
         ServiceAccount {
             id,
             name,

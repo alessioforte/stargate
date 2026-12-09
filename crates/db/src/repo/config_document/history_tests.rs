@@ -1,6 +1,6 @@
 use super::*;
+use crate::Timestamp;
 use crate::ent::{ConfigSource, config_revision};
-use chrono::Utc;
 
 async fn exercise_history(pool: crate::backend::Pool) {
     // A connection-local table isolates histories from other PostgreSQL tests.
@@ -30,7 +30,7 @@ async fn exercise_history(pool: crate::backend::Pool) {
             .unwrap()
             .is_none()
     );
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut documents = Vec::new();
     for (kind, version, source, content) in [
         (

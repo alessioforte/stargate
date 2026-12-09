@@ -42,7 +42,7 @@ impl Default for AuditStatus {
             oldest_pending_age_secs: 0.0,
             stream_length: None,
             oldest_unconfirmed_age_secs: None,
-            updated_at: chrono::Utc::now().to_rfc3339(),
+            updated_at: jiff::Timestamp::now().to_string(),
         }
     }
 }
@@ -53,5 +53,5 @@ pub fn snapshot() -> AuditStatus {
 pub(super) fn update(status: &AuditStatus) {
     let mut cached = STATUS.write().unwrap_or_else(|e| e.into_inner());
     *cached = status.clone();
-    cached.updated_at = chrono::Utc::now().to_rfc3339();
+    cached.updated_at = jiff::Timestamp::now().to_string();
 }

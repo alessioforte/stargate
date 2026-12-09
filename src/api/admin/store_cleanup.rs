@@ -62,8 +62,8 @@ pub async fn list(req: Request) -> Result<Response, ErrorResponse> {
             id: row.id,
             resource_kind: row.resource_kind,
             resource_id: row.resource_id,
-            created_at: row.created_at.to_rfc3339(),
-            next_attempt_at: row.next_attempt_at.to_rfc3339(),
+            created_at: row.created_at.to_string(),
+            next_attempt_at: row.next_attempt_at.to_string(),
             attempts: row.attempts,
         })
         .collect();

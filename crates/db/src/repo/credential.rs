@@ -1,6 +1,6 @@
+use crate::Timestamp;
 use crate::ent::{Credential, CredentialHistory, CredentialType};
 use anyhow::Result;
-use chrono::Utc;
 
 pub const CREDENTIAL: &str = "credentials";
 pub const CREDENTIAL_HISTORY: &str = "credential_history";
@@ -83,7 +83,7 @@ impl CredentialRepository {
         user_id: &str,
         new_password: &str,
     ) -> Result<Credential> {
-        let updated_at = Utc::now();
+        let updated_at = Timestamp::now();
         let row = sqlx::query_as::<_, Credential>(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {credentials}

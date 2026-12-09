@@ -1,5 +1,5 @@
 use super::user::User;
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -10,14 +10,14 @@ pub struct Organization {
     pub name: String,
     pub description: Option<String>,
     pub attrs: Value,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 impl Organization {
     pub fn new(name: String, description: Option<String>) -> Self {
         let id = ulid::Ulid::generate().to_string();
-        let now = Utc::now();
+        let now = Timestamp::now();
         Organization {
             id,
             name,
@@ -55,7 +55,7 @@ pub struct OrgMembership {
     #[serde(flatten)]
     pub organization: Organization,
     pub role: String,
-    pub member_since: DateTime<Utc>,
+    pub member_since: Timestamp,
 }
 
 /// A user belonging to an organization, with the membership metadata.
@@ -66,5 +66,5 @@ pub struct OrgMember {
     #[serde(flatten)]
     pub user: User,
     pub role: String,
-    pub member_since: DateTime<Utc>,
+    pub member_since: Timestamp,
 }

@@ -310,7 +310,7 @@ pub(crate) async fn start_federated_session(
     user: db::ent::User,
 ) -> Result<IssuedSession, ErrorResponse> {
     let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id).await?;
-    let auth_time = chrono::Utc::now().timestamp() as usize;
+    let auth_time = jiff::Timestamp::now().as_second() as usize;
     start_user_session(
         user,
         auth_time,

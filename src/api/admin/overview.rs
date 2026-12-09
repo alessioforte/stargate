@@ -3,7 +3,7 @@ use crate::err::ErrorResponse;
 use crate::gate::Gate;
 use axum::Json;
 use axum::extract::Request;
-use chrono::Utc;
+use jiff::Timestamp;
 use serde::Serialize;
 use std::sync::Arc;
 use utoipa::ToSchema;
@@ -111,7 +111,7 @@ pub async fn get_admin_overview(req: Request) -> Result<Json<AdminOverview>, Err
     let policies = gate.policy_snapshot.load();
 
     Ok(Json(AdminOverview {
-        generated_at: Utc::now().to_rfc3339(),
+        generated_at: Timestamp::now().to_string(),
         resources: AdminResourceOverview {
             users: ResourceCount {
                 total: stats.users_total,
@@ -135,9 +135,7 @@ pub async fn get_admin_overview(req: Request) -> Result<Json<AdminOverview>, Err
         audit: AuditOverview {
             mode: crate::aud::delivery_mode(),
             pending: stats.audit_pending,
-            oldest_pending_at: stats
-                .audit_oldest_pending_at
-                .map(|value| value.to_rfc3339()),
+            oldest_pending_at: stats.audit_oldest_pending_at.map(|value| value.to_string()),
         },
         gateway: GatewayOverview {
             config_version: runtime.version,

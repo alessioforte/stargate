@@ -133,7 +133,7 @@ fn delegated_token(user: &User, sid: Option<&str>) -> String {
 async fn start_session(user: &User, org_id: Option<&str>) -> (String, String, String, String) {
     let native = issuance::start_user_session(
         user.clone(),
-        chrono::Utc::now().timestamp() as usize,
+        jiff::Timestamp::now().as_second() as usize,
         org_id,
         vec!["pwd".into()],
         &login_generation(user).await,

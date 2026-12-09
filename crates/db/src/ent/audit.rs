@@ -1,6 +1,6 @@
 use std::fmt;
 
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 
 use super::{
     AuditActor, AuditId, AuditRequestContext, AuditScopeSelector, AuditService,
@@ -326,7 +326,7 @@ impl TrustedAuditContext {
     /// Seed a raw-event builder exclusively from the trusted actor, scope, and
     /// request facts. Producers still provide their semantic action, resource,
     /// safe snapshots, and metadata.
-    pub fn raw_event_builder(&self, occurred_at: DateTime<Utc>) -> RawAuditEventBuilder {
+    pub fn raw_event_builder(&self, occurred_at: Timestamp) -> RawAuditEventBuilder {
         let mut builder = RawAuditEventBuilder::new()
             .event_id(AuditId::new())
             .occurred_at(occurred_at)

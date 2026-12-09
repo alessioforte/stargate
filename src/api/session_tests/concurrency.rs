@@ -64,7 +64,7 @@ async fn registration_races(router: &Router, admin: (&str, &str)) {
     let pause = Pause::new(Stage::Registration);
     let login = pause.scope(issuance::start_user_session(
         user.clone(),
-        chrono::Utc::now().timestamp() as usize,
+        jiff::Timestamp::now().as_second() as usize,
         Some(&org.id),
         vec!["pwd".into()],
         &generation,
@@ -214,7 +214,7 @@ async fn renewed_during_publication(router: &Router, admin: (&str, &str)) {
                 .expires_at_unix
                 > original_expiry
         );
-        while chrono::Utc::now().timestamp() < original_expiry as i64 {
+        while jiff::Timestamp::now().as_second() < original_expiry as i64 {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         pause.resume();
@@ -313,7 +313,7 @@ async fn revocation_during_registration() {
     let pause = Pause::new(Stage::Indexed);
     let login = pause.scope(issuance::start_user_session(
         user.clone(),
-        chrono::Utc::now().timestamp() as usize,
+        jiff::Timestamp::now().as_second() as usize,
         None,
         vec!["pwd".into()],
         &generation,
