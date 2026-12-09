@@ -279,9 +279,20 @@ class SentinelPromotion:
         try:
             with reader:
                 while not self.stopped.is_set():
-                    fields = self.fields(self.command(sock, reader, "SENTINEL", "master", "sessions"))
                     address = self.command(sock, reader, "SENTINEL", "get-master-addr-by-name", "sessions")
                     now = time.monotonic()
+                    with self.lock:
+                        if address and int(address[1]) == self.primary and port not in self.seen:
+                            self.seen[port] = now
+                            self.announced.set()
+                    # Bracket SENTINEL master between two address reads, as the
+                    # client does: a promotion between them would otherwise mix
+                    # the previous epoch with the new address in one sample.
+                    fields = self.fields(self.command(sock, reader, "SENTINEL", "master", "sessions"))
+                    checked = self.command(sock, reader, "SENTINEL", "get-master-addr-by-name", "sessions")
+                    if checked != address:
+                        self.stopped.wait(0.01)
+                        continue
                     epoch = int(fields["config-epoch"])
                     observed = (epoch, (address[0].decode(), int(address[1])) if address else None)
                     with self.lock:
@@ -296,9 +307,6 @@ class SentinelPromotion:
                                 "epoch": epoch,
                                 "address": list(observed[1]) if observed[1] else None,
                             })
-                        if address and int(address[1]) == self.primary and port not in self.seen:
-                            self.seen[port] = now
-                            self.announced.set()
                     self.stopped.wait(0.01)
         except (OSError, ValueError, KeyError) as error:
             with self.lock:
