@@ -162,6 +162,34 @@ fn env_date_and_time_are_typed() {
 }
 
 #[test]
+fn env_values_use_the_literal_grammar() {
+    let subject = user_subject(None, None);
+    let free_text = Env {
+        date: "2026-01-05T10:30".into(),
+        time: "10".into(),
+        ..Default::default()
+    };
+    let context = create_context(&subject, &free_text);
+    assert!(matches!(
+        context.get("env.date"),
+        Some(ace::Value::String(_))
+    ));
+    assert!(matches!(
+        context.get("env.time"),
+        Some(ace::Value::String(_))
+    ));
+
+    let short_fields = Env {
+        date: "2026-1-5".into(),
+        time: "9:5".into(),
+        ..Default::default()
+    };
+    let context = create_context(&subject, &short_fields);
+    assert!(matches!(context.get("env.date"), Some(ace::Value::Date(_))));
+    assert!(matches!(context.get("env.time"), Some(ace::Value::Time(_))));
+}
+
+#[test]
 fn env_date_time_and_weekday_drive_access_control() {
     let policies = engine(
         r#"ALLOW user FOR "office" WHEN env.date >= 2026-01-01 AND env.time >= "10:00" AND env.day_of_week == "Monday";"#,

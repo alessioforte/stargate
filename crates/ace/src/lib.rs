@@ -340,7 +340,8 @@ impl From<&serde_json::Value> for Value {
     }
 }
 
-pub(crate) fn parse_iso_date(input: &str) -> Option<Date> {
+/// Parses a date literal with the grammar policy conditions accept.
+pub fn parse_iso_date(input: &str) -> Option<Date> {
     let mut rest = input;
     let year = take_year(&mut rest)?;
     expect(&mut rest, '-')?;
@@ -353,7 +354,9 @@ pub(crate) fn parse_iso_date(input: &str) -> Option<Date> {
     civil_date(year, month, day)
 }
 
-pub(crate) fn parse_time_of_day(input: &str) -> Option<Time> {
+/// Parses a time-of-day literal (`HH:MM` or `HH:MM:SS`) with the grammar
+/// policy conditions accept.
+pub fn parse_time_of_day(input: &str) -> Option<Time> {
     for with_seconds in [true, false] {
         let mut rest = input;
         if let Some(time) = take_clock(&mut rest, with_seconds)
@@ -453,7 +456,10 @@ fn parse_rfc3339(input: &str) -> Option<ZonedDateTime> {
         return None;
     }
     let date = civil_date(year, month, day)?;
-    let time = civil_time(hour, minute, second.min(59), nanosecond)?;
+    // Only a leap second is representable; any other out-of-range value is
+    // rejected by `civil_time`, as `take_clock` already does.
+    let second = if second == 60 { 59 } else { second };
+    let time = civil_time(hour, minute, second, nanosecond)?;
     zoned_datetime(date, time, offset_seconds)
 }
 
@@ -489,19 +495,26 @@ fn take_rfc3339_offset(input: &str) -> Option<(i32, &str)> {
     if let Some(rest) = input.strip_prefix(|c| matches!(c, 'Z' | 'z')) {
         return Some((0, rest));
     }
-    take_colon_offset(input)
+    take_colon_offset(input, false)
 }
 
-/// Parses the `±HH:MM` offset the literals accepted, including the form
-/// without seconds.
-fn take_colon_offset(input: &str) -> Option<(i32, &str)> {
-    let negative = match input.as_bytes().first()? {
-        b'+' => false,
-        b'-' => true,
-        _ => return None,
+/// Parses the `±HH:MM` offset the literals accepted. The sign may also be
+/// U+2212, and the form without seconds allows zero or more `:` and
+/// whitespace characters between hours and minutes, as chrono did.
+fn take_colon_offset(input: &str, colon_or_space: bool) -> Option<(i32, &str)> {
+    let (negative, rest) = if let Some(rest) = input.strip_prefix('+') {
+        (false, rest)
+    } else if let Some(rest) = input.strip_prefix('-') {
+        (true, rest)
+    } else {
+        (true, input.strip_prefix('\u{2212}')?)
     };
-    let (hour, rest) = take_raw_digits(&input[1..], 2)?;
-    let rest = rest.strip_prefix(':')?;
+    let (hour, rest) = take_raw_digits(rest, 2)?;
+    let rest = if colon_or_space {
+        rest.trim_start_matches(|c: char| c == ':' || c.is_whitespace())
+    } else {
+        rest.strip_prefix(':')?
+    };
     let (minute, rest) = take_raw_digits(rest, 2)?;
     if hour > 23 || minute > 59 {
         return None;
@@ -527,7 +540,7 @@ fn parse_datetime_without_seconds(input: &str) -> Option<ZonedDateTime> {
     let (offset_seconds, rest) = if let Some(rest) = rest.strip_prefix('Z') {
         (0, rest)
     } else {
-        take_colon_offset(rest)?
+        take_colon_offset(rest, true)?
     };
     if !rest.is_empty() {
         return None;
@@ -1338,11 +1351,35 @@ mod tests {
             parse_time_with_offset("17:00+00:00").unwrap()
         );
         assert!(parse_time_with_offset("09:00+02:00").is_some());
+        assert_eq!(
+            parse_time_with_offset("09:00+0200").unwrap(),
+            parse_time_with_offset("09:00+02:00").unwrap()
+        );
+        assert_eq!(
+            parse_time_with_offset("09:00+02 00").unwrap(),
+            parse_time_with_offset("09:00+02:00").unwrap()
+        );
+        assert_eq!(
+            parse_time_with_offset("09:00+02::00").unwrap(),
+            parse_time_with_offset("09:00+02:00").unwrap()
+        );
+        assert!(parse_time_with_offset("09:00\u{2212}02:00").is_some());
+        assert!(parse_time_with_offset("09:00:60Z").is_some());
 
         assert!(parse_iso_datetime("2026-01-01T09:00:00Z").is_some());
         assert!(parse_iso_datetime("2026-01-01T09:00:00+02:00").is_some());
         assert!(parse_iso_datetime("2026-01-01T09:00+02:00").is_some());
         assert!(parse_iso_datetime("2026-01-01T09:00Z").is_some());
+        assert_eq!(
+            parse_iso_datetime("2026-01-01T09:00+0200").unwrap(),
+            parse_iso_datetime("2026-01-01T09:00+02:00").unwrap()
+        );
+        assert_eq!(
+            parse_iso_datetime("2026-01-01T09:00+02 00").unwrap(),
+            parse_iso_datetime("2026-01-01T09:00+02:00").unwrap()
+        );
+        assert!(parse_iso_datetime("2026-01-01T09:00:00\u{2212}02:00").is_some());
+        assert!(parse_iso_datetime("2026-01-01T09:00\u{2212}02:00").is_some());
         // The RFC 3339 profile accepts a lower-case designator and a space
         // between date and time; they were accepted before and stay so.
         assert!(parse_iso_datetime("2026-01-01t09:00:00z").is_some());
@@ -1361,8 +1398,14 @@ mod tests {
         assert!("2026-01-01T090000Z".parse::<jiff::Timestamp>().is_ok());
         assert!(parse_iso_datetime("2026-01-01T090000Z").is_none());
         assert!(parse_iso_datetime("2026-01-01T09").is_none());
-        assert!(parse_iso_datetime("2026-01-01T09:00+0200").is_none());
         assert!(parse_iso_datetime("2026-01-01T09:00+02").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09:00+24:00").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09:00:00+0200").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09:00:00+02").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09:00:00+24:00").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09:00:61Z").is_none());
+        assert!(parse_iso_datetime("2026-01-01T09:00:99+02:00").is_none());
+        assert!(parse_time_with_offset("09:00:99Z").is_none());
         assert!(parse_iso_datetime("2026-01-01T09:00:00+02:00:30").is_none());
         assert!(parse_iso_datetime("2026-01-01T09:00:00[UTC]").is_none());
         assert!(parse_iso_datetime("2026-01-01 09:00+02:00").is_none());
