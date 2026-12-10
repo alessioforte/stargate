@@ -149,11 +149,10 @@ impl MemoryStore {
     /// the store creates nothing until expiry frees room.
     pub fn absorb(&self, other: &MemoryStore) {
         self.data.clear();
-        self.expiry.clear();
         for entry in other.data.iter() {
-            self.index_add_value(entry.key(), entry.value());
             self.data.insert(entry.key().clone(), entry.value().clone());
         }
+        self.rebuild_expiry_index();
         self.capacity.reset(other.measured_usage());
         self.reset_stats();
         self.sweep();
@@ -2066,7 +2065,8 @@ impl MemoryStore {
         Ok(results)
     }
 
-    /// Removes every due entry and hash field. Returns how many it removed.
+    /// Removes entries and hash fields in due second-wide expiration buckets.
+    /// Returns how many it removed.
     ///
     /// Reads already treat expired entries as missing; the sweep frees the
     /// memory of those nothing reads again, such as the buckets of clients
@@ -2074,9 +2074,14 @@ impl MemoryStore {
     /// only takes deadlines that are due: it never visits a live entry. Each
     /// index lock holds for one bounded batch, and every removal runs under its
     /// own short key lock, so neither the index nor the map blocks requests
-    /// for work proportional to occupancy.
+    /// for work proportional to occupancy. Buckets round up to the next second;
+    /// reads still enforce the exact deadline, and removals recheck it under
+    /// the key lock in case a concurrent writer renewed the entry.
     pub fn sweep(&self) -> usize {
-        let now = now_millis();
+        self.sweep_at(now_millis())
+    }
+
+    fn sweep_at(&self, now: i64) -> usize {
         let mut removed = 0;
         for shard in self.expiry.shards() {
             loop {
@@ -2904,10 +2909,10 @@ mod tests {
         store.hset("only", "field", &"gone", Some(1)).await.unwrap();
         assert_estimate_matches(&store);
 
-        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        let now = store.expiry("expired").unwrap() + 1_000;
         // The expired simple entry, the expired field, and the field that
         // emptied its hash plus the emptied hash itself.
-        assert_eq!(store.sweep(), 4);
+        assert_eq!(store.sweep_at(now), 4);
         assert_estimate_matches(&store);
         assert!(store.get::<String>("live").await.unwrap().is_some());
         assert!(store.get::<String>("expired").await.unwrap().is_none());
@@ -2932,11 +2937,11 @@ mod tests {
             .await
             .unwrap();
         assert!(store.hdel("emptied", "field").await.unwrap());
-        assert_eq!(store.sweep(), 1);
+        assert_eq!(store.sweep_at(now), 1);
         assert!(!store.exists("emptied").await.unwrap());
         assert_estimate_matches(&store);
         // Nothing is left to remove: a further sweep removes nothing.
-        assert_eq!(store.sweep(), 0);
+        assert_eq!(store.sweep_at(now), 0);
         assert_estimate_matches(&store);
     }
 
@@ -2954,13 +2959,13 @@ mod tests {
         store.hset("hash", "field", &2_i64, Some(1)).await.unwrap();
         assert_estimate_matches(&store);
 
-        tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+        let now = store.expiry("simple").unwrap() + 1_000;
         // The simple key, the expired field, and the hash the field emptied.
-        assert_eq!(store.sweep(), 3);
+        assert_eq!(store.sweep_at(now), 3);
         assert!(!store.exists("simple").await.unwrap());
         assert!(!store.exists("hash").await.unwrap());
         assert_estimate_matches(&store);
-        assert_eq!(store.sweep(), 0);
+        assert_eq!(store.sweep_at(now), 0);
     }
 
     #[tokio::test]
@@ -2979,12 +2984,12 @@ mod tests {
         );
         assert_estimate_matches(&store);
 
-        tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+        let now = store.expiry("hash").unwrap() + 1_000;
         // The whole hash expires, not only its short field.
-        assert_eq!(store.sweep(), 1);
+        assert_eq!(store.sweep_at(now), 1);
         assert!(!store.exists("hash").await.unwrap());
         assert_estimate_matches(&store);
-        assert_eq!(store.sweep(), 0);
+        assert_eq!(store.sweep_at(now), 0);
     }
 
     #[tokio::test]
@@ -3023,12 +3028,58 @@ mod tests {
                 .await
                 .unwrap();
         }
-        tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
-        assert_eq!(store.sweep(), 3);
+        let now = store.expiry("gone-0").unwrap() + 1_000;
+        assert_eq!(store.sweep_at(now), 3);
         assert_estimate_matches(&store);
         assert_eq!(store.get_total_keys(), 1_000);
-        assert_eq!(store.sweep(), 0);
+        assert_eq!(store.sweep_at(now), 0);
         assert_estimate_matches(&store);
+    }
+
+    #[tokio::test]
+    async fn the_sweep_rechecks_real_deadlines_after_a_bucket_is_taken() {
+        let store = MemoryStore::new();
+        store.set("renewed", &"value", Some(1)).await.unwrap();
+        store.hset("hash", "field", &1_i64, Some(1)).await.unwrap();
+        let now = store.expiry("renewed").unwrap() + 1_000;
+        // A writer can renew an entry after the sweep took its old bucket.
+        for shard in store.expiry.shards() {
+            let _ = shard.lock().unwrap().take_due(now);
+        }
+        store.set("renewed", &"new", Some(3600)).await.unwrap();
+        store
+            .hset("hash", "field", &2_i64, Some(3600))
+            .await
+            .unwrap();
+        assert!(!store.remove_key_if_expired_at("renewed", now));
+        let entry = store.data.get("hash").unwrap();
+        let StoreValue::Hash(fields, _) = entry.value() else {
+            panic!("expected a hash")
+        };
+        assert!(!store.remove_field_if_expired_at("hash", fields, "field", now));
+        drop(entry);
+        assert_eq!(store.sweep_at(now), 0);
+        assert_estimate_matches(&store);
+        let later = store.expiry("renewed").unwrap() + 1_000;
+        assert_eq!(store.sweep_at(later), 3);
+        assert_eq!(store.used_memory_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn absorb_rebuilds_the_index_for_empty_hashes() {
+        let source = MemoryStore::new();
+        source.hset("empty", "field", &1_i64, None).await.unwrap();
+        assert!(source.hdel("empty", "field").await.unwrap());
+        assert_eq!(source.get_total_keys(), 1);
+        assert!(source.used_memory_bytes() > 0);
+
+        let target = MemoryStore::new();
+        target.absorb(&source);
+        // absorb finishes with a sweep, which must find the snapshot's empty hash.
+        assert_eq!(target.sweep(), 0);
+        assert_eq!(target.get_total_keys(), 0);
+        assert_eq!(target.used_memory_bytes(), 0);
+        assert_estimate_matches(&target);
     }
 
     #[tokio::test]

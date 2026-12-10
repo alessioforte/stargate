@@ -4,7 +4,10 @@
 //! thousands of them and almost all have a deadline, so a scan over the map is
 //! work proportional to occupancy. Instead every write records the new
 //! deadline (and the deadline of every hash field) here, under the entry lock
-//! that made the change, and the sweep pops only deadlines that are due.
+//! that made the change. Deadlines share second-wide buckets to avoid a set
+//! allocation per distinct millisecond. Buckets become due at their upper
+//! boundary, so rounding never expires a live entry early; lazy reads still
+//! enforce the exact millisecond deadline.
 //!
 //! The index is split into shards, hashed by key, so writers spread across
 //! shards and a sweep holds one shard's mutex for a bounded batch of entries
@@ -22,6 +25,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 const SHARDS: usize = 64;
 const BATCH: usize = 128;
 const EMPTY_BATCH: usize = 32;
+
+/// The first whole second at or after a millisecond deadline. Division before
+/// rounding also handles the saturated far-future deadline without overflow.
+fn expiry_second(deadline: i64) -> i64 {
+    deadline.div_euclid(1_000) + i64::from(deadline.rem_euclid(1_000) != 0)
+}
 
 /// Entries whose deadline came due, taken out of the index by one batch.
 #[derive(Debug, Default)]
@@ -42,8 +51,8 @@ impl Due {
 
 #[derive(Debug, Default)]
 pub(super) struct Shard {
-    /// Whole-key deadlines, ordered so the sweep can stop at the first future
-    /// one without walking the rest.
+    /// Whole-key deadlines grouped by second, ordered so the sweep can stop
+    /// at the first future bucket without walking the rest.
     keys: BTreeMap<i64, HashSet<String>>,
     /// Hash-field deadlines, keyed independently of the hash's own deadline.
     fields: BTreeMap<i64, HashSet<(String, String)>>,
@@ -53,6 +62,7 @@ pub(super) struct Shard {
 
 impl Shard {
     fn insert_key(&mut self, deadline: i64, key: &str) {
+        let deadline = expiry_second(deadline);
         self.keys
             .entry(deadline)
             .or_default()
@@ -60,6 +70,7 @@ impl Shard {
     }
 
     fn remove_key(&mut self, deadline: i64, key: &str) {
+        let deadline = expiry_second(deadline);
         if let Some(keys) = self.keys.get_mut(&deadline) {
             keys.remove(key);
             if keys.is_empty() {
@@ -69,6 +80,7 @@ impl Shard {
     }
 
     fn insert_field(&mut self, deadline: i64, key: &str, field: &str) {
+        let deadline = expiry_second(deadline);
         self.fields
             .entry(deadline)
             .or_default()
@@ -76,6 +88,7 @@ impl Shard {
     }
 
     fn remove_field(&mut self, deadline: i64, key: &str, field: &str) {
+        let deadline = expiry_second(deadline);
         if let Some(fields) = self.fields.get_mut(&deadline) {
             fields.remove(&(key.to_owned(), field.to_owned()));
             if fields.is_empty() {
@@ -88,6 +101,7 @@ impl Shard {
     /// loop is bounded by the batch constants, so the caller's lock hold does
     /// not grow with the number of entries that share a deadline.
     pub(super) fn take_due(&mut self, now: i64) -> Due {
+        let now = now.div_euclid(1_000);
         let mut due = Due::default();
 
         while due.empty_hashes.len() < EMPTY_BATCH {
@@ -285,6 +299,53 @@ mod tests {
         assert!(!saw_future);
         // The due keys are all keys but the future one.
         assert_eq!(taken, BATCH * 2 + 5);
+    }
+
+    #[test]
+    fn distinct_milliseconds_share_a_bucket_until_its_upper_boundary() {
+        let mut shard = Shard::default();
+        for deadline in 1_001..=2_000 {
+            shard.insert_key(deadline, &format!("key-{deadline}"));
+            shard.insert_field(deadline, "hash", &format!("field-{deadline}"));
+        }
+        assert_eq!(shard.keys.len(), 1);
+        assert_eq!(shard.fields.len(), 1);
+        assert!(shard.take_due(1_999).is_empty());
+
+        let mut keys = 0;
+        let mut fields = 0;
+        loop {
+            let due = shard.take_due(2_000);
+            if due.is_empty() {
+                break;
+            }
+            assert!(due.keys.len() <= BATCH);
+            assert!(due.fields.len() <= BATCH);
+            keys += due.keys.len();
+            fields += due.fields.len();
+        }
+        assert_eq!(keys, 1_000);
+        assert_eq!(fields, 1_000);
+    }
+
+    #[test]
+    fn rounded_deadlines_support_the_full_millisecond_range() {
+        for deadline in [
+            i64::MIN,
+            -1_001,
+            -1_000,
+            -999,
+            -1,
+            0,
+            1,
+            999,
+            1_000,
+            i64::MAX,
+        ] {
+            let boundary = i128::from(expiry_second(deadline)) * 1_000;
+            let delay = boundary - i128::from(deadline);
+            assert!((0..1_000).contains(&delay));
+        }
     }
 
     #[test]

@@ -159,7 +159,10 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   writes and credited by deletions, transactions settle the bytes `apply`
   actually changed, and a one-second sweep (`MemoryStore::sweep`) takes only due
   deadlines from a sharded expiry index, in bounded batches, without visiting
-  the live entries),
+  the live entries. The index groups deadlines by second, rounding up for sweep
+  eligibility; reads still enforce millisecond deadlines. Rounding adds at most
+  999 ms before the next sweep tick, plus scheduling/processing time. The index
+  is outside the memory estimate; size process memory using `docs/sizing.md`),
   `redis.rs` init/readiness and
   Redis TLS/credential settings (`settings.rs`). Redis uses verified TLS for
   `rediss://`, public roots by default or `REDIS_CA_FILE`, and

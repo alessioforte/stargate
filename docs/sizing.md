@@ -173,9 +173,15 @@ challenges and OAuth flows answer `503`, and new ingress buckets follow
 `on_store_error`; existing sessions and revocations keep working. A rate limit
 in front of Stargate bounds how fast one source fills the store.
 
-The bound is an estimate, not the process's resident memory. Allocator and hash
-table overhead, request buffers and Argon2 work come on top: keep the container
+The bound is an estimate, not the process's resident memory. The expiration
+index is outside that estimate: it owns another copy of each expiring key and,
+for hash-field deadlines, the key and field names. Deadlines share second-wide
+buckets instead of a set per distinct millisecond. Allocator and hash-table
+overhead, request buffers and Argon2 work also come on top: keep the container
 limit well above `STORE_MAX_MEMORY_MB`. The chart's default limit is 1 GiB.
+Rounding delays sweep eligibility by at most 999 ms; reads still enforce the
+exact deadline. The server sweeps every second, so also budget for expired
+state awaiting its next tick and for scheduling, contention and due-batch work.
 
 ## Pod resources and scaling
 

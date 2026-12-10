@@ -187,12 +187,25 @@ let store = MemoryStore::with_config(MemoryStoreConfig::development());
 
 TTL is stored as an absolute deadline in Unix milliseconds (`i64`, from `SystemTime`) alongside each value (and per hash field). Reads treat an expired entry as missing and remove it. The sweep removes the expired entries nothing reads again.
 
-Every write also records the new deadlines (the key's and each hash field's) in a sharded, time-ordered index, under the entry lock that made the change. The sweep takes only deadlines that are due, in bounded batches per index lock; it never walks the live map, so its work follows expirations, not occupancy.
+Every write also records the new deadlines (the key's and each hash field's)
+in a sharded, time-ordered index, under the entry lock that made the change.
+Deadlines share second-wide buckets, due at the first whole second at or after
+the exact deadline. This avoids allocating a set for every distinct
+millisecond. Reads still enforce the exact deadline; every sweep removal
+rechecks it under the entry lock in case a writer renewed the entry.
+
+The sweep takes only due buckets, in bounded batches per index lock; it never
+walks the live map, so its work follows expirations, not occupancy. Rounding
+adds at most 999 ms before an entry becomes eligible for sweeping. With the
+server's one-second cadence, reclamation normally follows within two seconds
+of expiry, plus scheduling, lock contention and time to drain due batches;
+there is no wall-clock bound under arbitrary contention. Restore rebuilds the
+index, including hashes left empty in the snapshot.
 
 ### Sweep and memory bound
 
 ```rust
-// Removes every expired entry and hash field.
+// Removes expired entries and hash fields from due second-wide buckets.
 let removed = store.sweep();
 
 // Sweeps on a blocking thread every interval.
@@ -210,6 +223,12 @@ projection may create, then settles the estimate with the bytes `apply`
 actually added and removed, so a removal that races the projection cannot be
 credited twice. The sweep only subtracts what it removes, so it checks
 expirations without re-measuring the live entries.
+
+The bound excludes the expiration index, allocator and hash-table overhead.
+Each indexed key owns another copy of its name; hash-field deadlines also own
+copies of the key and field names. Grouping by second reduces the number of
+sets but does not make `max_memory_usage` a process-memory cap. Leave room
+above it; see [edge store memory](../../docs/sizing.md#edge-store-memory).
 
 ### Extra operations (not part of the `Store` trait)
 
