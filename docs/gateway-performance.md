@@ -764,6 +764,58 @@ compilation costs and final image sizes before applying the complete selection
 rule. These are measurements of the pinned Linux test workload, rather than a
 performance guarantee for another architecture or deployment.
 
+## Release profile build and image costs (2026-12-10)
+
+This compares the same `643a11f` source and glibc variants as the short
+workloads above: A retains local ThinLTO and sixteen codegen units; B uses
+cross-crate thin LTO and one codegen unit. Both retain unwinding. Rust 1.99.1
+and the Debian bookworm runtime are frozen by image ID, with identical
+application assets and common runtime layers. The builds run natively on
+Linux arm64 in the same Docker Desktop VM. No native amd64 measurement is
+available.
+
+Each observation starts with an empty, separate Cargo target and uses four
+build jobs, a warm registry, `--offline --locked`, and no container network.
+It builds only the cluster server executable and its dependencies, without
+the test executable. Build time includes Docker launch and Cargo compilation;
+runtime image assembly is timed separately. Asset preparation is excluded.
+Docker build cache remains available for the frozen common layers. Image
+size is Docker's logical uncompressed size, including those common layers;
+it is neither compressed transfer size nor unique disk usage.
+
+All eighteen observations completed: six A/B pairs in three ABBA blocks,
+then three A/A pairs in the same quiet window. Starting one-minute loads
+range from 3.064 to 3.977; the runner waited whenever load reached four,
+and no wait reached five minutes. One earlier attempt compiled successfully
+but failed image-tag validation; it was excluded, and the complete sequence
+restarted with fresh targets. Every completed executable has the same SHA-256
+as its previously frozen variant, including across all twelve A builds.
+
+| Metric | A median | B median | Paired change | A/A bound |
+|:--|--:|--:|--:|--:|
+| Server build | 196.215 s | 275.586 s | +40.21% | 1.62% |
+| Runtime image assembly | 0.987 s | 0.841 s | -14.58% | 5.85% |
+| Server ELF | 46.344 MiB | 35.147 MiB | -24.16% | 0.00% |
+| Uncompressed runtime image | 150.969 MiB | 139.773 MiB | -7.42% | 0.00% |
+
+Absolute medians use the six paired observations per arm; changes are medians
+of the six individual percentage differences. A/A bounds are maximum absolute
+paired changes. Lower values improve all four cost metrics. The
+[complete summary](gateway-profiles/2026-12-10/release-profile-costs.json)
+records every observation, starting load, executable hash, pair assignment
+and noise delta. Raw compilation and image-builder logs remain with the
+experiment recordings.
+
+Thin LTO increases build time in all six pairs and beyond the A/A noise
+bound. Its short-load gains therefore carry a measured compilation cost;
+there is no claim of an improvement in every metric. The executable shrinks
+by 11,740,248 bytes, and the image shrinks by the same amount because its
+other layers are fixed. Image assembly is faster in all six pairs, but both
+medians are below one second and exclude asset preparation and network pulls.
+These observations compare release profiles with glibc only. Allocator build
+costs, allocator image sizes and sustained RSS still need their own paired
+measurements before selecting an allocator.
+
 ## Sustained bounded work
 
 Fifteen seconds per case, one continuous process:
