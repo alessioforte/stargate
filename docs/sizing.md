@@ -173,9 +173,54 @@ challenges and OAuth flows answer `503`, and new ingress buckets follow
 `on_store_error`; existing sessions and revocations keep working. A rate limit
 in front of Stargate bounds how fast one source fills the store.
 
-The bound is an estimate, not the process's resident memory. Allocator and hash
-table overhead, request buffers and Argon2 work come on top: keep the container
+The bound is an estimate, not the process's resident memory. The expiration
+index is outside that estimate: it owns another copy of each expiring key and,
+for hash-field deadlines, the key and field names. Deadlines share second-wide
+buckets instead of a set per distinct millisecond. Allocator and hash-table
+overhead, request buffers and Argon2 work also come on top: keep the container
 limit well above `STORE_MAX_MEMORY_MB`. The chart's default limit is 1 GiB.
+Rounding delays sweep eligibility by at most 999 ms; reads still enforce the
+exact deadline. The server sweeps every second, so also budget for expired
+state awaiting its next tick and for scheduling, contention and due-batch work.
+
+The [counting-allocator measurement](gateway-performance.md#memory-outside-the-admission-estimate)
+shows why the index needs a density-specific allowance outside that estimate.
+A counting allocator measured 200,000 ingress-style counters with 47-byte
+keys and a 151 B/key admission estimate. Live heap without expiry is
+177.25 B/key. The same fixture was counted with one shared deadline and with
+1, 10, 100 and 1,000 ms between consecutive deadlines, three repeats per case.
+These are live requested allocation bytes, excluding allocator size-class
+rounding and fragmentation. Rates below count the whole store, across the
+index's 64 shards.
+
+| Deadline spacing | Deadlines/s across the store | Heap B/key | Added index B/key |
+|:--|--:|--:|--:|
+| One shared deadline | — | 257.25 | 79.99 |
+| 1 ms | 1,000 | 272.45 | 95.20 |
+| 10 ms | 100 | 338.23 | 160.98 |
+| 100 ms | 10 | 425.11 | 247.86 |
+| 1,000 ms | 1 | 439.64 | 262.39 |
+
+The **95.20 B/key** value applies to dense deadlines: about **1,000 per
+second**, or 200,000 over 200 seconds, about 15 per second-wide set per shard.
+At 100 per second the index adds 160.98 B/key; at 10 per second it adds
+247.86 B/key, and at one per second it adds 262.39 B/key. Sparse deadlines
+often leave a key in its own set, so grouping by second saves little there.
+
+Ingress buckets renew their TTL on every request and can have dense deadlines
+when many client networks are active. Long-lived session records, refresh
+families and recognized-network entries can instead have sparse deadlines;
+use the sparse rows when sizing that state, rather than a universal 95 B/key
+allowance. Cost also depends on key length. Hash-field indexes own both key
+and field names, so this counter fixture does not bound their per-field cost.
+
+At a full mixed store with a 255.94 MiB estimate, the same-window comparison
+measures median RSS of **410.39 MiB** for the base and **507.09 MiB** for the
+final candidate: RSS/estimate **1.603 → 1.981**, about 96.70 MiB more.
+Whole-process RSS includes the benchmark client and server; 1.981 is an
+observed ratio, not a universal multiplier or a process-memory cap. Budget
+above the store estimate for the index, other live work and allocator state.
+
 
 ## Pod resources and scaling
 

@@ -1,5 +1,6 @@
 mod capacity;
 mod config;
+mod expiry;
 #[cfg(feature = "test-support")]
 pub mod faults;
 #[allow(clippy::module_inception)]
