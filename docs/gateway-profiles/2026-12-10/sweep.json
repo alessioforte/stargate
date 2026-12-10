@@ -6762,22 +6762,78 @@
   ],
   "heap": {
     "candidate_revision": "708b241212d2a465a8c8710a366f3d15cc3f95a3",
-    "binary_sha256": "ba213d4aabf84397a3f3ab682ea95e096ea058938e5c25ddee5f008bdc659f67",
-    "counting": "live Layout bytes requested from System, excluding allocator rounding",
-    "entries": 200000,
-    "heap_bytes_per_key": {
-      "none": 177.2536,
-      "shared": 257.24688,
-      "distinct": 272.4503
+    "binary_sha256": "547133aea6068c898487b33c802f61152378946e20f698407d867c37323ebfd7",
+    "probe_source_sha256": "bb7a4225fe396f326091b7b5079cc6241eb90c173ab86eee62e56cb1703a8ff8",
+    "counting": "live Layout bytes requested from System, excluding allocator rounding and fragmentation",
+    "fixture": {
+      "entries": 200000,
+      "key_bytes": 47,
+      "key_shape": "stargate:v1:{ip:10.NNN.NNN.NNN}:ingress:gateway",
+      "value": "AtomicI64",
+      "estimate_bytes_per_key": 151,
+      "repeats_per_case": 3,
+      "index_shards": 64
     },
-    "index_overhead_bytes_per_key": {
-      "shared": {
-        "median_bytes_per_key": 79.99327999999997,
-        "max_bytes_per_key": 79.99327999999997
+    "cases": {
+      "none": {
+        "mode": "none",
+        "spacing_ms": null,
+        "deadlines_per_second": null,
+        "deadline_span_ms": 0,
+        "heap_bytes_per_key": 177.2536,
+        "added_index_bytes_per_key": 0.0,
+        "added_index_max_bytes_per_key": 0.0,
+        "identical_repeats": true
       },
-      "distinct": {
-        "median_bytes_per_key": 95.19670000000002,
-        "max_bytes_per_key": 95.19670000000002
+      "shared": {
+        "mode": "shared",
+        "spacing_ms": null,
+        "deadlines_per_second": null,
+        "deadline_span_ms": 0,
+        "heap_bytes_per_key": 257.24688,
+        "added_index_bytes_per_key": 79.99327999999997,
+        "added_index_max_bytes_per_key": 79.99327999999997,
+        "identical_repeats": true
+      },
+      "spacing_1_ms": {
+        "mode": "distinct",
+        "spacing_ms": 1,
+        "deadlines_per_second": 1000.0,
+        "deadline_span_ms": 199999,
+        "heap_bytes_per_key": 272.4503,
+        "added_index_bytes_per_key": 95.19670000000002,
+        "added_index_max_bytes_per_key": 95.19670000000002,
+        "identical_repeats": true
+      },
+      "spacing_10_ms": {
+        "mode": "distinct",
+        "spacing_ms": 10,
+        "deadlines_per_second": 100.0,
+        "deadline_span_ms": 1999990,
+        "heap_bytes_per_key": 338.229,
+        "added_index_bytes_per_key": 160.97539999999998,
+        "added_index_max_bytes_per_key": 160.97539999999998,
+        "identical_repeats": true
+      },
+      "spacing_100_ms": {
+        "mode": "distinct",
+        "spacing_ms": 100,
+        "deadlines_per_second": 10.0,
+        "deadline_span_ms": 19999900,
+        "heap_bytes_per_key": 425.10892,
+        "added_index_bytes_per_key": 247.85532,
+        "added_index_max_bytes_per_key": 247.85532,
+        "identical_repeats": true
+      },
+      "spacing_1000_ms": {
+        "mode": "distinct",
+        "spacing_ms": 1000,
+        "deadlines_per_second": 1.0,
+        "deadline_span_ms": 199999000,
+        "heap_bytes_per_key": 439.64116,
+        "added_index_bytes_per_key": 262.38756,
+        "added_index_max_bytes_per_key": 262.38756,
+        "identical_repeats": true
       }
     },
     "runs": [
@@ -6789,8 +6845,9 @@
         "heap_bytes": 35450720,
         "heap_bytes_per_key": 177.2536,
         "mode": "none",
-        "repeat": 1,
-        "load1": 2.58056640625
+        "spacing_ms": null,
+        "case": "none",
+        "repeat": 1
       },
       {
         "deadline_span_ms": 0,
@@ -6800,8 +6857,9 @@
         "heap_bytes": 51449376,
         "heap_bytes_per_key": 257.24688,
         "mode": "shared",
-        "repeat": 1,
-        "load1": 2.58056640625
+        "spacing_ms": null,
+        "case": "shared",
+        "repeat": 1
       },
       {
         "deadline_span_ms": 199999,
@@ -6811,8 +6869,45 @@
         "heap_bytes": 54490060,
         "heap_bytes_per_key": 272.4503,
         "mode": "distinct",
-        "repeat": 1,
-        "load1": 2.58056640625
+        "spacing_ms": 1,
+        "case": "spacing_1_ms",
+        "repeat": 1
+      },
+      {
+        "deadline_span_ms": 1999990,
+        "entries": 200000,
+        "estimated_bytes": 30200000,
+        "estimated_bytes_per_key": 151.0,
+        "heap_bytes": 67645800,
+        "heap_bytes_per_key": 338.229,
+        "mode": "distinct",
+        "spacing_ms": 10,
+        "case": "spacing_10_ms",
+        "repeat": 1
+      },
+      {
+        "deadline_span_ms": 19999900,
+        "entries": 200000,
+        "estimated_bytes": 30200000,
+        "estimated_bytes_per_key": 151.0,
+        "heap_bytes": 85021784,
+        "heap_bytes_per_key": 425.10892,
+        "mode": "distinct",
+        "spacing_ms": 100,
+        "case": "spacing_100_ms",
+        "repeat": 1
+      },
+      {
+        "deadline_span_ms": 199999000,
+        "entries": 200000,
+        "estimated_bytes": 30200000,
+        "estimated_bytes_per_key": 151.0,
+        "heap_bytes": 87928232,
+        "heap_bytes_per_key": 439.64116,
+        "mode": "distinct",
+        "spacing_ms": 1000,
+        "case": "spacing_1000_ms",
+        "repeat": 1
       },
       {
         "deadline_span_ms": 0,
@@ -6822,8 +6917,9 @@
         "heap_bytes": 35450720,
         "heap_bytes_per_key": 177.2536,
         "mode": "none",
-        "repeat": 2,
-        "load1": 2.58056640625
+        "spacing_ms": null,
+        "case": "none",
+        "repeat": 2
       },
       {
         "deadline_span_ms": 0,
@@ -6833,8 +6929,9 @@
         "heap_bytes": 51449376,
         "heap_bytes_per_key": 257.24688,
         "mode": "shared",
-        "repeat": 2,
-        "load1": 2.58056640625
+        "spacing_ms": null,
+        "case": "shared",
+        "repeat": 2
       },
       {
         "deadline_span_ms": 199999,
@@ -6844,8 +6941,45 @@
         "heap_bytes": 54490060,
         "heap_bytes_per_key": 272.4503,
         "mode": "distinct",
-        "repeat": 2,
-        "load1": 2.58056640625
+        "spacing_ms": 1,
+        "case": "spacing_1_ms",
+        "repeat": 2
+      },
+      {
+        "deadline_span_ms": 1999990,
+        "entries": 200000,
+        "estimated_bytes": 30200000,
+        "estimated_bytes_per_key": 151.0,
+        "heap_bytes": 67645800,
+        "heap_bytes_per_key": 338.229,
+        "mode": "distinct",
+        "spacing_ms": 10,
+        "case": "spacing_10_ms",
+        "repeat": 2
+      },
+      {
+        "deadline_span_ms": 19999900,
+        "entries": 200000,
+        "estimated_bytes": 30200000,
+        "estimated_bytes_per_key": 151.0,
+        "heap_bytes": 85021784,
+        "heap_bytes_per_key": 425.10892,
+        "mode": "distinct",
+        "spacing_ms": 100,
+        "case": "spacing_100_ms",
+        "repeat": 2
+      },
+      {
+        "deadline_span_ms": 199999000,
+        "entries": 200000,
+        "estimated_bytes": 30200000,
+        "estimated_bytes_per_key": 151.0,
+        "heap_bytes": 87928232,
+        "heap_bytes_per_key": 439.64116,
+        "mode": "distinct",
+        "spacing_ms": 1000,
+        "case": "spacing_1000_ms",
+        "repeat": 2
       },
       {
         "deadline_span_ms": 0,
@@ -6855,8 +6989,9 @@
         "heap_bytes": 35450720,
         "heap_bytes_per_key": 177.2536,
         "mode": "none",
-        "repeat": 3,
-        "load1": 2.58056640625
+        "spacing_ms": null,
+        "case": "none",
+        "repeat": 3
       },
       {
         "deadline_span_ms": 0,
@@ -6866,8 +7001,9 @@
         "heap_bytes": 51449376,
         "heap_bytes_per_key": 257.24688,
         "mode": "shared",
-        "repeat": 3,
-        "load1": 2.58056640625
+        "spacing_ms": null,
+        "case": "shared",
+        "repeat": 3
       },
       {
         "deadline_span_ms": 199999,
@@ -6877,19 +7013,47 @@
         "heap_bytes": 54490060,
         "heap_bytes_per_key": 272.4503,
         "mode": "distinct",
-        "repeat": 3,
-        "load1": 2.53369140625
+        "spacing_ms": 1,
+        "case": "spacing_1_ms",
+        "repeat": 3
+      },
+      {
+        "deadline_span_ms": 1999990,
+        "entries": 200000,
+        "estimated_bytes": 30200000,
+        "estimated_bytes_per_key": 151.0,
+        "heap_bytes": 67645800,
+        "heap_bytes_per_key": 338.229,
+        "mode": "distinct",
+        "spacing_ms": 10,
+        "case": "spacing_10_ms",
+        "repeat": 3
+      },
+      {
+        "deadline_span_ms": 19999900,
+        "entries": 200000,
+        "estimated_bytes": 30200000,
+        "estimated_bytes_per_key": 151.0,
+        "heap_bytes": 85021784,
+        "heap_bytes_per_key": 425.10892,
+        "mode": "distinct",
+        "spacing_ms": 100,
+        "case": "spacing_100_ms",
+        "repeat": 3
+      },
+      {
+        "deadline_span_ms": 199999000,
+        "entries": 200000,
+        "estimated_bytes": 30200000,
+        "estimated_bytes_per_key": 151.0,
+        "heap_bytes": 87928232,
+        "heap_bytes_per_key": 439.64116,
+        "mode": "distinct",
+        "spacing_ms": 1000,
+        "case": "spacing_1000_ms",
+        "repeat": 3
       }
-    ],
-    "fixture": {
-      "key_bytes": 47,
-      "key_shape": "stargate:v1:{ip:10.NNN.NNN.NNN}:ingress:gateway",
-      "value": "AtomicI64",
-      "deadline_span_ms": 199999,
-      "repeats_per_mode": 3,
-      "estimate_bytes_per_key": 151
-    },
-    "probe_source_sha256": "8c78d0aa4310c2cfa998131dba506985a89157e756b32f3d5add85d261f7b426"
+    ]
   },
   "fixture": {
     "composition": {

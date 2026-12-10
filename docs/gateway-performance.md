@@ -770,23 +770,45 @@ fixture and machine, not deployment latency guarantees.
 
 ### Memory outside the admission estimate
 
-The expiration index remains outside `STORE_MAX_MEMORY_MB`. A counting
-allocator measured live bytes requested from `System` for 200,000 ingress-style
-counter keys, with three repeats of each case. Each key is 47 bytes and each
-value is an `AtomicI64`; the admission estimate is 151 B/key in all cases.
-The distinct deadlines span 199,999 ms, one per key. Counts include the map,
-values and index, excluding allocator size-class rounding and fragmentation.
+The expiration index remains outside `STORE_MAX_MEMORY_MB`. Its cost depends
+on how many deadlines share a second in the same shard, not merely on whether
+each deadline is distinct. The deterministic allocation count below extends
+the heap fixture without changing the store code or repeating the latency
+window.
 
-| Counter fixture | Heap B/key | Added index B/key |
-|:--|--:|--:|
-| No expiry | 177.25 | 0.00 |
-| One shared deadline | 257.25 | 79.99 |
-| Distinct millisecond deadlines | 272.45 | 95.20 |
+A counting allocator measured 200,000 ingress-style counters with 47-byte
+keys and a 151 B/key admission estimate. Live heap without expiry is
+177.25 B/key. The same fixture was counted with one shared deadline and with
+1, 10, 100 and 1,000 ms between consecutive deadlines, three repeats per case.
+These are live requested allocation bytes, excluding allocator size-class
+rounding and fragmentation. Rates below count the whole store, across the
+index's 64 shards.
 
-All three repeats gave the same counts; the distinct-deadline overhead is
-95.20 B/key, below 100 B/key for this fixture. Cost depends on key length and
-deadline distribution. Hash-field indexes also own both key and field names;
-the counter numbers are not a bound for those entries.
+| Deadline spacing | Deadlines/s across the store | Heap B/key | Added index B/key |
+|:--|--:|--:|--:|
+| One shared deadline | — | 257.25 | 79.99 |
+| 1 ms | 1,000 | 272.45 | 95.20 |
+| 10 ms | 100 | 338.23 | 160.98 |
+| 100 ms | 10 | 425.11 | 247.86 |
+| 1,000 ms | 1 | 439.64 | 262.39 |
+
+All three repeats gave identical counts in each case. The one-millisecond
+case spans 199,999 ms; the other cases space the same keys 10, 100 or 1,000 ms
+apart, leaving the admission estimate unchanged. The dense case adds less
+than 100 B/key; that threshold does not hold for sparse deadlines.
+
+The **95.20 B/key** value applies to dense deadlines: about **1,000 per
+second**, or 200,000 over 200 seconds, about 15 per second-wide set per shard.
+At 100 per second the index adds 160.98 B/key; at 10 per second it adds
+247.86 B/key, and at one per second it adds 262.39 B/key. Sparse deadlines
+often leave a key in its own set, so grouping by second saves little there.
+
+Ingress buckets renew their TTL on every request and can have dense deadlines
+when many client networks are active. Long-lived session records, refresh
+families and recognized-network entries can instead have sparse deadlines;
+use the sparse rows when sizing that state, rather than a universal 95 B/key
+allowance. Cost also depends on key length. Hash-field indexes own both key
+and field names, so this counter fixture does not bound their per-field cost.
 
 In the mixed full-store workload, median whole-process RSS after filling
 rises from **410.39 MiB** (A) to **507.09 MiB** (B), about

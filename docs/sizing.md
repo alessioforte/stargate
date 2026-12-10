@@ -155,7 +155,7 @@ bound counts the store's estimate of each entry, its map slot, key and value:
 
 | Entry | Estimated bytes | Entries per MiB |
 | --- | ---: | ---: |
-| Ingress bucket, example with a 47-byte key | 151 | about 6,900 |
+| Ingress bucket, IPv4 address or IPv6 /64 | 156–163 | about 6,500 |
 | Password attempt counter, unknown identifier | 231–249 | about 4,300 |
 
 Sessions and OAuth records weigh about their MessagePack size from the Redis table
@@ -184,12 +184,35 @@ exact deadline. The server sweeps every second, so also budget for expired
 state awaiting its next tick and for scheduling, contention and due-batch work.
 
 The [counting-allocator measurement](gateway-performance.md#memory-outside-the-admission-estimate)
-on 200,000 ingress-style counters (47-byte keys, 151 B/key admission estimate)
-uses 177.25 B/key of heap without expiry, 257.25 B/key with one shared deadline
-and 272.45 B/key with deadlines distinct at the millisecond. The index adds
-**79.99 B/key** with shared expiry and **95.20 B/key** with distinct expiry.
-These are live requested allocation bytes, excluding allocator rounding and
-fragmentation; longer keys and hash-field deadlines have different costs.
+shows why the index needs a density-specific allowance outside that estimate.
+A counting allocator measured 200,000 ingress-style counters with 47-byte
+keys and a 151 B/key admission estimate. Live heap without expiry is
+177.25 B/key. The same fixture was counted with one shared deadline and with
+1, 10, 100 and 1,000 ms between consecutive deadlines, three repeats per case.
+These are live requested allocation bytes, excluding allocator size-class
+rounding and fragmentation. Rates below count the whole store, across the
+index's 64 shards.
+
+| Deadline spacing | Deadlines/s across the store | Heap B/key | Added index B/key |
+|:--|--:|--:|--:|
+| One shared deadline | — | 257.25 | 79.99 |
+| 1 ms | 1,000 | 272.45 | 95.20 |
+| 10 ms | 100 | 338.23 | 160.98 |
+| 100 ms | 10 | 425.11 | 247.86 |
+| 1,000 ms | 1 | 439.64 | 262.39 |
+
+The **95.20 B/key** value applies to dense deadlines: about **1,000 per
+second**, or 200,000 over 200 seconds, about 15 per second-wide set per shard.
+At 100 per second the index adds 160.98 B/key; at 10 per second it adds
+247.86 B/key, and at one per second it adds 262.39 B/key. Sparse deadlines
+often leave a key in its own set, so grouping by second saves little there.
+
+Ingress buckets renew their TTL on every request and can have dense deadlines
+when many client networks are active. Long-lived session records, refresh
+families and recognized-network entries can instead have sparse deadlines;
+use the sparse rows when sizing that state, rather than a universal 95 B/key
+allowance. Cost also depends on key length. Hash-field indexes own both key
+and field names, so this counter fixture does not bound their per-field cost.
 
 At a full mixed store with a 255.94 MiB estimate, the same-window comparison
 measures median RSS of **410.39 MiB** for the base and **507.09 MiB** for the
