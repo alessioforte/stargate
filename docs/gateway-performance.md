@@ -816,6 +816,56 @@ These observations compare release profiles with glibc only. Allocator build
 costs, allocator image sizes and sustained RSS still need their own paired
 measurements before selecting an allocator.
 
+## Mimalloc build and image costs (2026-12-10)
+
+A is glibc and B is ordinary mimalloc, using the same pinned source, compiler,
+runtime and native Linux arm64 setup as above. Both arms enable thin LTO and
+one codegen unit, with unwinding retained. B adds `allocator-mimalloc` to the
+cluster build; its locked versions remain `mimalloc 0.1.52` and
+`libmimalloc-sys 0.1.49`, with native mimalloc 3.3.2 and secure mode disabled.
+Only the Rust global allocator changes; native libraries keep their existing
+allocation paths.
+
+All eighteen observations completed in a separate quiet window: six A/B
+pairs in three ABBA blocks, then three A/A pairs using glibc. Starting
+one-minute loads range from 3.184 to 3.979. Initial load was above four, so
+the runner waited before starting; no preflight wait reached five minutes.
+Every observation again uses an empty separate Cargo target, four jobs, a
+warm registry, offline locked dependencies and no container network. Runtime
+image assets and common layers remain frozen. Build and image assembly have
+the separate timing scopes described above; image sizes are uncompressed
+logical sizes.
+
+| Metric | A median | B median | Paired change | A/A bound |
+|:--|--:|--:|--:|--:|
+| Server build | 271.513 s | 270.651 s | +0.74% | 0.94% |
+| Runtime image assembly | 0.904 s | 0.874 s | -3.41% | 25.42% |
+| Server ELF | 35.147 MiB | 35.447 MiB | +0.85% | 0.00% |
+| Uncompressed runtime image | 139.773 MiB | 140.072 MiB | +0.21% | 0.00% |
+
+Absolute medians and median paired changes are distinct statistics: the
+slightly lower absolute B build median does not mean its paired change is
+negative. Build time has mixed pair directions and its median increase stays
+inside the A/A bound. Subsecond image-assembly changes also stay inside their
+noise bound, with mixed pair directions; these runs establish no assembly
+speed improvement.
+
+Mimalloc adds 313,808 bytes to both the executable and the runtime image.
+Both size metrics worsen in all six pairs against a zero A/A bound. These
+are measured cost regressions under the same regression rule, so ordinary
+mimalloc does not satisfy the allocator selection condition requiring no
+regression in the other measurements. Its previously recorded request-path
+gains do not remove these costs. Jemalloc costs and sustained RSS remain
+unmeasured here; no final allocator choice is made from this comparison.
+
+[The complete summary](gateway-profiles/2026-12-10/mimalloc-costs.json)
+contains every observation, starting load, executable hash, pair assignment
+and noise delta. All glibc executables match their frozen artifact hash.
+The native mimalloc startup banner embeds compilation date and time, and
+candidate hashes differ across fresh builds. Fixed source and build inputs,
+plus identical candidate sizes, are verified; byte-for-byte candidate
+reproducibility is not claimed. Raw logs remain with the experiment recordings.
+
 ## Sustained bounded work
 
 Fifteen seconds per case, one continuous process:
