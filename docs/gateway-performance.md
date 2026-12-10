@@ -707,96 +707,126 @@ as the request-path workload. Set `STARGATE_BENCH_SECONDS=5` and
 `STARGATE_BENCH_WORKERS=16`. Alternate the toggles in the order above without
 rebuilding between runs. Its JSON retains raw probe/sweep intervals for audit.
 
-## Bounded edge store sweep (2026-12-09)
+## Bounded edge store sweep (2026-12-10)
 
-The sweep was compared in three variants. A is the base `f0d1a8a`: it walks the
-map, holds each shard's write lock while it recomputes the size of every live
-entry and hash field, and removes what expired. B is the candidate `99a229e`:
-every write records the key's deadline and each hash field's deadline in a
-sharded, time-ordered index, the sweep takes only deadlines that are due in
-bounded batches per index lock, and it removes each entry or field under its
-own short lock. C is the same B binary with `STARGATE_BENCH_SWEEP=off`, so B
-against C isolates the runtime cost of the sweep itself: the index accounting
-is present in both binaries and only the sweep changes.
+The final candidate `708b241` was compared with the unmodified base `f0d1a8a`
+(A, `main`). A scans the map and holds each shard's write lock while removing
+expired entries and recomputing every retained value's size. B maintains the
+estimate on writes and records deadlines in a sharded, ordered index. Nearby
+millisecond deadlines share a second-wide bucket, reducing the number of
+allocated sets. The sweep takes due buckets in bounded batches per index lock,
+then rechecks each real deadline under the entry lock before removal.
 
-Every filler entry has a deadline, as session, OTP and rate-limit keys do in a
-running store. Half the simple values are 64-byte strings and a quarter are
-1024-byte strings, all with a twelve-hour deadline; a quarter are four-field
-hashes with four 32-byte fields on the same long deadline; one in 128 hashes
-has fields whose deadlines are staggered from ten to forty-nine seconds. The
-store fills the configured 256 MiB budget until `StoreError::Full`, then frees
-and recounts only 64 KiB for traffic-key recreation.
+Rounding makes a bucket due at the first whole second at or after the exact
+deadline. It adds at most 999 ms before sweep eligibility, followed by the
+server's one-second tick and scheduling, contention and due-batch processing.
+Reads still enforce the exact millisecond deadline. Restore rebuilds the index
+including empty hashes, which its final sweep removes. Transactions settle the
+estimate from the bytes their writes actually add and remove; concurrent
+expiration removals cannot credit the same bytes twice.
 
-Eighteen A/B runs (six pairs in ABBA order and three A/A noise pairs) and
-eighteen B/C runs (six pairs in BCCB order and three C/C noise pairs) ran in
-one quiet window. Each process runs seven paths for five seconds with sixteen
-clients. All 36 processes started with one-minute load between 2.92 and 3.95,
-and every request succeeded. Both binaries are release builds with debug
-symbols, built in separate target directories; C reuses B's binary and differs
-only in the diagnostic sweep toggle.
+Eighteen runs completed in one quiet window: six A/B pairs in ABBA order and
+three A/A noise pairs, seven paths, sixteen clients, five seconds per path,
+256 MiB store budget. All processes started with load1 between 3.06 and 3.92,
+no containers were active, and every request succeeded. The runner waited for
+load1 below 4 between processes when needed. Both binaries are release builds
+with debug symbols from separate target directories.
+
+Both fixtures have the same value mix: 50% 64-byte strings, 25% 1024-byte
+strings and 25% four-field hashes with 32-byte strings. The unmodified base's
+filler has no expiry. Every B filler has a twelve-hour deadline, except one in
+128 hashes with fields staggered from ten to forty-nine seconds after filling,
+as in the preceding A/B series. Each fills the budget until `StoreError::Full`
+and frees only 64 KiB for traffic-key recreation. This comparison includes
+both the new index and its write-side work with TTL-bearing filler; it is not
+a same-binary sweep-on/off comparison of the final candidate.
 
 | Sweep | Completed | Median | p99 | Max |
 |:--|--:|--:|--:|--:|
-| A, before | 432 | 49.36 ms | 59.50 ms | 64.39 ms |
-| B, after | 216 | 0.43 ms | 0.65 ms | 0.91 ms |
+| A, main | 432 | 50.31 ms | 55.88 ms | 82.37 ms |
+| B, final candidate | 216 | 0.44 ms | 0.73 ms | 0.91 ms |
 
-A ran twelve times in the A/B set and B six, so the completed counts differ by
-the number of runs, not by a different cadence; each run still sweeps once per
-second for its 36-second workload. The median duration falls by a factor of
-about 115 and the maximum from 64.39 to 0.91 ms: the sweep now follows
-expirations instead of occupancy.
+A runs twelve times including noise controls, B six; each process sweeps once
+per second during its 36-second workload. The median duration falls from
+50.31 to 0.44 ms, about 115-fold.
 
-| Path | A p99 ms | B p99 ms | Paired p99 delta | A/A p99 noise max | Paired throughput delta | A/A throughput noise max | p99 regression rule |
+| Path | A p99 ms | B p99 ms | Paired p99 delta | A/A p99 noise max | Paired throughput delta | A/A throughput noise max | Regression rule |
 |:--|--:|--:|--:|--:|--:|--:|:--|
-| anonymous | 0.6108 | 0.6027 | −1.00% | 2.40% | +0.24% | 1.08% | not detected |
-| api_key | 0.7151 | 0.6992 | +0.58% | 4.55% | −1.36% | 1.67% | not detected |
-| session | 0.8217 | 0.7890 | −1.38% | 3.64% | −0.12% | 1.72% | not detected |
-| oauth | 0.8381 | 0.8100 | −1.82% | 3.24% | +0.03% | 2.02% | not detected |
-| rate_limit | 0.6640 | 0.6541 | −1.72% | 3.95% | +0.57% | 0.73% | not detected |
-| quota | 0.6647 | 0.6529 | −1.28% | 5.75% | −0.29% | 2.64% | not detected |
-| durable_quota | 1.0345 | 1.0344 | −1.02% | 0.49% | −1.40% | 2.46% | not detected |
+| anonymous | 0.6373 | 0.6186 | -2.79% | 3.65% | +2.62% | 2.19% | not detected |
+| api_key | 0.7618 | 0.7208 | -6.10% | 5.66% | +2.28% | 2.32% | not detected |
+| session | 0.8614 | 0.8025 | -6.63% | 6.26% | +3.84% | 3.57% | not detected |
+| oauth | 0.9009 | 0.8235 | -8.23% | 5.60% | +4.07% | 1.45% | not detected |
+| rate_limit | 0.7085 | 0.6679 | -5.25% | 3.49% | +3.47% | 3.04% | not detected |
+| quota | 0.7108 | 0.6706 | -5.29% | 3.51% | +3.27% | 2.98% | not detected |
+| durable_quota | 1.0389 | 1.0255 | -2.51% | 3.80% | +2.61% | 1.72% | not detected |
 
-| Path | B p99 ms | C p99 ms | Paired p99 delta, B vs C | C/C p99 noise max | Paired throughput delta | C/C throughput noise max | p99 regression rule |
-|:--|--:|--:|--:|--:|--:|--:|:--|
-| anonymous | 0.5986 | 0.6074 | −0.90% | 1.42% | +1.26% | 1.36% | not detected |
-| api_key | 0.7048 | 0.6969 | −1.26% | 3.26% | −0.20% | 0.36% | not detected |
-| session | 0.7920 | 0.7934 | −0.87% | 2.74% | −0.47% | 1.60% | not detected |
-| oauth | 0.7980 | 0.8196 | −4.53% | 0.81% | +1.05% | 3.01% | not detected |
-| rate_limit | 0.6443 | 0.6606 | −2.75% | 6.90% | +1.19% | 7.93% | not detected |
-| quota | 0.6427 | 0.6628 | −3.11% | 2.07% | +1.17% | 2.01% | not detected |
-| durable_quota | 1.0207 | 1.0245 | −0.22% | 0.91% | −0.61% | 2.26% | not detected |
+Paired deltas are medians of per-pair percentage changes, B relative to A;
+noise is the largest absolute A/A delta for that path. A regression means
+median worsening beyond that noise or worsening in all six A/B pairs. No path
+meets either the p99 or throughput rule. The p99 decrease exceeds A/A noise on
+`api_key`, `session`, `oauth`, `rate_limit` and `quota`; `anonymous` and
+`durable_quota` remain inside their noise. These are measurements of this
+fixture and machine, not deployment latency guarantees.
 
-Paired deltas are medians of the per-pair percentage changes; noise is the
-largest absolute same-side delta for that path. In the A/B table a negative
-p99 delta means B is lower than A. In the B/C table the sign is candidate
-against control: a negative p99 delta means B is lower than C, so all negative
-values are improvements or parity. The rule flags a regression when the median
-worsening exceeds the same-side noise, or when every one of the six pairs
-worsens; no path meets it in either comparison. The B/C noise for `oauth` is
-small (0.81%), and B's p99 is 4.53% lower than C's there; `quota` is 3.11%
-lower, beyond its 2.07% C/C noise, and `rate_limit` is 2.75% lower, inside its
-6.90% C/C noise. No path meets the throughput rule.
+### Memory outside the admission estimate
 
-The A/B comparison includes the write-side index cost, because A has no index.
-Even so, B's median p99 is lower on six of the seven paths, and the only
-positive paired median (`api_key`, +0.58%) is well inside its 4.55% A/A noise.
-Requests whose measured lifetime overlaps a sweep improve: the median per-run
-p99 of the overlap subset falls from 1.298 to 0.854 ms on `session`, from
-1.355 to 0.814 ms on `oauth`, from 1.106 to 0.708 ms on `api_key`, and from
-1.220 to 0.920 ms on `durable_quota`. The B/C comparison is the direct test of
-the sweep's cost: with the same binary and the same write index, turning the
-sweep on never raises a path's p99 beyond the C/C noise and lowers `oauth`
-and `quota` beyond it.
+The expiration index remains outside `STORE_MAX_MEMORY_MB`. A counting
+allocator measured live bytes requested from `System` for 200,000 ingress-style
+counter keys, with three repeats of each case. Each key is 47 bytes and each
+value is an `AtomicI64`; the admission estimate is 151 B/key in all cases.
+The distinct deadlines span 199,999 ms, one per key. Counts include the map,
+values and index, excluding allocator size-class rounding and fragmentation.
 
-The estimate the memory bound uses is now maintained by the writes, and a
-transaction settles it from the bytes `apply` actually added and removed after
-reserving only the projection's upper bound for admission; a concurrent
-expiry removal cannot be credited twice. The sweep's index is part of that
-write path, so the B/C control also contains its cost. Expirations,
-`noeviction`, updates of existing entries, transactions and accepted
-revocations keep their contracts. Restore paths rebuild the index once on
-load. The [complete pair data, starting loads, per-run sweep durations and RSS](gateway-profiles/2026-12-09/sweep.json)
-carry A, B and C for both comparisons and the full candidate revision.
+| Counter fixture | Heap B/key | Added index B/key |
+|:--|--:|--:|
+| No expiry | 177.25 | 0.00 |
+| One shared deadline | 257.25 | 79.99 |
+| Distinct millisecond deadlines | 272.45 | 95.20 |
+
+All three repeats gave the same counts; the distinct-deadline overhead is
+95.20 B/key, below 100 B/key for this fixture. Cost depends on key length and
+deadline distribution. Hash-field indexes also own both key and field names;
+the counter numbers are not a bound for those entries.
+
+In the mixed full-store workload, median whole-process RSS after filling
+rises from **410.39 MiB** (A) to **507.09 MiB** (B), about
+**96.70 MiB** more at the same **255.94 MiB** admission estimate.
+Median RSS/estimate is **1.603** for A and **1.981** for B (ranges 1.584–1.646
+and 1.966–2.025). This includes the benchmark client and server, SQL pool, code
+and allocator state. The ratio is not a universal multiplier; leave room for
+the index and other process memory above the configured store budget. See
+[edge store memory](sizing.md#edge-store-memory).
+
+The [final pair data, loads, sweep durations, RSS and heap counts](gateway-profiles/2026-12-10/sweep.json)
+record the full candidate revision and binary hashes.
+
+### Previous sweep-on/off control (2026-12-09)
+
+The previous candidate **`99a229e`**, with millisecond rather than second-wide
+index buckets, also ran a same-binary comparison: B with the sweep enabled,
+C with `STARGATE_BENCH_SWEEP=off`. Six B/C pairs in BCCB order and three C/C
+noise pairs showed no p99 or throughput regression. This is historical
+evidence for that previous candidate; it does not isolate the final
+candidate's sweep cost.
+
+| Previous sweep | Completed | Median | p99 | Max |
+|:--|--:|--:|--:|--:|
+| B in the B/C series, `99a229e` | 216 | 0.46 ms | 0.71 ms | 1.52 ms |
+| C, same binary with sweep off | 0 | — | — | — |
+
+| Path | Paired p99 delta, B vs C | C/C p99 noise max | Regression rule |
+|:--|--:|--:|:--|
+| anonymous | -0.90% | 1.42% | not detected |
+| api_key | -1.26% | 3.26% | not detected |
+| session | -0.87% | 2.74% | not detected |
+| oauth | -4.53% | 0.81% | not detected |
+| rate_limit | -2.75% | 6.90% | not detected |
+| quota | -3.11% | 2.07% | not detected |
+| durable_quota | -0.22% | 0.91% | not detected |
+
+The [previous comparison data](gateway-profiles/2026-12-09/sweep.json) retain
+that candidate's A/B and B/C series. The final candidate's A/B results above
+replace the earlier A/B report.
 
 ## Sustained bounded work
 

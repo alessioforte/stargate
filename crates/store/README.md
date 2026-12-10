@@ -230,6 +230,18 @@ copies of the key and field names. Grouping by second reduces the number of
 sets but does not make `max_memory_usage` a process-memory cap. Leave room
 above it; see [edge store memory](../../docs/sizing.md#edge-store-memory).
 
+With 200,000 ingress-style counters (47-byte keys, a 151 B/key admission
+estimate), a counting allocator measures 177.25 B/key without expiry,
+257.25 B/key with a shared deadline and 272.45 B/key with distinct millisecond
+deadlines. Thus the index adds 79.99 B/key for shared expiry and 95.20 B/key for
+distinct expiry, excluding allocator rounding and fragmentation. Longer keys
+and hash-field deadlines have different costs. In the mixed 256 MiB full-store
+workload, median RSS/estimate rises from 1.603 to 1.981 (410.39 to 507.09 MiB
+RSS), including the benchmark client and server. See the
+[measurement and its scope](../../docs/gateway-performance.md#memory-outside-the-admission-estimate);
+these ratios are not universal memory multipliers.
+
+
 ### Extra operations (not part of the `Store` trait)
 
 Call these directly on `MemoryStore`. `RedisStore` provides the same four

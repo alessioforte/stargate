@@ -155,7 +155,7 @@ bound counts the store's estimate of each entry, its map slot, key and value:
 
 | Entry | Estimated bytes | Entries per MiB |
 | --- | ---: | ---: |
-| Ingress bucket, IPv4 address or IPv6 /64 | 156–163 | about 6,500 |
+| Ingress bucket, example with a 47-byte key | 151 | about 6,900 |
 | Password attempt counter, unknown identifier | 231–249 | about 4,300 |
 
 Sessions and OAuth records weigh about their MessagePack size from the Redis table
@@ -182,6 +182,22 @@ limit well above `STORE_MAX_MEMORY_MB`. The chart's default limit is 1 GiB.
 Rounding delays sweep eligibility by at most 999 ms; reads still enforce the
 exact deadline. The server sweeps every second, so also budget for expired
 state awaiting its next tick and for scheduling, contention and due-batch work.
+
+The [counting-allocator measurement](gateway-performance.md#memory-outside-the-admission-estimate)
+on 200,000 ingress-style counters (47-byte keys, 151 B/key admission estimate)
+uses 177.25 B/key of heap without expiry, 257.25 B/key with one shared deadline
+and 272.45 B/key with deadlines distinct at the millisecond. The index adds
+**79.99 B/key** with shared expiry and **95.20 B/key** with distinct expiry.
+These are live requested allocation bytes, excluding allocator rounding and
+fragmentation; longer keys and hash-field deadlines have different costs.
+
+At a full mixed store with a 255.94 MiB estimate, the same-window comparison
+measures median RSS of **410.39 MiB** for the base and **507.09 MiB** for the
+final candidate: RSS/estimate **1.603 → 1.981**, about 96.70 MiB more.
+Whole-process RSS includes the benchmark client and server; 1.981 is an
+observed ratio, not a universal multiplier or a process-memory cap. Budget
+above the store estimate for the index, other live work and allocator state.
+
 
 ## Pod resources and scaling
 
