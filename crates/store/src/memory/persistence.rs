@@ -141,6 +141,8 @@ impl MemoryStore {
             };
             store.data.insert(key, store_value);
         }
+        store.rebuild_expiry_index();
+        store.refresh_capacity();
 
         // Note: We don't restore atomic stats as they should start fresh
         // The historical stats are available in the serialized data if needed
@@ -457,6 +459,8 @@ impl MemoryStore {
                 }
             }
         }
+        store.rebuild_expiry_index();
+        store.refresh_capacity();
 
         Ok(store)
     }

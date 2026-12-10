@@ -37,6 +37,7 @@ crates/store/
 │   │   ├── memory.rs       # MemoryStore impl (DashMap)
 │   │   ├── capacity.rs     # Memory bound: noeviction admission of new entries
 │   │   ├── config.rs       # MemoryStoreConfig + presets
+│   │   ├── expiry.rs       # Ordered deadline index the sweep visits in batches
 │   │   ├── persistence.rs  # Save/load to binary (MsgPack) and JSON
 │   │   └── stats.rs        # AtomicOperationStats, StorageStats, metrics
 │   └── redis/
@@ -186,10 +187,25 @@ let store = MemoryStore::with_config(MemoryStoreConfig::development());
 
 TTL is stored as an absolute deadline in Unix milliseconds (`i64`, from `SystemTime`) alongside each value (and per hash field). Reads treat an expired entry as missing and remove it. The sweep removes the expired entries nothing reads again.
 
+Every write also records the new deadlines (the key's and each hash field's)
+in a sharded, time-ordered index, under the entry lock that made the change.
+Deadlines share second-wide buckets, due at the first whole second at or after
+the exact deadline. This avoids allocating a set for every distinct
+millisecond. Reads still enforce the exact deadline; every sweep removal
+rechecks it under the entry lock in case a writer renewed the entry.
+
+The sweep takes only due buckets, in bounded batches per index lock; it never
+walks the live map, so its work follows expirations, not occupancy. Rounding
+adds at most 999 ms before an entry becomes eligible for sweeping. With the
+server's one-second cadence, reclamation normally follows within two seconds
+of expiry, plus scheduling, lock contention and time to drain due batches;
+there is no wall-clock bound under arbitrary contention. Restore rebuilds the
+index, including hashes left empty in the snapshot.
+
 ### Sweep and memory bound
 
 ```rust
-// Removes every expired entry and hash field, and re-measures usage.
+// Removes expired entries and hash fields from due second-wide buckets.
 let removed = store.sweep();
 
 // Sweeps on a blocking thread every interval.
@@ -200,9 +216,54 @@ With `max_memory_usage` set, the store behaves like Redis with
 `maxmemory-policy noeviction`: it never evicts, and once the estimated usage
 would exceed the bound it refuses to create keys and hash fields with
 `StoreError::Full`. Updates of existing entries still apply, and revocation keys
-(`{j:<jti>}:revoked`) are always accepted. Usage is the last sweep's measurement
-plus the entries created since; deletions count at the next sweep, so the
-estimate errs towards full between sweeps.
+(`{j:<jti>}:revoked`) are always accepted. Usage is the sum the writes maintain:
+a new key, hash or hash field adds its size, a replaced value adjusts it and a
+deletion credits it at once. A transaction reserves only the bytes its
+projection may create, then settles the estimate with the bytes `apply`
+actually added and removed, so a removal that races the projection cannot be
+credited twice. The sweep only subtracts what it removes, so it checks
+expirations without re-measuring the live entries.
+
+The bound excludes the expiration index, allocator and hash-table overhead.
+Each indexed key owns another copy of its name; hash-field deadlines also own
+copies of the key and field names. Grouping by second reduces the number of
+sets but does not make `max_memory_usage` a process-memory cap. Leave room
+above it; see [edge store memory](../../docs/sizing.md#edge-store-memory).
+
+A counting allocator measured 200,000 ingress-style counters with 47-byte
+keys and a 151 B/key admission estimate. Live heap without expiry is
+177.25 B/key. The same fixture was counted with one shared deadline and with
+1, 10, 100 and 1,000 ms between consecutive deadlines, three repeats per case.
+These are live requested allocation bytes, excluding allocator size-class
+rounding and fragmentation. Rates below count the whole store, across the
+index's 64 shards.
+
+| Deadline spacing | Deadlines/s across the store | Heap B/key | Added index B/key |
+|:--|--:|--:|--:|
+| One shared deadline | — | 257.25 | 79.99 |
+| 1 ms | 1,000 | 272.45 | 95.20 |
+| 10 ms | 100 | 338.23 | 160.98 |
+| 100 ms | 10 | 425.11 | 247.86 |
+| 1,000 ms | 1 | 439.64 | 262.39 |
+
+The **95.20 B/key** value applies to dense deadlines: about **1,000 per
+second**, or 200,000 over 200 seconds, about 15 per second-wide set per shard.
+At 100 per second the index adds 160.98 B/key; at 10 per second it adds
+247.86 B/key, and at one per second it adds 262.39 B/key. Sparse deadlines
+often leave a key in its own set, so grouping by second saves little there.
+
+Ingress buckets renew their TTL on every request and can have dense deadlines
+when many client networks are active. Long-lived session records, refresh
+families and recognized-network entries can instead have sparse deadlines;
+use the sparse rows when sizing that state, rather than a universal 95 B/key
+allowance. Cost also depends on key length. Hash-field indexes own both key
+and field names, so this counter fixture does not bound their per-field cost.
+
+The mixed 256 MiB full-store workload measures median RSS/estimate of
+1.603 for the base and 1.981 for the candidate (410.39 to 507.09 MiB RSS),
+including the benchmark client and server. This is the observed mixed-fixture
+ratio, not a universal multiplier for sparse session state. See the
+[measurement and its scope](../../docs/gateway-performance.md#memory-outside-the-admission-estimate).
 
 ### Extra operations (not part of the `Store` trait)
 

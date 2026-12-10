@@ -707,6 +707,149 @@ as the request-path workload. Set `STARGATE_BENCH_SECONDS=5` and
 `STARGATE_BENCH_WORKERS=16`. Alternate the toggles in the order above without
 rebuilding between runs. Its JSON retains raw probe/sweep intervals for audit.
 
+## Bounded edge store sweep (2026-12-10)
+
+The final candidate `708b241` was compared with the unmodified base `f0d1a8a`
+(A, `main`). A scans the map and holds each shard's write lock while removing
+expired entries and recomputing every retained value's size. B maintains the
+estimate on writes and records deadlines in a sharded, ordered index. Nearby
+millisecond deadlines share a second-wide bucket, reducing the number of
+allocated sets. The sweep takes due buckets in bounded batches per index lock,
+then rechecks each real deadline under the entry lock before removal.
+
+Rounding makes a bucket due at the first whole second at or after the exact
+deadline. It adds at most 999 ms before sweep eligibility, followed by the
+server's one-second tick and scheduling, contention and due-batch processing.
+Reads still enforce the exact millisecond deadline. Restore rebuilds the index
+including empty hashes, which its final sweep removes. Transactions settle the
+estimate from the bytes their writes actually add and remove; concurrent
+expiration removals cannot credit the same bytes twice.
+
+Eighteen runs completed in one quiet window: six A/B pairs in ABBA order and
+three A/A noise pairs, seven paths, sixteen clients, five seconds per path,
+256 MiB store budget. All processes started with load1 between 3.06 and 3.92,
+no containers were active, and every request succeeded. The runner waited for
+load1 below 4 between processes when needed. Both binaries are release builds
+with debug symbols from separate target directories.
+
+Both fixtures have the same value mix: 50% 64-byte strings, 25% 1024-byte
+strings and 25% four-field hashes with 32-byte strings. The unmodified base's
+filler has no expiry. Every B filler has a twelve-hour deadline, except one in
+128 hashes with fields staggered from ten to forty-nine seconds after filling,
+as in the preceding A/B series. Each fills the budget until `StoreError::Full`
+and frees only 64 KiB for traffic-key recreation. This comparison includes
+both the new index and its write-side work with TTL-bearing filler; it is not
+a same-binary sweep-on/off comparison of the final candidate.
+
+| Sweep | Completed | Median | p99 | Max |
+|:--|--:|--:|--:|--:|
+| A, main | 432 | 50.31 ms | 55.88 ms | 82.37 ms |
+| B, final candidate | 216 | 0.44 ms | 0.73 ms | 0.91 ms |
+
+A runs twelve times including noise controls, B six; each process sweeps once
+per second during its 36-second workload. The median duration falls from
+50.31 to 0.44 ms, about 115-fold.
+
+| Path | A p99 ms | B p99 ms | Paired p99 delta | A/A p99 noise max | Paired throughput delta | A/A throughput noise max | Regression rule |
+|:--|--:|--:|--:|--:|--:|--:|:--|
+| anonymous | 0.6373 | 0.6186 | -2.79% | 3.65% | +2.62% | 2.19% | not detected |
+| api_key | 0.7618 | 0.7208 | -6.10% | 5.66% | +2.28% | 2.32% | not detected |
+| session | 0.8614 | 0.8025 | -6.63% | 6.26% | +3.84% | 3.57% | not detected |
+| oauth | 0.9009 | 0.8235 | -8.23% | 5.60% | +4.07% | 1.45% | not detected |
+| rate_limit | 0.7085 | 0.6679 | -5.25% | 3.49% | +3.47% | 3.04% | not detected |
+| quota | 0.7108 | 0.6706 | -5.29% | 3.51% | +3.27% | 2.98% | not detected |
+| durable_quota | 1.0389 | 1.0255 | -2.51% | 3.80% | +2.61% | 1.72% | not detected |
+
+Paired deltas are medians of per-pair percentage changes, B relative to A;
+noise is the largest absolute A/A delta for that path. A regression means
+median worsening beyond that noise or worsening in all six A/B pairs. No path
+meets either the p99 or throughput rule. The p99 decrease exceeds A/A noise on
+`api_key`, `session`, `oauth`, `rate_limit` and `quota`; `anonymous` and
+`durable_quota` remain inside their noise. These are measurements of this
+fixture and machine, not deployment latency guarantees.
+
+### Memory outside the admission estimate
+
+The expiration index remains outside `STORE_MAX_MEMORY_MB`. Its cost depends
+on how many deadlines share a second in the same shard, not merely on whether
+each deadline is distinct. The deterministic allocation count below extends
+the heap fixture without changing the store code or repeating the latency
+window.
+
+A counting allocator measured 200,000 ingress-style counters with 47-byte
+keys and a 151 B/key admission estimate. Live heap without expiry is
+177.25 B/key. The same fixture was counted with one shared deadline and with
+1, 10, 100 and 1,000 ms between consecutive deadlines, three repeats per case.
+These are live requested allocation bytes, excluding allocator size-class
+rounding and fragmentation. Rates below count the whole store, across the
+index's 64 shards.
+
+| Deadline spacing | Deadlines/s across the store | Heap B/key | Added index B/key |
+|:--|--:|--:|--:|
+| One shared deadline | — | 257.25 | 79.99 |
+| 1 ms | 1,000 | 272.45 | 95.20 |
+| 10 ms | 100 | 338.23 | 160.98 |
+| 100 ms | 10 | 425.11 | 247.86 |
+| 1,000 ms | 1 | 439.64 | 262.39 |
+
+All three repeats gave identical counts in each case. The one-millisecond
+case spans 199,999 ms; the other cases space the same keys 10, 100 or 1,000 ms
+apart, leaving the admission estimate unchanged. The dense case adds less
+than 100 B/key; that threshold does not hold for sparse deadlines.
+
+The **95.20 B/key** value applies to dense deadlines: about **1,000 per
+second**, or 200,000 over 200 seconds, about 15 per second-wide set per shard.
+At 100 per second the index adds 160.98 B/key; at 10 per second it adds
+247.86 B/key, and at one per second it adds 262.39 B/key. Sparse deadlines
+often leave a key in its own set, so grouping by second saves little there.
+
+Ingress buckets renew their TTL on every request and can have dense deadlines
+when many client networks are active. Long-lived session records, refresh
+families and recognized-network entries can instead have sparse deadlines;
+use the sparse rows when sizing that state, rather than a universal 95 B/key
+allowance. Cost also depends on key length. Hash-field indexes own both key
+and field names, so this counter fixture does not bound their per-field cost.
+
+In the mixed full-store workload, median whole-process RSS after filling
+rises from **410.39 MiB** (A) to **507.09 MiB** (B), about
+**96.70 MiB** more at the same **255.94 MiB** admission estimate.
+Median RSS/estimate is **1.603** for A and **1.981** for B (ranges 1.584–1.646
+and 1.966–2.025). This includes the benchmark client and server, SQL pool, code
+and allocator state. The ratio is not a universal multiplier; leave room for
+the index and other process memory above the configured store budget. See
+[edge store memory](sizing.md#edge-store-memory).
+
+The [final pair data, loads, sweep durations, RSS and heap counts](gateway-profiles/2026-12-10/sweep.json)
+record the full candidate revision and binary hashes.
+
+### Previous sweep-on/off control (2026-12-09)
+
+The previous candidate **`99a229e`**, with millisecond rather than second-wide
+index buckets, also ran a same-binary comparison: B with the sweep enabled,
+C with `STARGATE_BENCH_SWEEP=off`. Six B/C pairs in BCCB order and three C/C
+noise pairs showed no p99 or throughput regression. This is historical
+evidence for that previous candidate; it does not isolate the final
+candidate's sweep cost.
+
+| Previous sweep | Completed | Median | p99 | Max |
+|:--|--:|--:|--:|--:|
+| B in the B/C series, `99a229e` | 216 | 0.46 ms | 0.71 ms | 1.52 ms |
+| C, same binary with sweep off | 0 | — | — | — |
+
+| Path | Paired p99 delta, B vs C | C/C p99 noise max | Regression rule |
+|:--|--:|--:|:--|
+| anonymous | -0.90% | 1.42% | not detected |
+| api_key | -1.26% | 3.26% | not detected |
+| session | -0.87% | 2.74% | not detected |
+| oauth | -4.53% | 0.81% | not detected |
+| rate_limit | -2.75% | 6.90% | not detected |
+| quota | -3.11% | 2.07% | not detected |
+| durable_quota | -0.22% | 0.91% | not detected |
+
+The [previous comparison data](gateway-profiles/2026-12-09/sweep.json) retain
+that candidate's A/B and B/C series. The final candidate's A/B results above
+replace the earlier A/B report.
+
 ## Sustained bounded work
 
 Fifteen seconds per case, one continuous process:

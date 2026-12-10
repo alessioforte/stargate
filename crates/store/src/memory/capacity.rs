@@ -8,10 +8,10 @@
 //! `on_store_error` policy and security state fails closed, as with a full
 //! Redis.
 //!
-//! Usage is an estimate kept without walking the map on the request path: the
-//! sweep measures every live entry and the entries created since are added as
-//! they are admitted. Deletions are credited at the next sweep, so between
-//! sweeps the estimate errs towards full.
+//! The estimate is maintained by the writes themselves: a new key, hash or
+//! hash field reserves its size, a replaced value adjusts it and a removal
+//! credits it. The sweep only subtracts what it removes, so it never walks the
+//! live entries to recount them.
 
 use crate::error::{StoreError, StoreResult};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,10 +20,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub(crate) struct Capacity {
     /// Bytes the store may hold; zero leaves it unbounded.
     limit: usize,
-    /// Bytes of the live entries the last sweep measured.
-    measured: AtomicUsize,
-    /// Bytes of the entries created since the last sweep.
-    admitted: AtomicUsize,
+    /// Bytes of the entries the store currently holds, as the writes counted them.
+    used: AtomicUsize,
 }
 
 impl Capacity {
@@ -35,53 +33,47 @@ impl Capacity {
     }
 
     /// Reserves `bytes` for a new entry of `key`, or refuses it when the store
-    /// would exceed its limit.
+    /// would exceed its limit. Revocation keys are always admitted.
     pub(crate) fn admit(&self, key: &str, bytes: usize) -> StoreResult<()> {
-        if self.limit == 0 {
+        if self.limit == 0 || crate::keys::admitted_when_full(key) {
+            self.used.fetch_add(bytes, Ordering::Relaxed);
             return Ok(());
         }
-        if crate::keys::admitted_when_full(key) {
-            self.admitted.fetch_add(bytes, Ordering::Relaxed);
-            return Ok(());
-        }
-        self.admitted
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |admitted| {
-                let used = self
-                    .measured
-                    .load(Ordering::Relaxed)
-                    .saturating_add(admitted)
-                    .saturating_add(bytes);
-                (used <= self.limit).then_some(admitted + bytes)
+        self.used
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                let total = used.checked_add(bytes)?;
+                (total <= self.limit).then_some(total)
             })
             .map(|_| ())
             .map_err(|_| StoreError::Full)
     }
 
+    /// Adds the bytes of a value an update grows. Updates of existing entries
+    /// always apply, so this never refuses.
+    pub(crate) fn grow(&self, bytes: usize) {
+        self.used.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    /// Credits bytes of an entry or field the store no longer holds.
+    pub(crate) fn credit(&self, bytes: usize) {
+        self.used
+            .update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                used.saturating_sub(bytes)
+            });
+    }
+
+    /// Replaces the estimate with a freshly measured one, on restore.
+    pub(crate) fn reset(&self, used: usize) {
+        self.used.store(used, Ordering::Relaxed);
+    }
+
     /// Estimated bytes in use.
     pub(crate) fn used(&self) -> usize {
-        self.measured
-            .load(Ordering::Relaxed)
-            .saturating_add(self.admitted.load(Ordering::Relaxed))
+        self.used.load(Ordering::Relaxed)
     }
 
     pub(crate) fn limit(&self) -> usize {
         self.limit
-    }
-
-    /// Records a sweep that measured `measured` bytes after `admitted_before`
-    /// bytes had been admitted. Entries admitted while the sweep ran stay
-    /// counted, even those the sweep saw too: the estimate never falls short.
-    pub(crate) fn measured(&self, measured: usize, admitted_before: usize) {
-        self.measured.store(measured, Ordering::Relaxed);
-        self.admitted
-            .update(Ordering::Relaxed, Ordering::Relaxed, |admitted| {
-                admitted.saturating_sub(admitted_before)
-            });
-    }
-
-    /// Bytes admitted so far, read before a sweep starts.
-    pub(crate) fn admitted(&self) -> usize {
-        self.admitted.load(Ordering::Relaxed)
     }
 }
 
@@ -118,22 +110,35 @@ mod tests {
     }
 
     #[test]
-    fn a_sweep_replaces_the_estimate_and_keeps_concurrent_admissions() {
+    fn updates_adjust_the_estimate_and_removals_free_room() {
         let capacity = Capacity::new(100);
         capacity.admit("a", 90).unwrap();
-        let before = capacity.admitted();
-        // Admitted while the sweep walked the map.
-        capacity.admit("b", 5).unwrap();
-        capacity.measured(20, before);
-        assert_eq!(capacity.used(), 25);
-        capacity.admit("c", 75).unwrap();
-        assert!(capacity.admit("d", 1).is_err());
+        // An update of an existing entry is always allowed, larger too.
+        capacity.grow(50);
+        capacity.credit(90);
+        assert_eq!(capacity.used(), 50);
+        // A removal frees room for a new entry.
+        capacity.credit(50);
+        capacity.admit("b", 100).unwrap();
+        assert_eq!(capacity.used(), 100);
+        // Credits never underflow the estimate.
+        capacity.credit(101);
+        assert_eq!(capacity.used(), 0);
+    }
+
+    #[test]
+    fn a_restore_replaces_the_estimate() {
+        let capacity = Capacity::new(100);
+        capacity.admit("a", 10).unwrap();
+        capacity.reset(70);
+        assert_eq!(capacity.used(), 70);
     }
 
     #[test]
     fn an_unbounded_store_admits_everything() {
         let capacity = Capacity::new(0);
-        capacity.admit("a", usize::MAX).unwrap();
-        capacity.admit("b", usize::MAX).unwrap();
+        capacity.admit("a", 1 << 40).unwrap();
+        capacity.admit("b", 1 << 40).unwrap();
+        assert_eq!(capacity.limit(), 0);
     }
 }
