@@ -1125,7 +1125,7 @@ account lookup, so denials look the same for unknown addresses. Limits per hour:
 5 for password reset and signup, 10 for passwordless OTP; flows have separate
 buckets. Over-limit requests are not counted (the window does not slide under a
 flood) and get `429 email.recipient_rate_limited` with `Retry-After: 3600`.
-Admin invitations reuse `send_signup_request` without this throttle.
+Admin invitations (`iam::user::invitation::send_email`) skip this throttle.
 
 ## Passwords
 
@@ -1187,11 +1187,14 @@ Account creation (`SIGNUP_MODE`, `src/conf/features.rs`; administrators can alwa
   `POST /admin/users/invitations/{id}/resend` replaces the token and renews the
   deadline, and `DELETE /admin/users/invitations/{id}` revokes it. The emailed link
   carries a 256-bit opaque token (43 base64url characters, `iam::user::link_token`);
-  only its SHA-256 is stored, so a resend invalidates the previous link. The row and
-  its `user_invitation.*` control-plane audit event commit together; a failed
-  delivery removes the row. Completion creates the user, its credential and
-  membership, deletes the row, and appends `user.created`, the membership event and
-  `user_invitation.completed` in one transaction.
+  only its SHA-256 is stored. `GET /signup` exchanges the token for a completion JWT
+  that names that hash in `sid`, and completion compares it with the stored one under
+  the row lock, so a resend ends the previous link and any signup page already opened
+  from it. The row and its `user_invitation.*` control-plane audit event commit
+  together; a failed delivery removes the row and closes `user_invitation.created`
+  with `user_invitation.revoked` (`reason: delivery_failed`). Completion creates the
+  user, its credential and membership, deletes the row, and appends `user.created`,
+  the membership event and `user_invitation.completed` in one transaction.
 - Self-service signups stay in the state store (`{sg:<sid>}:signup`): they complete
   only while the mode is still `open` and the domain still allowed
   (`api::signup::ensure_self_service`), so a stricter mode applies to signups under
