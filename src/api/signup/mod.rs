@@ -5,7 +5,6 @@ pub mod verification;
 use crate::api::middleware::features::{disabled, require_feature};
 use crate::conf::features::{Feature, SelfServiceRefusal, features};
 use crate::err::{ErrorCode, ErrorResponse};
-use crate::iam::user::signup::{PendingSignupProfile, SignupOrigin};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -54,18 +53,8 @@ pub(crate) fn ensure_self_service(email: &str) -> Result<(), ErrorResponse> {
     }
 }
 
-/// Whether a pending signup may still complete: invitations while the route
-/// guard lets them (`SIGNUP_MODE` other than `closed`), self-registrations
-/// per [`ensure_self_service`].
-pub(crate) fn ensure_completable(profile: &PendingSignupProfile) -> Result<(), ErrorResponse> {
-    match profile.origin {
-        SignupOrigin::Invitation => Ok(()),
-        SignupOrigin::SelfService => ensure_self_service(&profile.email),
-    }
-}
-
-/// `POST /signup` needs `SIGNUP_MODE=open`; completing a pending signup
-/// (`GET`/`PUT`) needs a mode other than `closed`.
+/// `POST /signup` needs `SIGNUP_MODE=open`; `GET`/`PUT /signup` (self-service
+/// completion and invitations) need a mode other than `closed`.
 pub fn router() -> axum::Router {
     use axum::middleware::{from_fn, from_fn_with_state};
     use axum::routing::{get, post};
@@ -78,20 +67,4 @@ pub fn router() -> axum::Router {
     axum::Router::new()
         .route("/signup", complete.merge(start))
         .layer(from_fn(crate::web::origin::trusted_origin_middleware))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The tests run with the default `SIGNUP_MODE=invite`.
-    #[test]
-    fn only_invitations_complete_outside_open_mode() {
-        let mut profile = PendingSignupProfile::self_service("ada@example.com", tools::Locale::En);
-        let error = ensure_completable(&profile).unwrap_err();
-        assert_eq!(error.code, ErrorCode::FeatureDisabled);
-
-        profile.origin = SignupOrigin::Invitation;
-        assert!(ensure_completable(&profile).is_ok());
-    }
 }

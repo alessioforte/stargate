@@ -11,21 +11,9 @@ use tools::Locale;
 /// link just sent lives exactly as long as the request behind it.
 pub const PENDING_SIGNUP_TTL_SECS: u64 = 60 * 60;
 
-/// How a pending signup started, which decides whether `SIGNUP_MODE` still
-/// lets it complete.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SignupOrigin {
-    /// `POST /signup`: completes only while `SIGNUP_MODE=open`.
-    SelfService,
-    /// An admin invitation: completes unless `SIGNUP_MODE=closed`.
-    Invitation,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingSignupProfile {
-    pub origin: SignupOrigin,
     pub email: String,
     #[serde(default)]
     pub locale: Locale,
@@ -45,7 +33,6 @@ impl PendingSignupProfile {
     /// known until the verification link is opened.
     pub fn self_service(email: impl Into<String>, locale: Locale) -> Self {
         Self {
-            origin: SignupOrigin::SelfService,
             email: email.into(),
             locale,
             given_name: None,
@@ -87,13 +74,12 @@ pub async fn delete_signup_request(sid: &str) -> Result<bool, store::StoreError>
 
 #[cfg(test)]
 mod tests {
-    use super::{PendingSignupProfile, SignupOrigin};
+    use super::PendingSignupProfile;
     use tools::Locale;
 
     #[test]
     fn pending_profile_roundtrips_server_owned_membership() {
         let profile: PendingSignupProfile = serde_json::from_value(serde_json::json!({
-            "origin": "invitation",
             "email": "member@example.com",
             "locale": "it",
             "givenName": null,
@@ -110,7 +96,6 @@ mod tests {
         }))
         .expect("deserialize pending membership");
 
-        assert_eq!(profile.origin, SignupOrigin::Invitation);
         assert_eq!(profile.locale, Locale::It);
         let membership = profile.membership.expect("membership");
         assert_eq!(membership.organization_id, "01JZ0000000000000000000001");

@@ -2,7 +2,7 @@ use crate::data::store::use_store;
 use crate::iam::oidc::continuation::LoginContinuation;
 use store::Store;
 
-use super::signup::{self, PENDING_SIGNUP_TTL_SECS, PendingSignupProfile, SignupOrigin};
+use super::signup::{self, PENDING_SIGNUP_TTL_SECS, PendingSignupProfile};
 
 pub async fn create_email_verification_request(
     profile: &PendingSignupProfile,
@@ -14,8 +14,7 @@ pub async fn create_email_verification_request(
 
 /// Point the pending request at the app its newest link was started from and
 /// renew it, so every key of one request expires together and the link just
-/// sent lives as long as the request behind it. An invitation keeps the app
-/// the administrator chose.
+/// sent lives as long as the request behind it.
 pub async fn renew_email_verification_request(
     sid: &str,
     continuation: Option<LoginContinuation>,
@@ -23,9 +22,7 @@ pub async fn renew_email_verification_request(
     let Some(mut profile) = get_email_verification_request(sid).await? else {
         return Ok(());
     };
-    if profile.origin == SignupOrigin::SelfService
-        && let Some(continuation) = continuation
-    {
+    if let Some(continuation) = continuation {
         profile.continuation = Some(continuation);
     }
     store_email_verification_request(sid, &profile).await?;
@@ -96,7 +93,7 @@ mod tests {
     };
     use crate::data::store::use_store;
     use crate::iam::oidc::continuation::LoginContinuation;
-    use crate::iam::user::signup::{self, PendingSignupProfile, SignupOrigin};
+    use crate::iam::user::signup::{self, PendingSignupProfile};
     use store::keys;
     use tools::Locale;
 
@@ -160,36 +157,6 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .continuation,
-            Some(LoginContinuation::new("orders", None))
-        );
-        assert_eq!(
-            signup::get_signup_request(&sid)
-                .await
-                .unwrap()
-                .unwrap()
-                .continuation,
-            Some(LoginContinuation::new("orders", None))
-        );
-        delete_email_verification_request(&sid).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn an_invitation_keeps_the_app_the_administrator_chose() {
-        let profile = PendingSignupProfile {
-            origin: SignupOrigin::Invitation,
-            continuation: Some(LoginContinuation::new("orders", None)),
-            ..PendingSignupProfile::self_service("invited@example.com", Locale::En)
-        };
-        let sid = create_email_verification_request(&profile).await.unwrap();
-        signup::store_signup_request(&sid, &profile).await.unwrap();
-
-        renew_email_verification_request(&sid, Some(LoginContinuation::new("elsewhere", None)))
-            .await
-            .unwrap();
-
-        let pending = get_email_verification_request(&sid).await.unwrap().unwrap();
-        assert_eq!(
-            pending.continuation,
             Some(LoginContinuation::new("orders", None))
         );
         assert_eq!(

@@ -425,7 +425,7 @@ async fn tokens_are_bound_to_their_flow() {
 }
 
 async fn uniqueness_conflicts_are_conflicts() {
-    use crate::iam::user::{email_verification, signup};
+    use crate::iam::user::{invitation as user_invitation, link_token};
     let phone = format!("+{}", &ulid::Ulid::generate().to_string()[..15]);
     // Phone uniqueness has no preflight check: this exercises the actual insert
     // error path used when email/nickname preflight checks lose a signup race.
@@ -435,24 +435,31 @@ async fn uniqueness_conflicts_are_conflicts() {
         .await
         .unwrap();
     let email = format!("{}@example.com", ulid::Ulid::generate());
-    let pending = signup::PendingSignupProfile {
-        origin: signup::SignupOrigin::Invitation,
-        ..signup::PendingSignupProfile::self_service(email.clone(), tools::Locale::En)
-    };
-    let sid = email_verification::create_email_verification_request(&pending)
-        .await
-        .unwrap();
-    let verification = jwt_config()
-        .generate_signup_verification_token(
-            jwt::Claims::default()
-                .subject("signup_request".to_string())
-                .sid(sid)
-                .email(email),
-        )
-        .unwrap();
+    let token = link_token::generate();
+    let invitation = crate::data::db::create_user_invitation(
+        db::ent::NewUserInvitation {
+            email: email.clone(),
+            token_hash: link_token::hash(&token),
+            locale: "en".to_string(),
+            given_name: None,
+            family_name: None,
+            nickname: None,
+            picture: None,
+            phone_number: None,
+            attrs: serde_json::json!({}),
+            organization_id: None,
+            role: None,
+            client_id: None,
+            target_link_uri: None,
+            expires_at: user_invitation::expires_at(db::Timestamp::now()),
+        },
+        admin_context(),
+    )
+    .await
+    .expect("create invitation");
     let error = crate::api::signup::verification::get_signup(
         http::Request::builder()
-            .uri(format!("/signup?token={verification}"))
+            .uri(format!("/signup?token={token}"))
             .body(axum::body::Body::empty())
             .unwrap(),
     )
@@ -462,7 +469,7 @@ async fn uniqueness_conflicts_are_conflicts() {
     let verified = crate::api::signup::verification::get_signup(
         http::Request::builder()
             .uri("/signup")
-            .header("authorization", format!("Bearer {}", verification))
+            .header("authorization", format!("Bearer {token}"))
             .body(axum::body::Body::empty())
             .unwrap(),
     )
@@ -475,12 +482,19 @@ async fn uniqueness_conflicts_are_conflicts() {
         .unwrap_err();
     assert_eq!(error.status, StatusCode::CONFLICT);
     assert_eq!(error.code, ErrorCode::SignupUserAlreadyExists);
-    // A failed insert did not consume the signup or partially create the user.
+    // A failed insert did not consume the invitation or partially create the user.
     assert!(
-        crate::data::db::get_user_by_email(&pending.email)
+        crate::data::db::get_user_by_email(&invitation.email)
             .await
             .unwrap()
             .is_none()
+    );
+    assert!(
+        crate::data::db::get_user_invitation(&invitation.id)
+            .await
+            .unwrap()
+            .is_some(),
+        "the invitation survives a failed completion"
     );
     let mut retry = body;
     retry["phoneNumber"] = Value::Null;

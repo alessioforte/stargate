@@ -1,14 +1,11 @@
 use super::SignupRequestBody;
 use crate::{
-    err::{ErrorCode, ErrorResponse},
+    err::ErrorResponse,
     iam::{
         auth::jwt::jwt_config,
         email_throttle::{EmailFlow, check_and_record_email_request},
         oidc::continuation::LoginContinuation,
-        user::{
-            email_verification, profile,
-            signup::{PendingSignupProfile, SignupOrigin},
-        },
+        user::{email_verification, profile, signup::PendingSignupProfile},
     },
     web::{
         links::{login_url, signup_url},
@@ -118,46 +115,6 @@ async fn store_pending_signup(
         .map(|pending| pending.locale)
         .unwrap_or_else(|| profile::resolve_email_locale(None, requested, default));
     Ok((sid, locale))
-}
-
-/// Admin invitations: conflicts are reported and delivery completes before
-/// the response, so the inviting admin learns about every failure.
-pub(crate) async fn send_invitation(profile: PendingSignupProfile) -> Result<(), ErrorResponse> {
-    let profile = PendingSignupProfile {
-        origin: SignupOrigin::Invitation,
-        email: canonical_email(&profile.email),
-        ..profile
-    };
-    if crate::data::db::get_user_by_email(&profile.email)
-        .await
-        .map_err(ErrorResponse::internal)?
-        .is_some()
-    {
-        return Err(ErrorResponse::new(ErrorCode::SignupUserAlreadyExists));
-    }
-
-    let pending = email_verification::check_email_verification_request(&profile.email).await?;
-    if pending.is_some() {
-        return Err(ErrorResponse::new(ErrorCode::SignupRequestAlreadyExists));
-    }
-
-    let sid = email_verification::create_email_verification_request(&profile).await?;
-
-    let email = profile.email.clone();
-    let delivery_sid = sid.clone();
-    let locale = profile.locale;
-    let delivered = tokio::task::spawn_blocking(move || {
-        send_signup_email(&email, SignupEmail::Verify { sid: delivery_sid }, locale)
-    })
-    .await
-    .map_err(ErrorResponse::internal)
-    .and_then(|result| result.map_err(ErrorResponse::internal));
-    if let Err(error) = delivered {
-        let _ = email_verification::delete_email_verification_request(&sid).await;
-        return Err(error);
-    }
-
-    Ok(())
 }
 
 enum SignupEmail {
