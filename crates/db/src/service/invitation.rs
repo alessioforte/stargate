@@ -155,16 +155,31 @@ impl Service {
         Ok(true)
     }
 
-    /// Remove a freshly stored invitation whose email could not be delivered.
-    /// The creation event stays: the audit history records the attempt.
-    pub async fn discard_user_invitation(&self, id: &str) -> Result<()> {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "DELETE FROM {tbl} WHERE id = $1",
-            tbl = crate::repo::USER_INVITATION
-        )))
-        .bind(id)
-        .execute(&self.pool)
-        .await?;
+    /// Remove a freshly stored invitation whose email could not be delivered,
+    /// closing its `created` event with `revoked` and the delivery reason.
+    pub async fn discard_user_invitation(
+        &self,
+        id: &str,
+        context: TrustedAuditContext,
+    ) -> Result<()> {
+        ensure_admin_control_plane(&context)?;
+        let mut tx = self.pool.begin().await?;
+        let Some(before) = self.invitation.get_by_id_for_update(&mut tx, id).await? else {
+            return Ok(());
+        };
+        self.invitation.delete(&mut tx, id).await?;
+        let event = build_outbox_event(
+            &context,
+            Timestamp::now(),
+            AuditResource::new("user_invitation", &before.id),
+            "user_invitation.revoked",
+            AuditOperation::Delete,
+            Some(snapshot(UserInvitationAuditSnapshot::from(&before))?),
+            None,
+            serde_json::json!({ "source": "admin_api", "reason": "delivery_failed" }),
+        )?;
+        self.outbox.insert(&mut tx, &event).await?;
+        tx.commit().await?;
 
         Ok(())
     }

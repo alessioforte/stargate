@@ -337,6 +337,49 @@ async fn completing_creates_the_user_and_removes_the_invitation_in_one_transacti
     feature = "postgres",
     ignore = "requires a disposable PostgreSQL database"
 )]
+async fn discarding_an_undelivered_invitation_closes_its_created_event() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let email = format!("discard-{suffix}@example.com");
+    let request_id = suffix.clone();
+    let created = invitation(&service, &email, "discard-hash", future(60), &request_id).await;
+
+    service
+        .discard_user_invitation(&created.id, admin_context(&request_id))
+        .await
+        .unwrap();
+    service
+        .discard_user_invitation(&created.id, admin_context(&request_id))
+        .await
+        .unwrap();
+
+    assert!(
+        service
+            .get_user_invitation(&created.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let events = events(&service, &request_id).await;
+    let revoked: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["action"] == "user_invitation.revoked")
+        .collect();
+    assert_eq!(revoked.len(), 1, "an absent invitation records nothing");
+    assert_eq!(revoked[0]["resource"]["id"], created.id.as_str());
+    assert_eq!(revoked[0]["metadata"]["reason"], "delivery_failed");
+    assert!(
+        events
+            .iter()
+            .any(|event| event["action"] == "user_invitation.created")
+    );
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
 async fn the_page_filters_the_derived_status_and_keysets_by_creation() {
     let service = database().await;
     let suffix = ulid::Ulid::generate().to_string().to_lowercase();

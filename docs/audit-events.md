@@ -43,7 +43,9 @@ Allowed `actor.type` values are `admin`, `admin_key`, `anonymous`, `api_key`,
 `control_plane`; `user_invitation.completed` is written in application scope by the
 anonymous invited person. Invitation events are `user_invitation.created`,
 `.resent`, `.revoked` and `.completed`; snapshots never include the link token or
-its hash.
+its hash. When the invitation email cannot be delivered, the new row is removed
+with `user_invitation.revoked` and metadata `reason: delivery_failed`, which
+closes the `created` event of that attempt.
 Login/logout do not produce audit events. Secrets and full configuration
 contents are excluded from producer snapshots. Saving a user's own language emits
 `user.updated` in application scope with `source: account`, `changed_fields:

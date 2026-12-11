@@ -589,6 +589,7 @@ pub async fn create_user_invitation(mut req: Request) -> Result<Response, ErrorR
         None => smtp::default_locale(),
     };
     let token = crate::iam::user::link_token::generate();
+    let discard_context = ctx.clone();
     let invitation = crate::data::db::create_user_invitation(
         NewUserInvitation {
             email: email.clone(),
@@ -628,7 +629,7 @@ pub async fn create_user_invitation(mut req: Request) -> Result<Response, ErrorR
     .map_err(ErrorResponse::internal)
     .and_then(|result| result.map_err(ErrorResponse::internal));
     if let Err(error) = delivered {
-        let _ = crate::data::db::discard_user_invitation(&invitation.id).await;
+        let _ = crate::data::db::discard_user_invitation(&invitation.id, discard_context).await;
         return Err(error);
     }
 
@@ -1744,15 +1745,12 @@ mod invitation_tests {
         .expect("seed invitation")
     }
 
-    async fn outbox_actions() -> Vec<String> {
+    async fn outbox_events() -> Vec<Value> {
         crate::data::db::query_outbox_events(&OutboxEventFilter::default(), 100, 0)
             .await
             .unwrap()
             .into_iter()
-            .filter_map(|row| {
-                let event: Value = serde_json::from_str(&row.payload).ok()?;
-                event["action"].as_str().map(str::to_string)
-            })
+            .filter_map(|row| serde_json::from_str(&row.payload).ok())
             .collect()
     }
 
@@ -1881,13 +1879,19 @@ mod invitation_tests {
                 send(Method::GET, "/admin/users/invitations", Value::Null).await;
             assert_eq!(status, StatusCode::OK);
             assert!(response["data"].as_array().unwrap().is_empty());
+            let events = outbox_events().await;
             assert!(
-                outbox_actions()
-                    .await
+                events
                     .iter()
-                    .any(|action| action == "user_invitation.created"),
+                    .any(|event| event["action"] == "user_invitation.created"),
                 "the attempt stays in the audit history"
             );
+            let revoked = events
+                .iter()
+                .find(|event| event["action"] == "user_invitation.revoked")
+                .expect("the delivery failure closes the created event");
+            assert_eq!(revoked["metadata"]["source"], "admin_api");
+            assert_eq!(revoked["metadata"]["reason"], "delivery_failed");
         })
         .await;
     }

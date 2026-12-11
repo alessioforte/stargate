@@ -211,8 +211,8 @@ pub async fn revoke_user_invitation(id: &str, ctx: TrustedAuditContext) -> Resul
     service().revoke_user_invitation(id, ctx).await
 }
 
-pub async fn discard_user_invitation(id: &str) -> Result<()> {
-    service().discard_user_invitation(id).await
+pub async fn discard_user_invitation(id: &str, ctx: TrustedAuditContext) -> Result<()> {
+    service().discard_user_invitation(id, ctx).await
 }
 
 pub async fn complete_user_invitation(

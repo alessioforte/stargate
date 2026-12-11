@@ -41,6 +41,7 @@ const ADMIN_MUTATIONS: &[&str] = &[
     "create_user_invitation(",
     "resend_user_invitation(",
     "revoke_user_invitation(",
+    "discard_user_invitation(",
     "update_user(",
     "delete_user(",
     "add_user_to_organization(",
