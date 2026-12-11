@@ -14,18 +14,17 @@
 //! Accounts that need MFA or a password change are sent back with
 //! `javascript_required`, since those steps live in the hosted app.
 
-use super::interactions::{self, INTERACTION_COOKIE, LoginPage};
+use super::interactions::{self, INTERACTION_COOKIE, LoginPage, see_other};
 use crate::api::account::login::verify_login_password;
 use crate::api::account::session::issue_password_session;
 use crate::err::{ErrorCode, ErrorResponse, OAuthErrorResponse};
 use crate::iam::otp::service::login_mfa_required;
 use crate::web::request::RequestExt;
-use axum::body::Body;
 use axum::extract::{Form, FromRequest, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use http::HeaderValue;
-use http::header::{CACHE_CONTROL, LOCATION, SET_COOKIE};
+use http::header::SET_COOKIE;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -54,13 +53,12 @@ pub async fn post_login(req: Request) -> Response {
         .ok()
         .map(|Form(form)| form);
 
-    let expired = || back_to_login(LoginPage::default(), "interaction_expired");
     let Some(id) = interaction else {
-        return expired();
+        return interactions::expired_login_redirect();
     };
     let pending = match interactions::get(&id).await.map_err(ErrorResponse::from) {
         Ok(Some(pending)) => pending,
-        Ok(None) => return expired(),
+        Ok(None) => return interactions::expired_login_redirect(),
         Err(error) if error.code == ErrorCode::AuthStateUnavailable => {
             return OAuthErrorResponse::from(error).into_response();
         }
@@ -158,18 +156,6 @@ fn back_to_login(page: LoginPage, error: &str) -> Response {
     }))
 }
 
-fn see_other(location: &str) -> Response {
-    let mut response = Response::new(Body::empty());
-    *response.status_mut() = StatusCode::SEE_OTHER;
-    if let Ok(location) = HeaderValue::from_str(location) {
-        response.headers_mut().insert(LOCATION, location);
-    }
-    response
-        .headers_mut()
-        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,17 +177,5 @@ mod tests {
             login_error_code(&ErrorResponse::internal("boom")),
             "server_error"
         );
-    }
-
-    #[test]
-    fn redirects_are_see_other_and_not_cached() {
-        let response = see_other("/oauth/authorize?interaction=abc");
-
-        assert_eq!(response.status(), StatusCode::SEE_OTHER);
-        assert_eq!(
-            response.headers().get(LOCATION).unwrap(),
-            "/oauth/authorize?interaction=abc"
-        );
-        assert_eq!(response.headers().get(CACHE_CONTROL).unwrap(), "no-store");
     }
 }

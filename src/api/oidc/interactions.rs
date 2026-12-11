@@ -9,6 +9,11 @@
 //! Consent and step-up send the browser to the app's consent page (see
 //! `consent.rs`) and step-up page.
 
+use axum::body::Body;
+use axum::response::Response;
+use http::header::{CACHE_CONTROL, LOCATION};
+use http::{HeaderValue, StatusCode};
+
 pub(super) use crate::iam::oidc::interactions::{
     ConsentDecision, ConsentStage, INTERACTION_TTL_SECS, PendingAuthorization, StepUpStage,
     decide_consent, get, park, park_for_consent, park_for_step_up, take,
@@ -42,7 +47,7 @@ pub(crate) fn resume_path(id: &str) -> String {
 pub(crate) struct LoginPage<'a> {
     /// Parked request to resume after sign-in.
     pub(crate) interaction: Option<&'a str>,
-    /// Error code the page displays (no-JavaScript form post).
+    /// Error code the page displays.
     pub(crate) error: Option<&'a str>,
     /// The relying party's `login_hint`, prefilled as the username.
     pub(crate) login_hint: Option<&'a str>,
@@ -56,6 +61,25 @@ pub(crate) fn login_page_url(page: LoginPage) -> String {
         &crate::conf::public_base_url(),
         page,
     )
+}
+
+pub(super) fn expired_login_redirect() -> Response {
+    see_other(&login_page_url(LoginPage {
+        error: Some("interaction_expired"),
+        ..LoginPage::default()
+    }))
+}
+
+pub(super) fn see_other(location: &str) -> Response {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::SEE_OTHER;
+    if let Ok(location) = HeaderValue::from_str(location) {
+        response.headers_mut().insert(LOCATION, location);
+    }
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 fn login_page_url_from(auth_app: &str, endpoint_base: &str, page: LoginPage) -> String {
@@ -109,6 +133,18 @@ pub(crate) fn consent_page_url(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirects_are_see_other_and_not_cached() {
+        let response = see_other("/oauth/authorize?interaction=abc");
+
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(
+            response.headers()[LOCATION],
+            "/oauth/authorize?interaction=abc"
+        );
+        assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+    }
 
     #[test]
     fn login_page_url_returns_to_the_parked_request() {
