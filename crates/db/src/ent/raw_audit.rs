@@ -43,6 +43,7 @@ const ALLOWED_RESOURCE_TYPES: &[&str] = &[
     "service_account",
     "super_admin",
     "user",
+    "user_invitation",
 ];
 
 const ALLOWED_ACTIONS: &[(&str, &str)] = &[
@@ -79,6 +80,10 @@ const ALLOWED_ACTIONS: &[(&str, &str)] = &[
     ("user.created", "create"),
     ("user.deleted", "delete"),
     ("user.updated", "update"),
+    ("user_invitation.completed", "delete"),
+    ("user_invitation.created", "create"),
+    ("user_invitation.resent", "update"),
+    ("user_invitation.revoked", "delete"),
 ];
 
 pub type AuditEventResult<T> = Result<T, AuditEventError>;

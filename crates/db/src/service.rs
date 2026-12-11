@@ -1,4 +1,7 @@
 mod cleanup;
+mod invitation;
+#[cfg(test)]
+mod invitation_tests;
 mod listing;
 #[cfg(test)]
 mod listing_tests;
@@ -8,7 +11,7 @@ use super::repo::{
     AdminKeyRepository, AdminOverviewRepository, ApiKeyRepository, ConfigDocumentRepository,
     CredentialRepository, OAuthClientRepository, OAuthConsentRepository, OrganizationRepository,
     OutboxRepository, QuotaRepository, ServiceAccountRepository, SuperAdminRepository,
-    UserRepository,
+    UserInvitationRepository, UserRepository,
 };
 use crate::Timestamp;
 use crate::backend::Pool;
@@ -18,9 +21,10 @@ use crate::ent::{
     AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, AuditId, AuditOperation, AuditResource,
     AuditScopeSelector, ConfigDocument, ConfigKind, ConfigRevision, ConfigSaveOutcome,
     ConfigSource, ConfigVersionSummary, Credential, CredentialHistory, CredentialType,
-    NewOrganizationMembership, OAuthClient, OAuthConsent, OrgMember, OrgMembership, Organization,
+    InvitationCompletionError, InvitationStatus, NewOrganizationMembership, NewUserInvitation,
+    OAuthClient, OAuthConsent, OrgMember, OrgMembership, Organization,
     OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount,
-    SuperAdmin, TrustedAuditContext, User, ValidatedAuditEvent, canonical_email,
+    SuperAdmin, TrustedAuditContext, User, UserInvitation, ValidatedAuditEvent, canonical_email,
     canonical_nickname, config_revision,
 };
 use crate::repo::ApiKeyAuditRecord;
@@ -49,6 +53,7 @@ pub struct Service {
     admin_key: AdminKeyRepository,
     admin_overview: AdminOverviewRepository,
     user: UserRepository,
+    invitation: UserInvitationRepository,
     credential: CredentialRepository,
     oauth_client: OAuthClientRepository,
     oauth_consent: OAuthConsentRepository,
@@ -68,6 +73,7 @@ impl Service {
             admin_key: AdminKeyRepository::new(),
             admin_overview: AdminOverviewRepository::new(),
             user: UserRepository::new(),
+            invitation: UserInvitationRepository::new(),
             credential: CredentialRepository::new(),
             oauth_client: OAuthClientRepository::new(),
             oauth_consent: OAuthConsentRepository::new(),
