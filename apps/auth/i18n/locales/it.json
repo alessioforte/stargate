@@ -89,10 +89,11 @@
     "profile": "Vedere il tuo nome, nickname e immagine del profilo",
     "offline_access": "Mantenere l'accesso e usare i tuoi dati anche quando non stai usando l'applicazione"
   },
+  "oauthInteractionExpiredTitle": "Richiesta di autorizzazione scaduta",
   "oauthLoginErrors": {
     "invalid_credentials": "Nome utente o password non validi.",
     "too_many_attempts": "Troppi tentativi di accesso. Riprova più tardi.",
-    "interaction_expired": "Questa richiesta di accesso è scaduta. Torna all'applicazione e riprova.",
+    "interaction_expired": "Torna all'applicazione e riprova.",
     "javascript_required": "L'accesso a questo account richiede un passaggio aggiuntivo (codice di verifica o cambio password) che necessita di JavaScript. Abilita JavaScript e riprova.",
     "server_error": "Si è verificato un errore. Riprova più tardi.",
     "social_cancelled": "L'accesso è stato annullato.",

@@ -89,10 +89,11 @@
     "profile": "See your name, nickname, and profile picture",
     "offline_access": "Stay signed in and access your data when you are not using it"
   },
+  "oauthInteractionExpiredTitle": "Authorization request expired",
   "oauthLoginErrors": {
     "invalid_credentials": "Invalid username or password.",
     "too_many_attempts": "Too many sign-in attempts. Please try again later.",
-    "interaction_expired": "This sign-in request has expired. Return to the application and try again.",
+    "interaction_expired": "Return to the application and try again.",
     "javascript_required": "Signing in to this account needs an extra step (verification code or password change) that requires JavaScript. Enable JavaScript and try again.",
     "server_error": "Something went wrong. Please try again later.",
     "social_cancelled": "Sign-in was cancelled.",
