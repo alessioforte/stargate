@@ -11,17 +11,6 @@ mod obs;
 mod srv;
 mod web;
 
-#[cfg(all(feature = "allocator-mimalloc", feature = "allocator-jemalloc"))]
-compile_error!("select only one global allocator");
-
-#[cfg(feature = "allocator-mimalloc")]
-#[global_allocator]
-static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
-#[cfg(all(feature = "allocator-jemalloc", not(feature = "allocator-mimalloc")))]
-#[global_allocator]
-static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
-
 use crate::{
     ctx::geoip,
     data::store,

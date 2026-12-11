@@ -645,8 +645,8 @@ rebuilding between runs. Its JSON retains raw probe/sweep intervals for audit.
 
 ## Release profile and allocator short workloads (2026-12-07)
 
-These are short-load results, with the allocator choice still pending RSS,
-cold-build and image-size measurements. The experiment uses source `643a11f`,
+These are short-load results; the build-cost comparisons and final allocator
+selection follow below. The experiment uses source `643a11f`,
 Rust 1.99.1 and native Linux arm64 executables on the Apple M1 Pro above. Docker
 Desktop supplies ten vCPUs and 8,214,786,048 bytes to its Linux VM. Client and
 gateway share the test process and its allocator, so these changes describe the
@@ -674,8 +674,8 @@ Every path retained its Redis round-trip cap.
 
 Each run uses the baseline's seven paths, five seconds per path and sixteen
 closed-loop clients on a two-worker Tokio runtime. Responses are empty local
-200s. Credentials last three hours to cover the later sustained workload;
-that changes no authentication checks. Only Rust allocations use the selected
+200s. Credentials have a three-hour lifetime; that changes no authentication
+checks. Only Rust allocations use the selected
 global allocator; native libraries keep their existing allocation paths.
 
 The candidates are `mimalloc 0.1.52` / `libmimalloc-sys 0.1.49` (native 3.3.2,
@@ -758,11 +758,11 @@ Mimalloc secure crosses no five-percent improvement gate and lowers throughput
 in every path. All seven paths meet a throughput regression rule, including the
 all-six-pairs rule where applicable. Its candidate p99 medians still satisfy
 the numerical absolute ceilings; that does not remove the relative regressions.
-No allocator is selected from these short runs alone. The three ordinary
-variants still need their one-hour RSS and load-decline measurements, cold
-compilation costs and final image sizes before applying the complete selection
-rule. These are measurements of the pinned Linux test workload, rather than a
-performance guarantee for another architecture or deployment.
+The short runs alone do not select an allocator. The following comparisons
+include cold compilation costs and final image sizes; the final selection
+explains why sustained RSS was not measured. These are measurements of the
+pinned Linux test workload, rather than a performance guarantee for another
+architecture or deployment.
 
 ## Release profile build and image costs (2026-12-10)
 
@@ -812,9 +812,8 @@ there is no claim of an improvement in every metric. The executable shrinks
 by 11,740,248 bytes, and the image shrinks by the same amount because its
 other layers are fixed. Image assembly is faster in all six pairs, but both
 medians are below one second and exclude asset preparation and network pulls.
-These observations compare release profiles with glibc only. Allocator build
-costs, allocator image sizes and sustained RSS still need their own paired
-measurements before selecting an allocator.
+These observations compare release profiles with glibc only. The following
+sections compare allocator build costs and image sizes separately.
 
 ## Mimalloc build and image costs (2026-12-10)
 
@@ -855,8 +854,8 @@ Both size metrics worsen in all six pairs against a zero A/A bound. These
 are measured cost regressions under the same regression rule, so ordinary
 mimalloc does not satisfy the allocator selection condition requiring no
 regression in the other measurements. Its previously recorded request-path
-gains do not remove these costs. Jemalloc costs and sustained RSS remain
-unmeasured here; no final allocator choice is made from this comparison.
+gains do not remove these costs. The next comparison covers jemalloc, and
+the final selection uses the combined short-load and cost evidence.
 
 [The complete summary](gateway-profiles/2026-12-10/mimalloc-costs.json)
 contains every observation, starting load, executable hash, pair assignment
@@ -912,8 +911,44 @@ Raw compilation and image-builder logs remain with the experiment recordings.
 Jemalloc fails the condition requiring no regression in other measurements
 on both compilation time and size. Ordinary mimalloc also fails that
 condition on size, as recorded above. Their short request-path gains do not
-remove these measured costs. Sustained RSS and load-decline measurements
-remain outstanding; the complete allocator comparison is still unfinished.
+remove these measured costs. These regressions determine the final selection
+below; sustained RSS and load-decline measurements were not performed.
+
+## Release configuration and allocator selection (2026-12-11)
+
+The release profile uses `lto = "thin"` and `codegen-units = 1`, with the
+default unwinding behavior retained. This deliberately accepts the measured
+40.21% cold-build increase for the request-path gains and smaller executable
+and image. API-key and OAuth throughput improve by 5.25% and 5.41%, and
+durable-quota p99 improves by 11.49%, without a relative regression in the
+short workloads. Request panics continue to unwind.
+
+The allocator selection rule requires at least a 5% p99 or throughput gain,
+or a 15% RSS reduction after an hour, with no regression in other measured
+metrics beyond the A/A noise bound or in all six A/B pairs. Allocator cost
+comparisons hold the optimized release profile constant in both arms.
+Ordinary mimalloc meets a short-load gain threshold but increases executable
+and image sizes in all six cost pairs against zero size noise. Jemalloc
+improves short-load p99 but increases cold-build time beyond its noise bound
+and increases both sizes in every pair. Mimalloc secure fails the short-load
+gain threshold and regresses in throughput across all seven paths.
+
+The system allocator is retained: release images based on Debian bookworm
+continue to use glibc. The experimental allocator features and dependencies
+are removed from the final build. Their recorded source revision and results
+above document the comparison.
+
+RSS under sustained load, after one hour and after load decline was not
+measured. Both ordinary candidates already violate the condition requiring
+no other measured regressions, so even a qualifying RSS improvement could
+not change the selection; the sustained RSS experiment was omitted. No
+one-hour memory-use or post-load reclamation benefit is claimed. The unused
+sustained-RSS benchmark extension was removed as well.
+
+These allocator measurements are native Linux arm64 only. No native amd64
+measurements were available, and no emulated results are presented. The
+historical macOS workload figures elsewhere in this document remain separate
+context, rather than evidence for the Linux allocator comparison.
 
 ## Sustained bounded work
 

@@ -1,5 +1,5 @@
 {
-  "scope": "Short request paths only; final allocator selection awaits RSS, cold build time and image size measurements.",
+  "scope": "Short request paths only; final allocator selection also uses the separately recorded build and image costs. Sustained RSS was not measured.",
   "captured_date": "2026-12-07",
   "source_commit": "643a11f31a28e609763c00a0e98597e2b80ff3c9",
   "machine": {

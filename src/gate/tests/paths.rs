@@ -41,7 +41,6 @@ use tokio::task::JoinSet;
 
 #[cfg(feature = "memory")]
 mod memory;
-mod soak;
 
 const AUDIENCE: &str = "urn:stargate:benchmark";
 const CLIENT_ID: &str = "stargate-benchmark";
@@ -550,18 +549,15 @@ async fn request_path_workload() {
         results.push(result);
     }
     assert!(!results.is_empty(), "no matching scenarios");
+    server.abort();
     #[cfg(feature = "memory")]
     let memory = memory.finish().await;
-    let mut output = json!({
+    let output = json!({
         "workers": workers(),
         "seconds": seconds(),
         "redis_read_1k_ms": redis_read_latency().await,
         "paths": results,
     });
-    if let Some(result) = soak::run(&client, &url, &fixtures).await {
-        output["soak"] = result;
-    }
-    server.abort();
     #[cfg(feature = "memory")]
     let output = {
         let mut output = output;
