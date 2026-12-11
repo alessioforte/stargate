@@ -1,9 +1,9 @@
+use crate::Timestamp;
 use crate::ent::{
     MAX_EMAIL_LEN, MAX_NICKNAME_LEN, User, canonical_email, canonical_nickname,
     display_name_is_valid, email_fits_column, nickname_is_valid,
 };
 use anyhow::{Result, ensure};
-use chrono::Utc;
 
 pub const USER: &str = "users";
 
@@ -88,7 +88,7 @@ impl UserRepository {
         ensure_email_fits_column(&user)?;
         ensure_nickname_is_valid(&user)?;
         ensure_display_names_are_valid(&user)?;
-        let updated_at = Utc::now();
+        let updated_at = Timestamp::now();
         let row = sqlx::query_as::<_, User>(
             sqlx::AssertSqlSafe(format!(
                 "
@@ -127,7 +127,7 @@ impl UserRepository {
         )))
         .bind(id)
         .bind(attrs)
-        .bind(Utc::now())
+        .bind(Timestamp::now())
         .fetch_one(&mut **tx)
         .await?)
     }

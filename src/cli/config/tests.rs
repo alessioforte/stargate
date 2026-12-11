@@ -265,7 +265,7 @@ async fn historical_export_preserves_bytes_and_import_restores_as_a_new_audited_
             assert_eq!(columns[2], entry.revision);
             assert_eq!(columns[3], "cli_import");
             assert_eq!(columns[4], "-");
-            assert_eq!(chrono::DateTime::parse_from_rfc3339(columns[5]).unwrap(), entry.created_at);
+            assert_eq!(columns[5].parse::<::db::Timestamp>().unwrap(), entry.created_at);
             assert_eq!(columns[6], entry.size_bytes.to_string());
         }
         let outcome = import_document(ConfigKind::Gateway, std::fs::read_to_string(&path).unwrap()).await.unwrap();

@@ -138,7 +138,7 @@ fn userinfo_from_user(user: &db::ent::User, scopes: &HashSet<String>) -> UserInf
                 crate::iam::user::profile::locale(user).map(|locale| locale.as_str().to_string())
             })
             .flatten(),
-        updated_at: include_profile.then(|| user.updated_at.timestamp()),
+        updated_at: include_profile.then(|| user.updated_at.as_second()),
     }
 }
 
@@ -252,6 +252,6 @@ mod tests {
             Some("https://app.example.com/alice.png")
         );
         assert_eq!(body.locale.as_deref(), Some("it"));
-        assert_eq!(body.updated_at, Some(user.updated_at.timestamp()));
+        assert_eq!(body.updated_at, Some(user.updated_at.as_second()));
     }
 }

@@ -93,7 +93,7 @@ async fn park_with(
     let id = format!("{}_{}", ulid::Ulid::generate(), pw::generate_api_key());
     let pending = PendingAuthorization {
         query,
-        created_at: chrono::Utc::now().timestamp(),
+        created_at: jiff::Timestamp::now().as_second(),
         consent,
         step_up,
     };

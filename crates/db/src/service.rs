@@ -10,6 +10,7 @@ use super::repo::{
     OutboxRepository, QuotaRepository, ServiceAccountRepository, SuperAdminRepository,
     UserRepository,
 };
+use crate::Timestamp;
 use crate::backend::Pool;
 use crate::db::{DbStore, InstanceBootstrapResult};
 use crate::ent::StoreCleanupAction;
@@ -24,7 +25,6 @@ use crate::ent::{
 };
 use crate::repo::ApiKeyAuditRecord;
 use anyhow::{Context, Result, bail, ensure};
-use chrono::{DateTime, Utc};
 pub use cleanup::StoreCleanupClaim;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
@@ -159,10 +159,11 @@ impl Service {
 
     /// Test-only: move the password's change timestamp so suites can exercise
     /// expiry without waiting. No request path exposes a credential timestamp.
+    #[cfg(feature = "test-support")]
     pub async fn set_credential_updated_at(
         &self,
         user_id: &str,
-        updated_at: DateTime<Utc>,
+        updated_at: Timestamp,
     ) -> Result<u64> {
         let result = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {} SET updated_at = $1 WHERE user_id = $2 AND type = $3",
@@ -423,7 +424,7 @@ fn snapshot(value: impl Serialize) -> Result<JsonValue> {
 #[allow(clippy::too_many_arguments)]
 fn build_outbox_event(
     context: &TrustedAuditContext,
-    occurred_at: DateTime<Utc>,
+    occurred_at: Timestamp,
     resource: AuditResource,
     action: &'static str,
     operation: AuditOperation,
@@ -447,7 +448,7 @@ fn build_outbox_event(
 #[allow(clippy::too_many_arguments)]
 fn build_outbox_event_for_operation(
     context: &TrustedAuditContext,
-    occurred_at: DateTime<Utc>,
+    occurred_at: Timestamp,
     resource: AuditResource,
     action: &'static str,
     operation: AuditOperation,
@@ -745,10 +746,7 @@ impl Service {
     }
 
     #[cfg(feature = "postgres")]
-    pub async fn prune_published_outbox(
-        &self,
-        before: chrono::DateTime<chrono::Utc>,
-    ) -> Result<u64> {
+    pub async fn prune_published_outbox(&self, before: crate::Timestamp) -> Result<u64> {
         self.outbox.prune_published(&self.pool, before).await
     }
 
@@ -943,7 +941,7 @@ impl DbStore for Service {
             } else {
                 context.actor().id().map(str::to_string)
             },
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         };
         let document = match self.config_document.insert(&mut tx, &document).await {
             Ok(document) => document,
@@ -1019,7 +1017,7 @@ impl DbStore for Service {
             );
         }
 
-        let occurred_at = Utc::now();
+        let occurred_at = Timestamp::now();
         let super_admin_exists = self.super_admin.count_active(&mut *tx).await? > 0;
         let mut super_admin_created = false;
 
@@ -1152,7 +1150,7 @@ impl DbStore for Service {
         };
         let event = build_outbox_event_for_operation(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("user", &record.id),
             "user.created",
             AuditOperation::Create,
@@ -1166,7 +1164,7 @@ impl DbStore for Service {
         if let Some(membership) = &membership {
             let membership_event = build_outbox_event_for_operation(
                 &context,
-                Utc::now(),
+                Timestamp::now(),
                 AuditResource::new(
                     "organization_membership",
                     format!("{}:{user_id}", membership.organization_id),
@@ -1212,7 +1210,7 @@ impl DbStore for Service {
             .create(&mut tx, &user_id, credential_type, value)
             .await?;
         let super_admin = self.super_admin.create(&mut tx, &user_id).await?;
-        let occurred_at = Utc::now();
+        let occurred_at = Timestamp::now();
         let user_event = build_outbox_event(
             &context,
             occurred_at,
@@ -1296,7 +1294,7 @@ impl DbStore for Service {
         let changed_fields = user_changed_fields(&before, &updated_user);
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("user", &updated_user.id),
             "user.updated",
             AuditOperation::Update,
@@ -1345,7 +1343,7 @@ impl DbStore for Service {
             .await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("user", user_id),
             "user.updated",
             AuditOperation::Update,
@@ -1372,7 +1370,7 @@ impl DbStore for Service {
         self.user.delete(&mut tx, id).await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("user", id),
             "user.deleted",
             AuditOperation::Delete,
@@ -1432,7 +1430,7 @@ impl DbStore for Service {
             .await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("credential", user_id),
             "credential.password_changed",
             AuditOperation::Update,
@@ -1493,7 +1491,7 @@ impl DbStore for Service {
         if updated {
             let event = build_outbox_event(
                 &context,
-                Utc::now(),
+                Timestamp::now(),
                 AuditResource::new("credential", user_id),
                 "credential.rehashed",
                 AuditOperation::Update,
@@ -1522,7 +1520,7 @@ impl DbStore for Service {
         let client = self.oauth_client.create(&mut tx, client).await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("oauth_client", &client.client_id),
             "oauth_client.created",
             AuditOperation::Create,
@@ -1561,7 +1559,7 @@ impl DbStore for Service {
         let changed_fields = oauth_client_changed_fields(&before, &client);
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("oauth_client", &client.client_id),
             "oauth_client.updated",
             AuditOperation::Update,
@@ -1595,7 +1593,7 @@ impl DbStore for Service {
             .await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("oauth_client", &client.client_id),
             "oauth_client.secret_rotated",
             AuditOperation::Update,
@@ -1632,7 +1630,7 @@ impl DbStore for Service {
         };
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("oauth_client", &client.client_id),
             action,
             AuditOperation::Update,
@@ -1662,7 +1660,7 @@ impl DbStore for Service {
             .await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("oauth_client", client_id),
             "oauth_client.deleted",
             AuditOperation::Delete,
@@ -1686,7 +1684,12 @@ impl DbStore for Service {
         let mut tx = self.pool.begin().await?;
         let before = self
             .oauth_consent
-            .get_active_for_user_client(&mut *tx, &consent.user_id, &consent.client_id, Utc::now())
+            .get_active_for_user_client(
+                &mut *tx,
+                &consent.user_id,
+                &consent.client_id,
+                Timestamp::now(),
+            )
             .await?;
         let consent = self.oauth_consent.upsert(&mut tx, consent).await?;
         // A grant on top of an active consent (e.g. more scopes) is an update.
@@ -1697,7 +1700,7 @@ impl DbStore for Service {
         };
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("oauth_consent", &consent.id),
             action,
             operation,
@@ -1719,13 +1722,13 @@ impl DbStore for Service {
         client_id: &str,
     ) -> Result<Option<OAuthConsent>> {
         self.oauth_consent
-            .get_active_for_user_client(&self.pool, user_id, client_id, chrono::Utc::now())
+            .get_active_for_user_client(&self.pool, user_id, client_id, Timestamp::now())
             .await
     }
 
     async fn list_active_oauth_consents(&self, user_id: &str) -> Result<Vec<OAuthConsent>> {
         self.oauth_consent
-            .list_active_for_user(&self.pool, user_id, chrono::Utc::now())
+            .list_active_for_user(&self.pool, user_id, Timestamp::now())
             .await
     }
 
@@ -1739,7 +1742,7 @@ impl DbStore for Service {
         let mut tx = self.pool.begin().await?;
         let Some(before) = self
             .oauth_consent
-            .get_active_for_user_client(&mut *tx, user_id, client_id, Utc::now())
+            .get_active_for_user_client(&mut *tx, user_id, client_id, Timestamp::now())
             .await?
         else {
             return Ok(None);
@@ -1748,10 +1751,10 @@ impl DbStore for Service {
             .revoke_for_user_client(&mut tx, user_id, client_id)
             .await?;
         let mut after = before.clone();
-        after.revoked_at = Some(Utc::now());
+        after.revoked_at = Some(Timestamp::now());
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("oauth_consent", &before.id),
             "oauth_consent.revoked",
             AuditOperation::Update,
@@ -1801,7 +1804,7 @@ impl DbStore for Service {
         ensure_api_key_owner(&record)?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("api_key", &api_key.id),
             "api_key.created",
             AuditOperation::Create,
@@ -1836,7 +1839,7 @@ impl DbStore for Service {
         ensure_api_key_owner(&record)?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("api_key", &api_key.id),
             "api_key.created",
             AuditOperation::Create,
@@ -1904,7 +1907,7 @@ impl DbStore for Service {
         ensure_api_key_owner(&after)?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("api_key", &updated.id),
             "api_key.updated",
             AuditOperation::Update,
@@ -1943,7 +1946,7 @@ impl DbStore for Service {
         ensure_api_key_owner(&after)?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("api_key", id),
             "api_key.revoked",
             AuditOperation::Update,
@@ -1977,7 +1980,7 @@ impl DbStore for Service {
         self.api_key.delete_by_id(&mut tx, id).await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("api_key", id),
             "api_key.deleted",
             AuditOperation::Delete,
@@ -2017,7 +2020,7 @@ impl DbStore for Service {
             .await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("admin_key", &admin_key.id),
             "admin_key.created",
             AuditOperation::Create,
@@ -2068,7 +2071,7 @@ impl DbStore for Service {
         }
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("admin_key", &updated.id),
             "admin_key.updated",
             AuditOperation::Update,
@@ -2104,7 +2107,7 @@ impl DbStore for Service {
             .context("revoked admin key not found")?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("admin_key", id),
             "admin_key.revoked",
             AuditOperation::Update,
@@ -2128,7 +2131,7 @@ impl DbStore for Service {
         self.admin_key.delete_by_id(&mut tx, id).await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("admin_key", id),
             "admin_key.deleted",
             AuditOperation::Delete,
@@ -2158,7 +2161,7 @@ impl DbStore for Service {
             .await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("service_account", &sa.id),
             "service_account.created",
             AuditOperation::Create,
@@ -2200,7 +2203,7 @@ impl DbStore for Service {
         let changed_fields = service_account_changed_fields(&before, &sa);
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("service_account", &sa.id),
             "service_account.updated",
             AuditOperation::Update,
@@ -2232,7 +2235,7 @@ impl DbStore for Service {
         self.service_account.delete(&mut tx, id).await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("service_account", id),
             "service_account.deleted",
             AuditOperation::Delete,
@@ -2274,7 +2277,7 @@ impl DbStore for Service {
             .await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("organization", &org.id),
             "organization.created",
             AuditOperation::Create,
@@ -2317,7 +2320,7 @@ impl DbStore for Service {
         let changed_fields = organization_changed_fields(&before, &org);
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("organization", &org.id),
             "organization.updated",
             AuditOperation::Update,
@@ -2357,7 +2360,7 @@ impl DbStore for Service {
         self.organization.delete(&mut tx, id).await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("organization", id),
             "organization.deleted",
             AuditOperation::Delete,
@@ -2434,7 +2437,7 @@ impl DbStore for Service {
             .context("membership is missing after accepted upsert")?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("organization_membership", format!("{org_id}:{user_id}")),
             "organization.member_added",
             AuditOperation::Create,
@@ -2475,7 +2478,7 @@ impl DbStore for Service {
             .await?;
         let event = build_outbox_event(
             &context,
-            Utc::now(),
+            Timestamp::now(),
             AuditResource::new("organization_membership", format!("{org_id}:{user_id}")),
             "organization.member_removed",
             AuditOperation::Delete,

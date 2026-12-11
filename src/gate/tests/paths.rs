@@ -154,7 +154,7 @@ impl Fixtures {
         .await
         .unwrap();
 
-        let auth_time = chrono::Utc::now().timestamp() as usize;
+        let auth_time = jiff::Timestamp::now().as_second() as usize;
         let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id)
             .await
             .unwrap();
@@ -201,7 +201,7 @@ impl Fixtures {
             Some(&sid),
             None,
             Some(AUDIENCE.to_string()),
-            chrono::Utc::now(),
+            jiff::Timestamp::now(),
             &oidc::authentication::Authentication {
                 amr: vec![oidc::authentication::AMR_PASSWORD.to_string()],
                 acr: oidc::authentication::ACR_SINGLE_FACTOR.to_string(),

@@ -2,7 +2,7 @@
 fn backlog_age_never_becomes_negative() {
     let sample = super::sample(db::ent::StoreCleanupBacklog {
         pending: 2,
-        oldest_pending: Some(chrono::Utc::now() + chrono::Duration::seconds(60)),
+        oldest_pending: Some(db::Timestamp::now() + jiff::SignedDuration::from_secs(60)),
     });
     assert_eq!(sample.pending, 2);
     assert_eq!(sample.oldest_pending_age_secs, 0.0);

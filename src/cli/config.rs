@@ -136,7 +136,7 @@ fn write_versions(versions: &[ConfigVersionSummary], output: &mut impl Write) ->
             version.revision,
             version.source.as_str(),
             version.created_by.as_deref().unwrap_or("-"),
-            version.created_at.to_rfc3339(),
+            version.created_at.to_string(),
             version.size_bytes
         )?;
     }

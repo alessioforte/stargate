@@ -136,7 +136,6 @@ impl LimitSpec {
             }
             let duration = tools::parse_duration(replenish_1_per)
                 .ok()
-                .and_then(|duration| duration.to_std().ok())
                 .filter(|duration| !duration.is_zero())
                 .ok_or("GCRA replenish_1_per must be a positive, representable duration")?;
             let tau = duration.as_micros().max(1);
@@ -262,8 +261,6 @@ impl Strategy {
                 replenish_1_per,
             } => {
                 let replenish_1_per = tools::parse_duration(replenish_1_per)
-                    .map_err(|_| "invalid GCRA replenish_1_per".to_string())?
-                    .to_std()
                     .map_err(|_| "invalid GCRA replenish_1_per".to_string())?;
 
                 let quota = lim::gcra::Quota {

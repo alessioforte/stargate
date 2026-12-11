@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -10,8 +10,8 @@ pub struct ApiKey {
     pub label: String,
     pub revoked: bool,
     pub attrs: Value,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 /// An API key joined with its owner's organization binding, used to build
@@ -29,7 +29,7 @@ pub struct ApiKeyAuth {
 impl ApiKey {
     pub fn new(key_hash: String, label: String, attrs: Value) -> Self {
         let id = ulid::Ulid::generate().to_string();
-        let now = Utc::now();
+        let now = Timestamp::now();
         ApiKey {
             id,
             key_hash,

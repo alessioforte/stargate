@@ -1,5 +1,5 @@
 use crate::err::OAuthResult;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 pub use oidc::refresh::RefreshTokenFamily;
 
@@ -10,7 +10,7 @@ pub async fn issue(
     sid: Option<String>,
     scope: String,
     audience: Option<String>,
-    auth_time: DateTime<Utc>,
+    auth_time: Timestamp,
     nonce: Option<String>,
     authentication: oidc::authentication::Authentication,
     ttl_secs: u64,
@@ -69,7 +69,7 @@ mod tests {
             crate::iam::sess::registry::NewSession {
                 sid: &sid,
                 subject: Subject::new("user-1".into(), SubjectType::User, None),
-                authenticated_at_unix: Utc::now().timestamp() as u64,
+                authenticated_at_unix: Timestamp::now().as_second() as u64,
                 amr: vec!["pwd".to_string()],
                 login_generation: crate::iam::auth::login_generation::LoginGeneration::read(
                     "user-1",
@@ -88,7 +88,7 @@ mod tests {
             Some(sid.clone()),
             "openid offline_access".to_string(),
             Some("gateway".to_string()),
-            Utc::now(),
+            Timestamp::now(),
             Some("nonce-1".to_string()),
             oidc::authentication::Authentication {
                 amr: vec!["pwd".to_string()],

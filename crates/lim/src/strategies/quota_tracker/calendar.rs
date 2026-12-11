@@ -9,7 +9,7 @@
 //! The boundaries are epoch seconds: the ledger stores them, so a window never
 //! depends on the process that computed it reading the same clock twice.
 
-use jiff::{Span, Timestamp, Zoned, civil::Date, tz::TimeZone};
+use jiff::{Span, Timestamp, ZonedDateTime, civil::Date, tz::TimeZone};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CalendarPeriod {
@@ -97,7 +97,7 @@ impl CalendarWindow {
         let now =
             Timestamp::from_second(i64::try_from(now_secs).map_err(|_| WindowError::Timestamp)?)
                 .map_err(|_| WindowError::Timestamp)?;
-        let today = now.to_zoned(self.timezone.clone()).date();
+        let today = now.to_zoned_datetime(self.timezone.clone()).date();
 
         let (start, end) = match self.period {
             CalendarPeriod::Day => (today, tomorrow(today)?),
@@ -175,9 +175,9 @@ fn previous_month(year: i16, month: i8) -> (i16, i8) {
 /// "compatible" disambiguation keeps the first occurrence of a repeated
 /// midnight and moves a skipped one (for example in America/Santiago) to the
 /// first second that exists on that local date.
-fn local_midnight(date: Date, timezone: &TimeZone) -> Result<Zoned, WindowError> {
+fn local_midnight(date: Date, timezone: &TimeZone) -> Result<ZonedDateTime, WindowError> {
     timezone
-        .to_ambiguous_zoned(date.into())
+        .to_ambiguous_zoned_datetime(date.into())
         .compatible()
         .map_err(|_| WindowError::Boundary)
 }
@@ -195,7 +195,7 @@ mod tests {
         Date::new(year, month, day)
             .unwrap()
             .to_datetime(Time::midnight())
-            .to_zoned(TimeZone::UTC)
+            .to_zoned_datetime(TimeZone::UTC)
             .unwrap()
             .timestamp()
             .as_second()

@@ -40,7 +40,7 @@ pub async fn post_login(req: Request) -> Result<Response, ErrorResponse> {
     )
     .await?;
 
-    let auth_time = chrono::Utc::now().timestamp() as usize;
+    let auth_time = jiff::Timestamp::now().as_second() as usize;
 
     if let Some(response) =
         maybe_start_login_mfa(&user, auth_time, credentials.org_id.as_deref(), &generation).await?

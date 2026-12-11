@@ -1,24 +1,25 @@
 use super::memory::{MemoryStore, StoreValue, new_hash};
+use super::now_millis;
 use super::stats::OperationStats;
 use crate::error::{StoreError, StoreResult};
 use crate::store::Store;
-use chrono::{DateTime, Utc};
 use portable_atomic::AtomicI64;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::SystemTime;
 use tokio::fs;
 
 // Serializable data structures for persistence.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 enum SerializableStoreValue {
-    Simple(serde_json::Value, Option<DateTime<Utc>>),
+    Simple(serde_json::Value, Option<i64>),
     Hash(
-        HashMap<String, (serde_json::Value, Option<DateTime<Utc>>)>,
-        Option<DateTime<Utc>>,
+        HashMap<String, (serde_json::Value, Option<i64>)>,
+        Option<i64>,
     ),
-    AtomicI64(i64, Option<DateTime<Utc>>),
+    AtomicI64(i64, Option<i64>),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -140,6 +141,8 @@ impl MemoryStore {
             };
             store.data.insert(key, store_value);
         }
+        store.rebuild_expiry_index();
+        store.refresh_capacity();
 
         // Note: We don't restore atomic stats as they should start fresh
         // The historical stats are available in the serialized data if needed
@@ -242,18 +245,15 @@ impl MemoryStore {
     }
 
     /// Checks if a file exists and returns metadata about it
-    pub async fn file_info<P: AsRef<Path>>(path: P) -> StoreResult<Option<(u64, DateTime<Utc>)>> {
+    pub async fn file_info<P: AsRef<Path>>(path: P) -> StoreResult<Option<(u64, SystemTime)>> {
         let path = path.as_ref();
 
         match fs::metadata(path).await {
             Ok(metadata) => {
                 let size = metadata.len();
-                let modified = metadata
-                    .modified()
-                    .map_err(|e| {
-                        StoreError::InvalidInput(format!("Failed to get modification time: {}", e))
-                    })?
-                    .into();
+                let modified = metadata.modified().map_err(|e| {
+                    StoreError::InvalidInput(format!("Failed to get modification time: {}", e))
+                })?;
                 Ok(Some((size, modified)))
             }
             Err(_) => Ok(None), // File doesn't exist
@@ -274,7 +274,7 @@ impl MemoryStore {
         let backup_path = path.with_extension(format!(
             "{}.backup.{}",
             path.extension().and_then(|s| s.to_str()).unwrap_or("json"),
-            chrono::Utc::now().format("%Y%m%d_%H%M%S")
+            now_millis()
         ));
 
         fs::copy(path, &backup_path)
@@ -287,8 +287,8 @@ impl MemoryStore {
     }
 
     /// Best-effort removal of old backups for `path`, keeping the `keep` most
-    /// recent ones. Backup file names embed a sortable `%Y%m%d_%H%M%S`
-    /// timestamp, so lexicographic order is chronological order.
+    /// recent ones. Backup file names embed the Unix millisecond timestamp, so
+    /// lexicographic order is chronological order.
     async fn prune_old_backups(path: &Path, keep: usize) {
         let stem = match path.file_stem().and_then(|s| s.to_str()) {
             Some(stem) => stem,
@@ -459,6 +459,8 @@ impl MemoryStore {
                 }
             }
         }
+        store.rebuild_expiry_index();
+        store.refresh_capacity();
 
         Ok(store)
     }
@@ -582,12 +584,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_nested_directory_creation() -> StoreResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let nested_path = temp_dir
-            .join(format!("test_{}", chrono::Utc::now().timestamp()))
-            .join("level1")
-            .join("level2")
-            .join("store.bin");
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_store_nested_{}", ulid::Ulid::generate()));
+        let nested_path = temp_dir.join("level1").join("level2").join("store.bin");
 
         let store = MemoryStore::new();
         store.set("test", &"data", None).await?;
@@ -598,13 +597,15 @@ mod tests {
         // Verify file exists
         assert!(nested_path.exists());
 
+        tokio::fs::remove_dir_all(&temp_dir).await?;
         Ok(())
     }
 
     #[tokio::test]
     async fn test_backup_functionality() -> StoreResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let file_path = temp_dir.join(format!("store_{}.bin", chrono::Utc::now().timestamp()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_store_backup_{}", ulid::Ulid::generate()));
+        let file_path = temp_dir.join("store.bin");
 
         let store = MemoryStore::new();
         store.set("original", &"data", None).await?;
@@ -625,16 +626,82 @@ mod tests {
             assert!(backup_file.exists());
         }
 
+        tokio::fs::remove_dir_all(&temp_dir).await?;
+        Ok(())
+    }
+
+    /// The previous snapshot format stored deadlines as RFC 3339 strings. It is
+    /// unreadable now, so startup discards it and begins from an empty store.
+    #[tokio::test]
+    async fn a_snapshot_with_chrono_deadlines_is_rejected() -> StoreResult<()> {
+        #[allow(dead_code)] // the full previous shape, to encode exactly that
+        #[derive(Serialize)]
+        enum LegacyValue {
+            Simple(serde_json::Value, Option<String>),
+            Hash(
+                HashMap<String, (serde_json::Value, Option<String>)>,
+                Option<String>,
+            ),
+            AtomicI64(i64, Option<String>),
+        }
+
+        #[derive(Serialize)]
+        struct LegacyData {
+            data: HashMap<String, LegacyValue>,
+            stats: OperationStats,
+        }
+
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_store_legacy_{}", ulid::Ulid::generate()));
+        let file_path = temp_dir.join("memory.bin");
+        let mut data = HashMap::new();
+        data.insert(
+            "key".to_string(),
+            LegacyValue::Simple(
+                serde_json::Value::String("value".to_string()),
+                Some("2026-12-09T10:00:00.123456Z".to_string()),
+            ),
+        );
+        let bytes = rmp_serde::to_vec(&LegacyData {
+            data,
+            stats: OperationStats::default(),
+        })
+        .unwrap();
+        tokio::fs::create_dir_all(&temp_dir).await?;
+        tokio::fs::write(&file_path, bytes).await?;
+
+        assert!(matches!(
+            MemoryStore::load_from_binary(&file_path).await,
+            Err(StoreError::DeserializationFailed(_))
+        ));
+
+        tokio::fs::remove_dir_all(&temp_dir).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn deadlines_survive_the_binary_snapshot_as_milliseconds() -> StoreResult<()> {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_store_deadline_{}", ulid::Ulid::generate()));
+        let file_path = temp_dir.join("memory.bin");
+
+        let store = MemoryStore::new();
+        store.set("key", &"value", Some(60)).await?;
+        let deadline = store.expiry("key").expect("a deadline");
+        store.save_to_binary(&file_path).await?;
+
+        let restored = MemoryStore::load_from_binary(&file_path).await?;
+        assert_eq!(restored.expiry("key"), Some(deadline));
+
+        tokio::fs::remove_dir_all(&temp_dir).await?;
         Ok(())
     }
 
     #[tokio::test]
     async fn test_json_value_parsing() -> StoreResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let file_path = temp_dir.join(format!(
-            "test_json_values_{}.json",
-            chrono::Utc::now().timestamp()
-        ));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_store_json_{}", ulid::Ulid::generate()));
+        let file_path = temp_dir.join("values.json");
 
         let store = MemoryStore::new();
 
@@ -679,15 +746,14 @@ mod tests {
         assert!(parsed["json_obj"].is_string());
         assert!(parsed["json_array"].is_string());
 
+        tokio::fs::remove_dir_all(&temp_dir).await?;
         Ok(())
     }
 
     #[tokio::test]
     async fn test_snapshot_permissions_and_backup_retention() -> StoreResult<()> {
-        let temp_dir = std::env::temp_dir().join(format!(
-            "test_retention_{}",
-            chrono::Utc::now().timestamp_micros()
-        ));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_store_retention_{}", ulid::Ulid::generate()));
         let file_path = temp_dir.join("store.bin");
 
         let store = MemoryStore::new();
@@ -703,9 +769,10 @@ mod tests {
             assert_eq!(dir_mode, 0o700, "snapshot dir must be owner-only");
         }
 
-        // Fabricate more old backups than the retention limit allows.
+        // Fabricate more old backups than the retention limit allows. The
+        // names are Unix milliseconds, older than any live snapshot.
         for i in 0..8 {
-            let old = temp_dir.join(format!("store.bin.backup.2020010{}_000000", i));
+            let old = temp_dir.join(format!("store.bin.backup.{}", 1_577_836_800_000_i64 + i));
             tokio::fs::write(&old, b"old").await?;
         }
 
@@ -726,16 +793,17 @@ mod tests {
         // The newest (real) backup must survive pruning.
         assert!(std::path::Path::new(&newest).exists());
 
+        tokio::fs::remove_dir_all(&temp_dir).await?;
         Ok(())
     }
 
     #[tokio::test]
     async fn test_snapshot_skips_unrepresentable_values() -> StoreResult<()> {
-        let temp_dir = std::env::temp_dir();
-        let binary_path = temp_dir.join(format!(
-            "test_snapshot_skip_{}.bin",
-            chrono::Utc::now().timestamp_micros()
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_store_snapshot_skip_{}",
+            ulid::Ulid::generate()
         ));
+        let binary_path = temp_dir.join("store.bin");
 
         let store = MemoryStore::new();
         // Integer-keyed maps are valid MessagePack but cannot be represented
@@ -757,6 +825,7 @@ mod tests {
         let bad: Option<HashMap<u32, String>> = restored.get("bad").await?;
         assert_eq!(bad, None);
 
+        tokio::fs::remove_dir_all(&temp_dir).await?;
         Ok(())
     }
 }
@@ -786,7 +855,7 @@ mod examples {
 
         // Check file info
         if let Some((size, modified)) = MemoryStore::file_info(path).await? {
-            println!("File size: {} bytes, modified: {}", size, modified);
+            println!("File size: {} bytes, modified: {:?}", size, modified);
         }
 
         // Create a backup before overwriting

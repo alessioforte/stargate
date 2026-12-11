@@ -1,4 +1,5 @@
 use super::*;
+use crate::Timestamp;
 use crate::db::DbStore;
 use crate::ent::{
     CredentialType, Profile, TrustedAdminActor, TrustedAuditContext, TrustedAuditRequest,
@@ -167,10 +168,10 @@ async fn rollback_and_retention_preserve_pending_intents() {
         .finish(true)
         .await
         .unwrap();
-    let before = Utc::now() - Duration::days(31);
+    let before = Timestamp::now() - jiff::SignedDuration::from_hours(31 * 24);
     sqlx::query("UPDATE store_cleanup SET created_at = $1, completed_at = CASE WHEN completed_at IS NOT NULL THEN $1 ELSE NULL END WHERE resource_id = $2")
         .bind(before).bind(&resource).execute(&db.pool).await.unwrap();
-    db.prune_store_cleanup(Utc::now() - Duration::days(30))
+    db.prune_store_cleanup(Timestamp::now() - jiff::SignedDuration::from_hours(30 * 24))
         .await
         .unwrap();
     assert_eq!(

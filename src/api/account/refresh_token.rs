@@ -93,8 +93,8 @@ pub async fn put_refresh_token(req: Request) -> Result<Response, ErrorResponse> 
 
     let refresh_exp = jwt_config().refresh_exp;
     let access_exp = jwt_config().access_exp;
-    let sttl: u64 = refresh_exp.as_seconds_f64() as u64;
-    let cttl: i64 = access_exp.as_seconds_f64() as i64;
+    let sttl: u64 = refresh_exp.as_secs_f64() as u64;
+    let cttl: i64 = access_exp.as_secs_f64() as i64;
 
     if !registry::renew_session(user_id, sid, presented_jti, &tokens.refresh_jti, sttl).await? {
         return Err(ErrorResponse::new(ErrorCode::AuthTokenInvalid));

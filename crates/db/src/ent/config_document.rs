@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -76,7 +76,7 @@ pub struct ConfigVersionSummary {
     #[sqlx(try_from = "String")]
     pub source: ConfigSource,
     pub created_by: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub size_bytes: i64,
 }
 
@@ -90,7 +90,7 @@ pub struct ConfigDocument {
     pub content: String,
     pub source: String,
     pub created_by: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 #[derive(Debug)]

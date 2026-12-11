@@ -519,7 +519,7 @@ mod tests {
                 .into_iter()
                 .map(|start| {
                     let keyring = start.join().unwrap().unwrap();
-                    let minute = chrono::Duration::minutes(1);
+                    let minute = std::time::Duration::from_secs(60);
                     let config = jwt::JwtConfig::from_keyring(
                         keyring.active,
                         keyring.additional,

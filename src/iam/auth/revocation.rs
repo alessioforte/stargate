@@ -1,5 +1,5 @@
 use crate::data::store::commit_confirmed_rebuilt;
-use chrono::Utc;
+use jiff::Timestamp;
 use store::{Store, StoreError, StoreResult};
 
 pub(crate) fn key(claims: &jwt::Claims) -> Option<String> {
@@ -10,7 +10,7 @@ pub(crate) fn key(claims: &jwt::Claims) -> Option<String> {
 }
 
 fn ttl_until_exp(exp: usize) -> Option<u64> {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let exp = i64::try_from(exp).ok()?;
     (exp > now).then_some((exp - now) as u64)
 }

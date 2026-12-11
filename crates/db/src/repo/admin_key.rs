@@ -1,6 +1,6 @@
+use crate::Timestamp;
 use crate::ent::AdminKey;
 use anyhow::Result;
-use chrono::Utc;
 
 pub const ADMIN_KEY: &str = "admin_keys";
 
@@ -141,7 +141,7 @@ impl AdminKeyRepository {
         tx: &mut crate::backend::Tx<'_>,
         admin_key: AdminKey,
     ) -> Result<AdminKey> {
-        let updated_at = Utc::now();
+        let updated_at = Timestamp::now();
         let row = sqlx::query_as::<_, AdminKey>(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {admin_keys}
@@ -163,7 +163,7 @@ impl AdminKeyRepository {
     }
 
     pub async fn revoke_by_id(&self, tx: &mut crate::backend::Tx<'_>, id: &str) -> Result<()> {
-        let updated_at = Utc::now();
+        let updated_at = Timestamp::now();
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {admin_keys} SET revoked = TRUE, updated_at = $2 WHERE id = $1

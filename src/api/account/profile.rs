@@ -187,7 +187,7 @@ mod tests {
                 NewSession {
                     sid: &sid,
                     subject: Subject::from(user.clone()),
-                    authenticated_at_unix: chrono::Utc::now().timestamp() as u64,
+                    authenticated_at_unix: jiff::Timestamp::now().as_second() as u64,
                     amr: vec!["pwd".into()],
                     login_generation: crate::iam::auth::login_generation::LoginGeneration::read(
                         &user.id,

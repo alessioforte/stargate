@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -10,12 +10,12 @@ pub struct OAuthConsent {
     pub user_id: String,
     pub scopes: sqlx::types::Json<Vec<String>>,
     pub audiences: sqlx::types::Json<Vec<String>>,
-    pub granted_at: DateTime<Utc>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub granted_at: Timestamp,
+    pub expires_at: Option<Timestamp>,
+    pub revoked_at: Option<Timestamp>,
     pub attrs: Value,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 impl OAuthConsent {
@@ -24,10 +24,10 @@ impl OAuthConsent {
         user_id: String,
         scopes: Vec<String>,
         audiences: Vec<String>,
-        expires_at: Option<DateTime<Utc>>,
+        expires_at: Option<Timestamp>,
         attrs: Value,
     ) -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Self {
             id: ulid::Ulid::generate().to_string(),
             client_id,

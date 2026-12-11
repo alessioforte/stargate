@@ -12,8 +12,10 @@ use super::{
     status::{self, AuditStatus, PauseReason},
 };
 use crate::obs::telemetry;
+use db::Timestamp;
 use db::ent::OutboxEventRow;
 use db::service::Service;
+use jiff::SignedDuration;
 use once_cell::sync::OnceCell;
 use std::io;
 use std::sync::Arc;
@@ -47,7 +49,7 @@ pub(super) struct RelayConfig {
     pub(super) batch: i64,
     pub(super) idle: Duration,
     pub(super) groups: Vec<String>,
-    pub(super) retention: Option<chrono::Duration>,
+    pub(super) retention: Option<SignedDuration>,
 }
 
 impl RelayConfig {
@@ -90,13 +92,16 @@ impl RelayConfig {
                 )
             })?;
             // Ensure subtracting the configured retention cannot overflow UTC.
-            if chrono::Utc::now().checked_sub_signed(duration).is_none() {
-                return Err(invalid_config(
-                    "AUDIT_OUTBOX_RETENTION",
-                    &retention_value,
-                    "a representable retention duration",
-                ));
-            }
+            let duration = SignedDuration::try_from(duration)
+                .ok()
+                .filter(|duration| Timestamp::now().to_jiff().checked_sub(*duration).is_ok())
+                .ok_or_else(|| {
+                    invalid_config(
+                        "AUDIT_OUTBOX_RETENTION",
+                        &retention_value,
+                        "a representable retention duration",
+                    )
+                })?;
             Some(duration)
         };
         Ok(Self {
@@ -199,13 +204,14 @@ async fn run(shutdown: Arc<Notify>, config: RelayConfig) {
                 let backlog = svc.outbox_backlog().await?;
                 state.pending_events = backlog.pending_events as u64;
                 state.oldest_pending_age_secs = backlog.oldest_pending.map_or(0.0, |oldest|
-                    (chrono::Utc::now() - oldest).num_milliseconds().max(0) as f64 / 1000.0);
+                    (Timestamp::now() - oldest).as_millis().max(0) as f64 / 1000.0);
                 last_backlog = Some(Instant::now());
             }
             if let Some(retention) = config.retention
                 && last_prune.is_none_or(|last: Instant| last.elapsed() >= Duration::from_secs(600)) {
-                let before = chrono::Utc::now().checked_sub_signed(retention)
-                    .ok_or_else(|| anyhow::anyhow!("Audit retention is outside the UTC range"))?;
+                let before = Timestamp::now().to_jiff().checked_sub(retention)
+                    .map(Timestamp::from)
+                    .map_err(|_| anyhow::anyhow!("Audit retention is outside the UTC range"))?;
                 let mut total = 0;
                 loop {
                     let count = tokio::select! {
@@ -318,7 +324,7 @@ pub(super) async fn check_stream(
                 oldest = Some(oldest.map_or(id, |old: store::StreamId| old.min(id)));
             }
         }
-        let now = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let now = jiff::Timestamp::now().as_millisecond().max(0) as u64;
         state.oldest_unconfirmed_age_secs =
             Some(oldest.map_or(0.0, |id| now.saturating_sub(id.millis) as f64 / 1000.0));
     }
@@ -450,7 +456,6 @@ fn invalid_config(name: &str, value: &str, expected: &str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
     use std::collections::HashMap;
 
     fn row(payload: &str) -> OutboxEventRow {
@@ -459,7 +464,7 @@ mod tests {
             payload: payload.to_string(),
             seq: 42,
             operation_id: Some("01JZ000000000000000000000X".to_string()),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             published_at: None,
         }
     }
@@ -513,7 +518,7 @@ mod tests {
             config(&[("AUDIT_OUTBOX_RETENTION", "2h")])
                 .unwrap()
                 .retention,
-            Some(chrono::Duration::hours(2))
+            Some(SignedDuration::from_hours(2))
         );
         for value in [
             "",
@@ -536,7 +541,7 @@ mod tests {
                 batch: 256,
                 idle: Duration::from_millis(1000),
                 groups: Vec::new(),
-                retention: Some(chrono::Duration::days(30)),
+                retention: Some(SignedDuration::from_hours(30 * 24)),
             }
         );
     }

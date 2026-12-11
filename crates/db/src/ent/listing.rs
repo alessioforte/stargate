@@ -1,11 +1,11 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Exclusive position in descending creation-time and primary-key order.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListCursor {
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub id: String,
 }
 

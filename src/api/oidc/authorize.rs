@@ -8,11 +8,11 @@ use axum::body::Body;
 use axum::extract::{Form, FromRequest, Query, Request};
 use axum::http::StatusCode;
 use axum::response::Response;
-use chrono::{TimeZone, Utc};
 use http::header::{
     CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, LOCATION, PRAGMA, REFERRER_POLICY,
     SET_COOKIE,
 };
+use jiff::Timestamp;
 use oidc::scopes::{
     AUTH_METHOD_NONE, AUTHORIZATION_CODE_TTL_SECS, GRANT_AUTHORIZATION_CODE, GRANT_REFRESH_TOKEN,
     PKCE_METHOD_S256, RESPONSE_CODE, SCOPE_OFFLINE_ACCESS, SCOPE_OPENID,
@@ -25,7 +25,7 @@ use url::Url;
 pub(super) struct AuthorizedUser {
     pub(super) user: db::ent::User,
     pub(super) sid: String,
-    auth_time: chrono::DateTime<Utc>,
+    auth_time: Timestamp,
     /// How the session authenticated (OIDC `amr`).
     amr: Vec<String>,
 }
@@ -200,7 +200,7 @@ async fn authorize(
         // Parked for consent or step-up after this user passed the login checks.
         Some(user) if stage_for_user(&user).is_some() || stepped_up(&user) => user,
         // Signed in on the login page for this very request.
-        Some(user) if parked_at.is_some_and(|at| user.auth_time.timestamp() >= at) => user,
+        Some(user) if parked_at.is_some_and(|at| user.auth_time.as_second() >= at) => user,
         Some(user) if !prompt.login && !max_age_exceeded(&user, request.max_age) => user,
         _ if prompt.none => return error_redirect("login_required", "login required"),
         _ => return login_redirect(query, hinted_subject.as_deref(), secure).await,
@@ -276,7 +276,7 @@ fn max_age_exceeded(user: &AuthorizedUser, max_age: Option<i64>) -> bool {
         return false;
     };
     // max_age=0 is equivalent to prompt=login (OIDC Core 3.1.2.1).
-    max_age == 0 || Utc::now().timestamp() - user.auth_time.timestamp() > max_age
+    max_age == 0 || Timestamp::now().as_second() - user.auth_time.as_second() > max_age
 }
 
 /// Park the request and send the browser to the hosted auth app's login
@@ -423,10 +423,10 @@ fn client_response(
 
 /// An HTML page whose form posts `params` to `action` as soon as it loads;
 /// without JavaScript the user presses the button. The response allows the
-/// page's one inline script by hash and posts only to the action's origin.
-/// `strict-origin` keeps paths and queries out of the referrer while the post
-/// still carries its real `Origin`, so the relying party can tell where it
-/// came from (a `no-referrer` page sends `Origin: null`).
+/// page's one inline script by hash. `strict-origin` keeps paths and queries
+/// out of the referrer while the post still carries its real `Origin`, so the
+/// relying party can tell where it came from (a `no-referrer` page sends
+/// `Origin: null`).
 fn form_post_response(action: &str, params: &[(&str, &str)]) -> OAuthResult<Response> {
     let inputs = params
         .iter()
@@ -598,10 +598,7 @@ pub(super) async fn current_authorized_user(
     let Some(auth_time) = claims.auth_time else {
         return Ok(None);
     };
-    let auth_time = Utc
-        .timestamp_opt(auth_time as i64, 0)
-        .single()
-        .unwrap_or_else(Utc::now);
+    let auth_time = Timestamp::from_second(auth_time as i64).unwrap_or_else(|_| Timestamp::now());
 
     Ok(Some(AuthorizedUser {
         user,
@@ -1015,7 +1012,7 @@ mod tests {
         let user = AuthorizedUser {
             user: db::ent::User::new("alice@example.com".to_string(), "alice".to_string()),
             sid: "sid-1".to_string(),
-            auth_time: Utc::now(),
+            auth_time: Timestamp::now(),
             amr: vec!["pwd".to_string()],
         };
 

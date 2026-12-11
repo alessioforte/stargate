@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 
 #[derive(sqlx::FromRow, Debug, Clone, Serialize, Deserialize)]
@@ -11,8 +11,8 @@ pub struct AdminKey {
     pub permissions: sqlx::types::Json<Vec<String>>,
     pub allowed_listeners: Option<sqlx::types::Json<Vec<String>>>,
     pub revoked: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 impl AdminKey {
@@ -23,7 +23,7 @@ impl AdminKey {
         allowed_listeners: Option<Vec<String>>,
     ) -> Self {
         let id = ulid::Ulid::generate().to_string();
-        let now = Utc::now();
+        let now = Timestamp::now();
         AdminKey {
             id,
             key_hash,

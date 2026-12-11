@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Only idempotent revocations belong in this durable queue.
@@ -16,14 +16,14 @@ pub struct StoreCleanupRow {
     pub resource_kind: String,
     pub resource_id: String,
     pub payload: String,
-    pub created_at: DateTime<Utc>,
-    pub next_attempt_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub next_attempt_at: Timestamp,
     pub attempts: i64,
-    pub completed_at: Option<DateTime<Utc>>,
+    pub completed_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, sqlx::FromRow)]
 pub struct StoreCleanupBacklog {
     pub pending: i64,
-    pub oldest_pending: Option<DateTime<Utc>>,
+    pub oldest_pending: Option<Timestamp>,
 }

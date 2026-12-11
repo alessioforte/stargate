@@ -1,6 +1,6 @@
+use crate::Timestamp;
 use crate::ent::ServiceAccount;
 use anyhow::Result;
-use chrono::Utc;
 
 pub const SERVICE_ACCOUNT: &str = "service_accounts";
 
@@ -107,7 +107,7 @@ impl ServiceAccountRepository {
         description: Option<&str>,
         org_id: Option<&str>,
     ) -> Result<ServiceAccount> {
-        let updated_at = Utc::now();
+        let updated_at = Timestamp::now();
         let row = sqlx::query_as::<_, ServiceAccount>(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {tbl} SET name = $2, description = $3, org_id = $4, updated_at = $5 WHERE id = $1

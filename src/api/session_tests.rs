@@ -133,7 +133,7 @@ fn delegated_token(user: &User, sid: Option<&str>) -> String {
 async fn start_session(user: &User, org_id: Option<&str>) -> (String, String, String, String) {
     let native = issuance::start_user_session(
         user.clone(),
-        chrono::Utc::now().timestamp() as usize,
+        jiff::Timestamp::now().as_second() as usize,
         org_id,
         vec!["pwd".into()],
         &login_generation(user).await,
@@ -247,7 +247,7 @@ async fn refresh_family(user: &User, sid: &str) -> String {
         Some(sid.to_owned()),
         "openid offline_access".into(),
         Some(AUDIENCE.into()),
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
         None,
         oidc::authentication::Authentication {
             amr: vec!["pwd".into()],

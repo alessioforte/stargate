@@ -57,7 +57,7 @@ pub async fn get_consents(req: Request) -> Result<Json<AccountConsentsResponse>,
             client_name,
             scopes: consent.scopes.0,
             audiences: consent.audiences.0,
-            granted_at: consent.granted_at.to_rfc3339(),
+            granted_at: consent.granted_at.to_string(),
         });
     }
 

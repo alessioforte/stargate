@@ -258,9 +258,7 @@ fn connect_timeout(
     let Some(value) = value else {
         return Ok(default);
     };
-    let duration = tools::parse_duration(value)
-        .ok()
-        .and_then(|duration| duration.to_std().ok());
+    let duration = tools::parse_duration(value).ok();
     match duration {
         Some(duration)
             if !duration.is_zero() && std::time::Instant::now().checked_add(duration).is_some() =>

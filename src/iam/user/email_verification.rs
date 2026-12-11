@@ -106,11 +106,8 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     }
 
-    fn within_one_second(
-        first: chrono::DateTime<chrono::Utc>,
-        second: chrono::DateTime<chrono::Utc>,
-    ) -> bool {
-        (first - second).num_milliseconds().abs() < 1000
+    fn within_one_second(first: i64, second: i64) -> bool {
+        (first - second).abs() < 1000
     }
 
     #[tokio::test]
@@ -140,7 +137,7 @@ mod tests {
             .expect("copy deadline");
 
         assert!(
-            profile_deadline > before + chrono::Duration::seconds(1),
+            profile_deadline > before + 1000,
             "the profile deadline is renewed"
         );
         assert!(
