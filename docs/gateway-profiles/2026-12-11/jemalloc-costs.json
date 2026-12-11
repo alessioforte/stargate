@@ -1,0 +1,374 @@
+{
+  "scope": "Native Linux arm64 cluster server; cold Cargo targets, warm registry and common image layers",
+  "source_revision": "643a11f31a28e609763c00a0e98597e2b80ff3c9",
+  "compiler": "Rust 1.99.1",
+  "compiler_image_id": "sha256:0aede2fe05463eec6b19fe906a2b90af4ed3f83f8b4ad7bb96b00546df131a3e",
+  "runtime": "Debian bookworm; glibc 2.36-9+deb12u14",
+  "runtime_common_image_id": "sha256:e597af25b874b3936345e1f91286165fe34c99021205e91b7c0bc8e5cdc14b81",
+  "baseline": {
+    "variant": "thin-glibc",
+    "lto": "thin",
+    "codegen_units": 1,
+    "panic": "unwind",
+    "features": "cluster"
+  },
+  "candidate": {
+    "variant": "thin-jemalloc",
+    "lto": "thin",
+    "codegen_units": 1,
+    "panic": "unwind",
+    "features": "cluster,allocator-jemalloc"
+  },
+  "build": {
+    "jobs": 4,
+    "network": "none",
+    "registry_cache": "warm",
+    "target": "fresh per execution",
+    "command": "cargo build --offline --locked --release --no-default-features --features <arm features> --bin stargate --message-format=json",
+    "timing_scope": "Docker launch plus Cargo compilation; image assembly separately; assets and common layers frozen",
+    "image_size_scope": "Docker logical uncompressed image size; not compressed transfer size or unique disk usage"
+  },
+  "binary_reproducibility": "All baseline and candidate hashes match their frozen artifacts.",
+  "completed_observations": 18,
+  "excluded_incomplete_attempts": 0,
+  "summary": {
+    "build_seconds": {
+      "paired_percent_changes": [
+        6.798128630344391,
+        7.94923998615078,
+        8.191762600887674,
+        6.658195393229138,
+        7.646734528290033,
+        5.700464941016015
+      ],
+      "median_percent_change": 7.222431579317212,
+      "max_absolute_noise_percent": 1.5450763875553664,
+      "regression": true,
+      "baseline_median": 274.05433968750003,
+      "candidate_median": 292.30620233299487,
+      "noise_percent_changes": [
+        0.7014095436158094,
+        -0.1340210223878726,
+        1.5450763875553686
+      ]
+    },
+    "image_assembly_seconds": {
+      "paired_percent_changes": [
+        -2.1509865391692196,
+        -2.9189688149608983,
+        -1.42244572470972,
+        -12.008079494787015,
+        -20.659576323379948,
+        -13.663975597909872
+      ],
+      "median_percent_change": -7.463524154873957,
+      "max_absolute_noise_percent": 10.705244544465831,
+      "regression": false,
+      "baseline_median": 0.9732394794991706,
+      "candidate_median": 0.8741290835023392,
+      "noise_percent_changes": [
+        -10.705244544465831,
+        1.0556605921517521,
+        5.1017954448029315
+      ]
+    },
+    "server_bytes": {
+      "paired_percent_changes": [
+        1.630531637623256,
+        1.630531637623256,
+        1.630531637623256,
+        1.630531637623256,
+        1.630531637623256,
+        1.630531637623256
+      ],
+      "median_percent_change": 1.630531637623256,
+      "max_absolute_noise_percent": 0.0,
+      "regression": true,
+      "baseline_median": 36854728.0,
+      "candidate_median": 37455656.0,
+      "noise_percent_changes": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "image_uncompressed_bytes": {
+      "paired_percent_changes": [
+        0.4100155310794884,
+        0.4100155310794884,
+        0.4100155310794884,
+        0.4100155310794884,
+        0.4100155310794884,
+        0.4100155310794884
+      ],
+      "median_percent_change": 0.4100155310794884,
+      "max_absolute_noise_percent": 0.0,
+      "regression": true,
+      "baseline_median": 146562253.0,
+      "candidate_median": 147163181.0,
+      "noise_percent_changes": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "pairs": [
+    {
+      "a": "01-a",
+      "b": "02-b"
+    },
+    {
+      "a": "04-a",
+      "b": "03-b"
+    },
+    {
+      "a": "05-a",
+      "b": "06-b"
+    },
+    {
+      "a": "08-a",
+      "b": "07-b"
+    },
+    {
+      "a": "09-a",
+      "b": "10-b"
+    },
+    {
+      "a": "12-a",
+      "b": "11-b"
+    }
+  ],
+  "noise_pairs": [
+    {
+      "a1": "13-a",
+      "a2": "14-a"
+    },
+    {
+      "a1": "15-a",
+      "a2": "16-a"
+    },
+    {
+      "a1": "17-a",
+      "a2": "18-a"
+    }
+  ],
+  "executions": [
+    {
+      "id": "01-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.88916015625,
+      "started_at": "2026-12-11T08:45:14.422080+00:00",
+      "finished_at": "2026-12-11T08:49:53.096225+00:00",
+      "build_seconds": 277.63956858299935,
+      "image_assembly_seconds": 0.8732640419984818,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "02-b",
+      "variant": "thin-jemalloc",
+      "load_1m": 3.8427734375,
+      "started_at": "2026-12-11T08:49:53.484962+00:00",
+      "finished_at": "2026-12-11T08:54:50.951055+00:00",
+      "build_seconds": 296.51386358400487,
+      "image_assembly_seconds": 0.8544802500036894,
+      "server_bytes": 37455656,
+      "server_sha256": "4706d55000e7e2012e1df924305ccb210873c9c9db9cedcb84166e6bc9e7f9ae",
+      "image_uncompressed_bytes": 147163181
+    },
+    {
+      "id": "03-b",
+      "variant": "thin-jemalloc",
+      "load_1m": 3.72314453125,
+      "started_at": "2026-12-11T08:55:31.599219+00:00",
+      "finished_at": "2026-12-11T09:00:28.252175+00:00",
+      "build_seconds": 295.6937863330022,
+      "image_assembly_seconds": 0.8512155420030467,
+      "server_bytes": 37455656,
+      "server_sha256": "4706d55000e7e2012e1df924305ccb210873c9c9db9cedcb84166e6bc9e7f9ae",
+      "image_uncompressed_bytes": 147163181
+    },
+    {
+      "id": "04-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.5751953125,
+      "started_at": "2026-12-11T09:00:28.623245+00:00",
+      "finished_at": "2026-12-11T09:05:03.530147+00:00",
+      "build_seconds": 273.9192850000036,
+      "image_assembly_seconds": 0.8768093329999829,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "05-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.80712890625,
+      "started_at": "2026-12-11T09:05:03.947951+00:00",
+      "finished_at": "2026-12-11T09:09:35.005320+00:00",
+      "build_seconds": 270.04546154200216,
+      "image_assembly_seconds": 0.9066748749974067,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "06-b",
+      "variant": "thin-jemalloc",
+      "load_1m": 3.71484375,
+      "started_at": "2026-12-11T09:09:35.437529+00:00",
+      "finished_at": "2026-12-11T09:14:28.603153+00:00",
+      "build_seconds": 292.1669446659944,
+      "image_assembly_seconds": 0.893777917000989,
+      "server_bytes": 37455656,
+      "server_sha256": "4706d55000e7e2012e1df924305ccb210873c9c9db9cedcb84166e6bc9e7f9ae",
+      "image_uncompressed_bytes": 147163181
+    },
+    {
+      "id": "07-b",
+      "variant": "thin-jemalloc",
+      "load_1m": 3.8671875,
+      "started_at": "2026-12-11T09:14:29.032044+00:00",
+      "finished_at": "2026-12-11T09:19:22.505678+00:00",
+      "build_seconds": 292.44545999999536,
+      "image_assembly_seconds": 0.9149435830040602,
+      "server_bytes": 37455656,
+      "server_sha256": "4706d55000e7e2012e1df924305ccb210873c9c9db9cedcb84166e6bc9e7f9ae",
+      "image_uncompressed_bytes": 147163181
+    },
+    {
+      "id": "08-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.826171875,
+      "started_at": "2026-12-11T09:19:33.013340+00:00",
+      "finished_at": "2026-12-11T09:24:08.398891+00:00",
+      "build_seconds": 274.1893943749965,
+      "image_assembly_seconds": 1.0398040840009344,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "09-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.8037109375,
+      "started_at": "2026-12-11T09:24:08.825001+00:00",
+      "finished_at": "2026-12-11T09:28:41.126664+00:00",
+      "build_seconds": 271.11900520799827,
+      "image_assembly_seconds": 1.0655831250041956,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "10-b",
+      "variant": "thin-jemalloc",
+      "load_1m": 3.58984375,
+      "started_at": "2026-12-11T09:28:41.561948+00:00",
+      "finished_at": "2026-12-11T09:33:34.373832+00:00",
+      "build_seconds": 291.85075579199474,
+      "image_assembly_seconds": 0.8454381660048966,
+      "server_bytes": 37455656,
+      "server_sha256": "4706d55000e7e2012e1df924305ccb210873c9c9db9cedcb84166e6bc9e7f9ae",
+      "image_uncompressed_bytes": 147163181
+    },
+    {
+      "id": "11-b",
+      "variant": "thin-jemalloc",
+      "load_1m": 3.6884765625,
+      "started_at": "2026-12-11T09:34:05.051023+00:00",
+      "finished_at": "2026-12-11T09:38:56.591314+00:00",
+      "build_seconds": 290.50306208300026,
+      "image_assembly_seconds": 0.9160742499952903,
+      "server_bytes": 37455656,
+      "server_sha256": "4706d55000e7e2012e1df924305ccb210873c9c9db9cedcb84166e6bc9e7f9ae",
+      "image_uncompressed_bytes": 147163181
+    },
+    {
+      "id": "12-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.9501953125,
+      "started_at": "2026-12-11T09:39:17.097790+00:00",
+      "finished_at": "2026-12-11T09:43:53.109945+00:00",
+      "build_seconds": 274.8361251250026,
+      "image_assembly_seconds": 1.0610567909970996,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "13-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.73095703125,
+      "started_at": "2026-12-11T09:44:03.614233+00:00",
+      "finished_at": "2026-12-11T09:48:36.539124+00:00",
+      "build_seconds": 271.79664154200145,
+      "image_assembly_seconds": 1.0043647909988067,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "14-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.39892578125,
+      "started_at": "2026-12-11T09:48:36.980077+00:00",
+      "finished_at": "2026-12-11T09:53:11.684664+00:00",
+      "build_seconds": 273.7030491250043,
+      "image_assembly_seconds": 0.8968450840038713,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "15-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.888671875,
+      "started_at": "2026-12-11T09:53:12.112814+00:00",
+      "finished_at": "2026-12-11T09:57:44.945176+00:00",
+      "build_seconds": 271.9283904170006,
+      "image_assembly_seconds": 0.7977312080038246,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "16-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.787109375,
+      "started_at": "2026-12-11T09:58:15.602832+00:00",
+      "finished_at": "2026-12-11T10:02:48.092962+00:00",
+      "build_seconds": 271.56394920800085,
+      "image_assembly_seconds": 0.8061525419980171,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "17-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.8447265625,
+      "started_at": "2026-12-11T10:02:48.535688+00:00",
+      "finished_at": "2026-12-11T10:07:20.664315+00:00",
+      "build_seconds": 271.11540625000634,
+      "image_assembly_seconds": 0.8944922919981764,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    },
+    {
+      "id": "18-a",
+      "variant": "thin-glibc",
+      "load_1m": 3.72021484375,
+      "started_at": "2026-12-11T10:08:01.310807+00:00",
+      "finished_at": "2026-12-11T10:12:37.661193+00:00",
+      "build_seconds": 275.304346375,
+      "image_assembly_seconds": 0.9401274590054527,
+      "server_bytes": 36854728,
+      "server_sha256": "62ae8832420685c609f9e65dee644bc7fc0ce8928079efdea5268e2f1a4efc4c",
+      "image_uncompressed_bytes": 146562253
+    }
+  ]
+}
