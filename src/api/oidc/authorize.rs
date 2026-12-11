@@ -18,6 +18,7 @@ use oidc::scopes::{
     PKCE_METHOD_S256, RESPONSE_CODE, SCOPE_OFFLINE_ACCESS, SCOPE_OPENID,
     contains as scope_contains, parse_space_delimited, resolve_audience,
 };
+use serde::Deserialize;
 use std::collections::HashSet;
 use url::Url;
 
@@ -55,6 +56,11 @@ struct ValidatedAuthorizeRequest {
     max_age: Option<i64>,
 }
 
+#[derive(Deserialize)]
+struct ResumeQuery {
+    interaction: Option<String>,
+}
+
 #[utoipa::path(
     get,
     path = "/oauth/authorize",
@@ -62,6 +68,7 @@ struct ValidatedAuthorizeRequest {
     params(AuthorizationRequest),
     responses(
         (status = 302, description = "Redirects to the registered redirect_uri with an authorization code or OAuth error, or to the provider login page"),
+        (status = 303, description = "Redirects to the provider login page with interaction_expired when the parked authorization request is missing"),
         (status = 400, description = "Bad Request", body = OAuthErrorResponse),
         (status = 500, description = "Internal Server Error", body = OAuthErrorResponse),
     )
@@ -78,9 +85,11 @@ pub async fn get_authorize(req: Request) -> OAuthResult<Response> {
     post,
     path = "/oauth/authorize",
     tags = ["OAuth"],
+    params(("interaction" = Option<String>, Query, description = "Resumes a parked authorization request")),
     request_body(content = String, content_type = "application/x-www-form-urlencoded", description = "Authorization request parameters (OIDC Core 3.1.2.1)"),
     responses(
         (status = 302, description = "Redirects to the registered redirect_uri with an authorization code or OAuth error, or to the provider login page"),
+        (status = 303, description = "Redirects to the provider login page with interaction_expired when the parked authorization request is missing"),
         (status = 400, description = "Bad Request", body = OAuthErrorResponse),
         (status = 500, description = "Internal Server Error", body = OAuthErrorResponse),
     )
@@ -88,9 +97,19 @@ pub async fn get_authorize(req: Request) -> OAuthResult<Response> {
 pub async fn post_authorize(req: Request) -> OAuthResult<Response> {
     let token = req.get_token();
     let secure = req.is_https();
-    let Form(query) = Form::<AuthorizationRequest>::from_request(req, &())
-        .await
+    let Query(ResumeQuery { interaction }) = Query::<ResumeQuery>::try_from_uri(req.uri())
         .map_err(|e| oauth_bad_request(e.body_text()))?;
+    let query = if interaction.is_some() {
+        AuthorizationRequest {
+            interaction,
+            ..AuthorizationRequest::default()
+        }
+    } else {
+        let Form(query) = Form::<AuthorizationRequest>::from_request(req, &())
+            .await
+            .map_err(|e| oauth_bad_request(e.body_text()))?;
+        query
+    };
     authorize(token, query, secure).await
 }
 
@@ -100,13 +119,11 @@ async fn authorize(
     secure: bool,
 ) -> OAuthResult<Response> {
     // A resumed request replays the parked parameters; the rest of this
-    // request's query is ignored.
+    // request's parameters are ignored.
     let (query, parked_at, consent_stage, step_up_stage) = match query.interaction.as_deref() {
         Some(id) => {
             let Some(pending) = interactions::take(id).await? else {
-                return Err(oauth_bad_request(
-                    "authorization request expired or was already completed",
-                ));
+                return Ok(interactions::expired_login_redirect());
             };
             (
                 pending.query,
@@ -794,6 +811,37 @@ mod tests {
     use oidc::scopes::{AUTH_METHOD_CLIENT_SECRET_BASIC, SCOPE_EMAIL, SCOPE_PROFILE};
 
     const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+    #[cfg(feature = "memory")]
+    #[tokio::test]
+    async fn unknown_interaction_redirects_to_login() {
+        use axum::Extension;
+        use http::Request;
+        use tower::ServiceExt;
+
+        let id = ulid::Ulid::generate();
+        let resume = format!("/oauth/authorize?interaction={id}");
+        let connection = crate::srv::test_connection("127.0.0.1:12345".parse().unwrap());
+        let router = crate::api::oidc::router().layer(Extension(connection));
+
+        for request in [
+            Request::get(resume.as_str()).body(Body::empty()).unwrap(),
+            Request::post(resume.as_str()).body(Body::empty()).unwrap(),
+            Request::post("/oauth/authorize")
+                .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!("interaction={id}")))
+                .unwrap(),
+        ] {
+            let response = router.clone().oneshot(request).await.unwrap();
+
+            assert_eq!(response.status(), StatusCode::SEE_OTHER);
+            assert_eq!(
+                response.headers()[LOCATION],
+                "/auth/login?error=interaction_expired"
+            );
+            assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+        }
+    }
 
     fn authorization_code_client(client_id: &str) -> db::ent::OAuthClient {
         db::ent::OAuthClient::new(
