@@ -866,6 +866,55 @@ candidate hashes differ across fresh builds. Fixed source and build inputs,
 plus identical candidate sizes, are verified; byte-for-byte candidate
 reproducibility is not claimed. Raw logs remain with the experiment recordings.
 
+## Jemalloc build and image costs (2026-12-11)
+
+A is glibc and B is jemalloc, with thin LTO, one codegen unit and unwinding
+in both arms. The source remains `643a11f`, compiled by the frozen Rust
+1.99.1 image for native Linux arm64. B adds `allocator-jemalloc` to the
+cluster build, using the locked `tikv-jemallocator 0.8.0` and
+`tikv-jemalloc-sys 0.8.0`, native 5.4.0-1 at commit `27ab18cd`. Runtime,
+application assets and common image layers remain frozen and identical.
+Only the Rust global allocator changes.
+
+All eighteen observations completed: six A/B pairs in three ABBA blocks,
+then three A/A pairs using glibc in the same quiet window. Starting
+one-minute loads range from 3.399 to 3.950. The runner waited about two
+minutes for initial load to fall below four; later gaps between completed
+observations and the next start, including cleanup, were below 41 seconds.
+No preflight wait reached five minutes. Every build again uses a fresh,
+separate Cargo target, four jobs, a warm registry, offline locked
+dependencies and no container network. Build and image assembly use the
+same separate timing scopes as the preceding cost comparisons.
+
+| Metric | A median | B median | Paired change | A/A bound |
+|:--|--:|--:|--:|--:|
+| Server build | 274.054 s | 292.306 s | +7.22% | 1.55% |
+| Runtime image assembly | 0.973 s | 0.874 s | -7.46% | 10.71% |
+| Server ELF | 35.147 MiB | 35.720 MiB | +1.63% | 0.00% |
+| Uncompressed runtime image | 139.773 MiB | 140.346 MiB | +0.41% | 0.00% |
+
+Absolute figures are medians of the six paired observations per arm; changes
+are medians of the individual percentage differences. A/A bounds are maximum
+absolute paired changes. Jemalloc takes longer to compile in every A/B pair,
+with median worsening beyond the noise bound. Its executable and runtime
+image each grow by 600,928 bytes, in every pair against zero size noise.
+Both image-assembly medians remain below a second; the median decrease is
+smaller than the A/A bound. The image figures are logical uncompressed sizes,
+including the common layers, rather than compressed transfer sizes.
+
+[The complete summary](gateway-profiles/2026-12-11/jemalloc-costs.json)
+records every observation, starting load, executable hash, pair assignment
+and noise delta. All eighteen executables match their corresponding frozen
+artifact SHA-256, with constant sizes within each arm. Compiler-artifact
+features and release optimization were checked for every observation.
+Raw compilation and image-builder logs remain with the experiment recordings.
+
+Jemalloc fails the condition requiring no regression in other measurements
+on both compilation time and size. Ordinary mimalloc also fails that
+condition on size, as recorded above. Their short request-path gains do not
+remove these measured costs. Sustained RSS and load-decline measurements
+remain outstanding; the complete allocator comparison is still unfinished.
+
 ## Sustained bounded work
 
 Fifteen seconds per case, one continuous process:
