@@ -581,6 +581,8 @@
   "updatedAt": "Aggiornato il",
   "add": "Aggiungi",
   "role": "Ruolo",
+  "roleRequired": "Il ruolo è obbligatorio",
+  "roleTooLong": "Il ruolo è troppo lungo (massimo {{max}} byte)",
   "addToOrganization": "Aggiungi all'organizzazione",
   "removeFromOrganization": "Rimuovi dall'organizzazione",
   "memberSince": "Membro dal",
