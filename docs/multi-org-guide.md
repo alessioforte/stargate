@@ -104,7 +104,7 @@ or sessions. See [admin-key permissions](admin-keys.md).
 
 Direct creation commits the user, credential, membership, and audit outbox
 events in one transaction. Invitations retain the normalized organization and
-role in server-side pending state and use the same transaction when accepted.
+role in their SQL row and use the same transaction when accepted.
 
 ## API keys and orgs
 

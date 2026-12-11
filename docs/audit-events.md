@@ -39,7 +39,11 @@ Allowed `actor.type` values are `admin`, `admin_key`, `anonymous`, `api_key`,
 `external_identity`, `service`, `system` and `user`. Resource types are
 `admin_key`, `api_key`, `config_document`, `credential`, `oauth_client`,
 `oauth_consent`, `organization`, `organization_membership`, `service_account`,
-`super_admin` and `user`. Administrative events use `control_plane`.
+`super_admin`, `user` and `user_invitation`. Administrative events use
+`control_plane`; `user_invitation.completed` is written in application scope by the
+anonymous invited person. Invitation events are `user_invitation.created`,
+`.resent`, `.revoked` and `.completed`; snapshots never include the link token or
+its hash.
 Login/logout do not produce audit events. Secrets and full configuration
 contents are excluded from producer snapshots. Saving a user's own language emits
 `user.updated` in application scope with `source: account`, `changed_fields:

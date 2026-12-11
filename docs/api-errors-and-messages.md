@@ -189,6 +189,12 @@ so a store failure on the signup keys answers the same for every address.
 `signup.user_already_exists` and `signup.request_already_exists` remain
 for admin invitations and for completing a signup with a verified token.
 
+Admin invitations live in SQL, so listing, resending and revoking them does not
+depend on the state store. Completing one is the same `PUT /signup` call: an
+unknown, revoked or already used invitation token answers `404
+signup.invitation_not_found`, and one past its seven-day deadline answers `400
+signup.invitation_expired`.
+
 The same holds for the passwordless start (`POST /account/login/otp/email`):
 the account's challenge is stored and sent after the response, so a store
 failure on its key answers the same as for an address without an account.
@@ -209,7 +215,9 @@ is on.
 
 | Code | HTTP status | Condition |
 | --- | --- | --- |
-| `feature.disabled` | 404 | `params.feature`: `signup` (`POST /signup`, or completing a self-registration, outside `SIGNUP_MODE=open`), `invitations` (admin invitations and `GET`/`PUT /signup` with `SIGNUP_MODE=closed`), `passwordless_login` (`/account/login/otp/email`), `console`, `social` (`/oauth/state` with no provider), `social_google`, `social_github` |
+| `feature.disabled` | 404 | `params.feature`: `signup` (`POST /signup`, or completing a self-registration, outside `SIGNUP_MODE=open`), `invitations` (the admin invitation routes and `GET`/`PUT /signup` with `SIGNUP_MODE=closed`), `passwordless_login` (`/account/login/otp/email`), `console`, `social` (`/oauth/state` with no provider), `social_google`, `social_github` |
+| `signup.invitation_not_found` | 404 | The invitation token is unknown, the invitation was revoked, or the signup already completed |
+| `signup.invitation_expired` | 400 | The invitation is past its seven-day deadline |
 | `signup.domain_not_allowed` | 403 | The email's domain is not in `SIGNUP_ALLOWED_DOMAINS`, on `POST /signup`, its completion, or a first social sign-in; `params.domain` |
 | `social.account_not_provisioned` | 403 | A social sign-in for an email with no account, outside `SIGNUP_MODE=open`; `params.provider` |
 | `social.email_invalid` | 403 | A social sign-in whose provider-verified email is not a deliverable address or exceeds 254 octets; `params.provider` |
