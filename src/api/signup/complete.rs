@@ -127,10 +127,19 @@ async fn complete_invitation(
     body: SignupCompleteRequestBody,
     audit_request: TrustedAuditRequest,
 ) -> Result<MessageWithContinuation, ErrorResponse> {
+    // The completion token names the link it was opened from; a resend
+    // replaces that link, so the token must still match the stored hash.
+    let token_hash = claim
+        .sid
+        .as_deref()
+        .ok_or_else(|| ErrorResponse::new(ErrorCode::SignupTokenInvalid))?;
     let invitation = crate::data::db::get_user_invitation(invitation_id)
         .await
         .map_err(ErrorResponse::internal)?
         .ok_or_else(|| ErrorResponse::new(ErrorCode::SignupInvitationNotFound))?;
+    if invitation.token_hash != token_hash {
+        return Err(ErrorResponse::new(ErrorCode::SignupInvitationNotFound));
+    }
     if invitation.expires_at <= db::Timestamp::now() {
         return Err(ErrorResponse::new(ErrorCode::SignupInvitationExpired));
     }
@@ -168,10 +177,15 @@ async fn complete_invitation(
     let password = pwd::hash::hash_password(body.password.clone()).await?;
     let audit_context =
         TrustedAuditContext::application(TrustedAuditActor::anonymous(), audit_request);
-    let user =
-        crate::data::db::complete_user_invitation(invitation_id, profile, &password, audit_context)
-            .await
-            .map_err(invitation_completion_error)?;
+    let user = crate::data::db::complete_user_invitation(
+        invitation_id,
+        token_hash,
+        profile,
+        &password,
+        audit_context,
+    )
+    .await
+    .map_err(invitation_completion_error)?;
 
     send_completed_email(&user, locale).await?;
 
@@ -430,6 +444,7 @@ mod tests {
         let claim = jwt::Claims::default()
             .subject("signup_invitation".to_string())
             .sub_id(invitation.id.clone())
+            .sid(invitation.token_hash.clone())
             .email(invitation.email.clone());
         jwt_config()
             .generate_signup_token(claim)
@@ -583,6 +598,98 @@ mod tests {
                     .await
                     .unwrap()
                     .is_none()
+            );
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_resend_ends_the_signup_page_opened_from_the_previous_link() {
+        with_test_database(async {
+            let (invitation, old_link) =
+                pending_invitation("ada@example.com", None, future()).await;
+            let opened = open_invitation(&old_link).await.expect("the link opens");
+
+            let new_link = link_token::generate();
+            crate::data::db::resend_user_invitation(
+                &invitation.id,
+                &link_token::hash(&new_link),
+                future(),
+                admin_context(),
+            )
+            .await
+            .unwrap()
+            .expect("invitation resent");
+
+            let previous = open_invitation(&old_link).await.unwrap_err();
+            assert_eq!(previous.code, ErrorCode::SignupInvitationNotFound);
+            let stale = put_signup(body_request(opened.token, "Ada", "Lovelace"))
+                .await
+                .unwrap_err();
+            assert_eq!(stale.code, ErrorCode::SignupInvitationNotFound);
+            assert!(
+                crate::data::db::get_user_by_email("ada@example.com")
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                crate::data::db::get_user_invitation(&invitation.id)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "a refused completion keeps the invitation"
+            );
+
+            let current = open_invitation(&new_link)
+                .await
+                .expect("the new link opens");
+            let response = put_signup(body_request(current.token, "Ada", "Lovelace"))
+                .await
+                .expect("the new link completes")
+                .0;
+            assert_eq!(
+                response.message.code,
+                crate::web::messages::MessageCode::SignupCompleted
+            );
+            assert!(
+                crate::data::db::get_user_by_email("ada@example.com")
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+            assert!(
+                crate::data::db::get_user_invitation(&invitation.id)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_invitation_token_naming_no_link_is_invalid() {
+        with_test_database(async {
+            let (invitation, _) = pending_invitation("grace@example.com", None, future()).await;
+            let claim = jwt::Claims::default()
+                .subject("signup_invitation".to_string())
+                .sub_id(invitation.id.clone())
+                .email(invitation.email.clone());
+            let token = jwt_config()
+                .generate_signup_token(claim)
+                .expect("completion token");
+
+            let error = put_signup(body_request(token, "Grace", "Hopper"))
+                .await
+                .unwrap_err();
+
+            assert_eq!(error.code, ErrorCode::SignupTokenInvalid);
+            assert!(
+                crate::data::db::get_user_invitation(&invitation.id)
+                    .await
+                    .unwrap()
+                    .is_some()
             );
         })
         .await;

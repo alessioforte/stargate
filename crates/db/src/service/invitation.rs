@@ -190,6 +190,7 @@ impl Service {
     pub async fn complete_user_invitation(
         &self,
         invitation_id: &str,
+        token_hash: &str,
         profile: Profile,
         value: &str,
         context: TrustedAuditContext,
@@ -204,6 +205,10 @@ impl Service {
         else {
             return Err(InvitationCompletionError::NotFound.into());
         };
+        // The completion token must name the link that is still current.
+        if invitation.token_hash != token_hash {
+            return Err(InvitationCompletionError::NotFound.into());
+        }
         if invitation.expires_at <= now {
             return Err(InvitationCompletionError::Expired.into());
         }

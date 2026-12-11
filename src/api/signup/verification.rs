@@ -88,7 +88,8 @@ pub async fn get_signup(req: Request) -> Result<Json<EmailVerificationResponse>,
 async fn get_invitation_signup(
     token: &str,
 ) -> Result<Json<EmailVerificationResponse>, ErrorResponse> {
-    let invitation = crate::data::db::get_user_invitation_by_token_hash(&link_token::hash(token))
+    let token_hash = link_token::hash(token);
+    let invitation = crate::data::db::get_user_invitation_by_token_hash(&token_hash)
         .await
         .map_err(ErrorResponse::internal)?
         .ok_or_else(|| ErrorResponse::new(ErrorCode::SignupInvitationNotFound))?;
@@ -96,9 +97,12 @@ async fn get_invitation_signup(
         return Err(ErrorResponse::new(ErrorCode::SignupInvitationExpired));
     }
 
+    // The completion token is bound to this link: a resend replaces the hash
+    // and the token opened from the previous link stops working.
     let claim = jwt::Claims::default()
         .subject("signup_invitation".to_string())
         .sub_id(invitation.id)
+        .sid(token_hash)
         .email(invitation.email.clone());
     let token = jwt_config()
         .generate_signup_token(claim)

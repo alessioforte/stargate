@@ -258,7 +258,7 @@ async fn completing_creates_the_user_and_removes_the_invitation_in_one_transacti
         .create_user_invitation(
             NewUserInvitation {
                 email: email.clone(),
-                token_hash,
+                token_hash: token_hash.clone(),
                 locale: "en".to_string(),
                 given_name: None,
                 family_name: None,
@@ -280,6 +280,7 @@ async fn completing_creates_the_user_and_removes_the_invitation_in_one_transacti
     let user = service
         .complete_user_invitation(
             &created.id,
+            &token_hash,
             Profile::new(email.clone(), email.clone()),
             "password-hash",
             anonymous_context(&request_id),
@@ -317,6 +318,7 @@ async fn completing_creates_the_user_and_removes_the_invitation_in_one_transacti
     let missing = service
         .complete_user_invitation(
             &created.id,
+            &token_hash,
             Profile::new(
                 format!("missing-{suffix}@example.com"),
                 "missing".to_string(),
@@ -330,6 +332,65 @@ async fn completing_creates_the_user_and_removes_the_invitation_in_one_transacti
         missing.downcast_ref::<InvitationCompletionError>(),
         Some(InvitationCompletionError::NotFound)
     ));
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn a_completion_naming_a_replaced_link_is_refused() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let email = format!("replaced-{suffix}@example.com");
+    let request_id = suffix.clone();
+    let created = invitation(&service, &email, "old-hash", future(60), &request_id).await;
+    service
+        .resend_user_invitation(
+            &created.id,
+            "new-hash",
+            future(120),
+            admin_context(&request_id),
+        )
+        .await
+        .unwrap()
+        .expect("invitation resent");
+
+    let stale = service
+        .complete_user_invitation(
+            &created.id,
+            "old-hash",
+            Profile::new(email.clone(), email.clone()),
+            "password-hash",
+            anonymous_context(&request_id),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        stale.downcast_ref::<InvitationCompletionError>(),
+        Some(InvitationCompletionError::NotFound)
+    ));
+    assert!(
+        service
+            .get_user_invitation(&created.id)
+            .await
+            .unwrap()
+            .is_some(),
+        "a refused completion keeps the invitation"
+    );
+    assert!(service.get_user_by_email(&email).await.unwrap().is_none());
+
+    service
+        .complete_user_invitation(
+            &created.id,
+            "new-hash",
+            Profile::new(email.clone(), email.clone()),
+            "password-hash",
+            anonymous_context(&request_id),
+        )
+        .await
+        .expect("the current link completes");
+    assert!(service.get_user_by_email(&email).await.unwrap().is_some());
 }
 
 #[tokio::test]

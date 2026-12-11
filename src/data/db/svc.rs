@@ -217,12 +217,13 @@ pub async fn discard_user_invitation(id: &str, ctx: TrustedAuditContext) -> Resu
 
 pub async fn complete_user_invitation(
     id: &str,
+    token_hash: &str,
     profile: Profile,
     value: &str,
     ctx: TrustedAuditContext,
 ) -> Result<User> {
     service()
-        .complete_user_invitation(id, profile, value, ctx)
+        .complete_user_invitation(id, token_hash, profile, value, ctx)
         .await
 }
 
