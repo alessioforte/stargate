@@ -101,13 +101,17 @@ pub async fn put_credentials(req: Request) -> Result<Json<MessageWithContinuatio
     // deletion fails, then answer with the first failure.
     let deletion = pwd::reset::delete_change_password_request(&email).await;
     let revocation = crate::iam::cleanup::retry_resource("user", &user.id).await;
-    deletion?;
-    revocation?;
+    let cleanup = deletion
+        .err()
+        .map(ErrorResponse::from)
+        .or_else(|| revocation.err());
 
+    // The password is already committed, so notify the owner before answering
+    // with the cleanup error.
     let given_name = user.given_name.clone().unwrap_or_default();
     let family_name = user.family_name.clone().unwrap_or_default();
     let locale = user_locale(&user).unwrap_or_else(smtp::default_locale);
-    tokio::task::spawn_blocking(move || {
+    let notification = tokio::task::spawn_blocking(move || {
         if let Err(e) = Smtp::new()
             .template(Template::PasswordChangedNotification)
             .locale(locale)
@@ -118,15 +122,37 @@ pub async fn put_credentials(req: Request) -> Result<Json<MessageWithContinuatio
         {
             error!("Could not send email: {:?}", e);
         }
+        #[cfg(test)]
+        test_support::notified();
     })
-    .await
-    .map_err(ErrorResponse::internal)?;
+    .await;
+
+    if let Some(error) = cleanup {
+        return Err(error);
+    }
+    notification.map_err(ErrorResponse::internal)?;
 
     Ok(Json(match continuation {
         Some(continuation) => MessageWithContinuation::new(MessageCode::PasswordChanged)
             .with_app_redirect(continuation.url, continuation.client_name),
         None => MessageWithContinuation::new(MessageCode::PasswordChanged),
     }))
+}
+
+#[cfg(test)]
+mod test_support {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NOTIFICATIONS: AtomicUsize = AtomicUsize::new(0);
+
+    pub(crate) fn notified() {
+        NOTIFICATIONS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[cfg(all(feature = "memory", feature = "sqlite"))]
+    pub(crate) fn notification_count() -> usize {
+        NOTIFICATIONS.load(Ordering::Relaxed)
+    }
 }
 
 #[cfg(all(test, feature = "memory", feature = "sqlite"))]
@@ -381,6 +407,11 @@ mod tests {
             .expect("the reset reached its concurrency barrier");
 
             let error = reset.expect_err("the reset reports the failed deletion");
+            assert_eq!(
+                super::test_support::notification_count(),
+                1,
+                "the owner is notified after the password changed"
+            );
             let failed_keys = faults::failed_keys();
             let failures = faults::failures();
             faults::clear();

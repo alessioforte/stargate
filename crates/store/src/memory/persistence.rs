@@ -372,46 +372,6 @@ impl MemoryStore {
         Ok(Self::from_serializable(serializable_data))
     }
 
-    /// Saves the store data to a JSON file.
-    pub async fn save_to_json<P: AsRef<Path>>(&self, path: P) -> StoreResult<()> {
-        // Ensure the file path exists
-        Self::ensure_file_path_exists(&path).await?;
-
-        let serializable_data = self.to_serializable();
-        let json_string = serde_json::to_string(&serializable_data).map_err(|e| {
-            StoreError::SerializationFailed(format!("Failed to serialize store data: {}", e))
-        })?;
-
-        Self::atomic_write(path, json_string).await
-    }
-
-    /// Saves the store with automatic backup of existing file
-    pub async fn save_to_json_with_backup<P: AsRef<Path>>(
-        &self,
-        path: P,
-    ) -> StoreResult<Option<String>> {
-        let backup_path = Self::backup_file(&path).await?;
-        self.save_to_json(path).await?;
-        Ok(backup_path)
-    }
-
-    /// Loads store data from a JSON file
-    pub async fn load_from_json<P: AsRef<Path>>(path: P) -> StoreResult<Self> {
-        let json_string = fs::read_to_string(path)
-            .await
-            .map_err(|e| StoreError::InvalidInput(format!("Failed to read from file: {}", e)))?;
-
-        let serializable_data: SerializableStoreData =
-            serde_json::from_str(&json_string).map_err(|e| {
-                StoreError::DeserializationFailed(format!(
-                    "Failed to deserialize store data: {}",
-                    e
-                ))
-            })?;
-
-        Ok(Self::from_serializable(serializable_data))
-    }
-
     /// Loads store data from the simple JSON export format.
     ///
     /// The simple format does not contain type metadata for integers,

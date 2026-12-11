@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Badge,
   ActionIcon,
+  Autocomplete,
+  Badge,
   Group,
   Loader,
-  Select,
   Stack,
   Text,
   Tooltip,
@@ -20,9 +20,21 @@ import { useTranslations } from "@/i18n";
 import useStore from "@/store";
 import { AsyncSearchSelect } from "@/components";
 import type { AsyncSearchSelectOption } from "@/components/async-search-select/async-search-select";
+import {
+  MEMBERSHIP_ROLE_SUGGESTIONS,
+  membershipRoleError,
+  membershipRoleFilter,
+  normalizeMembershipRole,
+} from "./membership-role";
 
-const ROLE_OPTIONS = ["owner", "admin", "member"];
 const DEFAULT_ROLE = "member";
+
+type RoleField = "add" | "edit";
+
+interface RoleError {
+  field: RoleField;
+  message: string;
+}
 
 interface InlineEditorProps {
   disabled: boolean;
@@ -69,6 +81,7 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
   const [newRole, setNewRole] = useState<string>(DEFAULT_ROLE);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingRole, setEditingRole] = useState<string>("");
+  const [roleError, setRoleError] = useState<RoleError | null>(null);
   const [isAdding, setIsAdding] = useState(false);
 
   const memberships = useMemo(
@@ -83,14 +96,20 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
   }, [getUserOrganizations, userId]);
 
   const upsertMembership = async (orgId: string, role: string) => {
-    return upsertUserOrganization(userId, orgId, role);
+    return upsertUserOrganization(userId, orgId, normalizeMembershipRole(role));
   };
 
   const handleAdd = async () => {
     if (!newOrgId) return false;
+    const error = membershipRoleError(newRole, t);
+    if (error) {
+      setRoleError({ field: "add", message: error });
+      return false;
+    }
     if (await upsertMembership(newOrgId, newRole)) {
       setNewOrgId(null);
       setNewRole(DEFAULT_ROLE);
+      setRoleError(null);
       return true;
     }
     return false;
@@ -117,7 +136,12 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
         <Text size="sm" fw={700}>
           {t("organizations")}
         </Text>
-        <ActionIcon onClick={() => setIsAdding((v) => !v)}>
+        <ActionIcon
+          onClick={() => {
+            setIsAdding((v) => !v);
+            setRoleError(null);
+          }}
+        >
           <AiOutlinePlus />
         </ActionIcon>
       </Group>
@@ -152,7 +176,14 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
                 <InlineEditor
                   disabled={saving}
                   onSave={async () => {
-                    if (editingRole !== membership.role) {
+                    const error = membershipRoleError(editingRole, t);
+                    if (error) {
+                      setRoleError({ field: "edit", message: error });
+                      return;
+                    }
+                    if (
+                      normalizeMembershipRole(editingRole) !== membership.role
+                    ) {
                       if (
                         !(await upsertMembership(membership.id, editingRole))
                       ) {
@@ -160,22 +191,30 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
                       }
                     }
                     setEditingId(null);
+                    setRoleError(null);
                   }}
-                  onCancel={() => setEditingId(null)}
+                  onCancel={() => {
+                    setEditingId(null);
+                    setRoleError(null);
+                  }}
                 >
-                  <Select
+                  <Autocomplete
                     size="xs"
-                    w={110}
+                    w={140}
                     variant="filled"
                     disabled={saving}
-                    data={
-                      ROLE_OPTIONS.includes(membership.role)
-                        ? ROLE_OPTIONS
-                        : [membership.role, ...ROLE_OPTIONS]
-                    }
+                    data={MEMBERSHIP_ROLE_SUGGESTIONS}
+                    filter={membershipRoleFilter}
                     value={editingRole}
-                    allowDeselect={false}
-                    onChange={(role) => role && setEditingRole(role)}
+                    error={
+                      roleError?.field === "edit"
+                        ? roleError.message
+                        : undefined
+                    }
+                    onChange={(role) => {
+                      setEditingRole(role);
+                      setRoleError(null);
+                    }}
                   />
                 </InlineEditor>
               )}
@@ -192,6 +231,7 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
                       onClick={() => {
                         setEditingId(membership.id);
                         setEditingRole(membership.role);
+                        setRoleError(null);
                       }}
                     >
                       <FiEdit2 />
@@ -228,6 +268,7 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
           onCancel={() => {
             setNewOrgId(null);
             setNewRole(DEFAULT_ROLE);
+            setRoleError(null);
             setIsAdding(false);
           }}
         >
@@ -241,15 +282,19 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
               onChange={setNewOrgId}
             />
           </div>
-          <Select
+          <Autocomplete
             size="xs"
-            w={110}
+            w={140}
             variant="filled"
             label={t("role")}
-            data={ROLE_OPTIONS}
+            data={MEMBERSHIP_ROLE_SUGGESTIONS}
+            filter={membershipRoleFilter}
             value={newRole}
-            allowDeselect={false}
-            onChange={(role) => setNewRole(role ?? DEFAULT_ROLE)}
+            error={roleError?.field === "add" ? roleError.message : undefined}
+            onChange={(role) => {
+              setNewRole(role);
+              setRoleError(null);
+            }}
           />
         </InlineEditor>
       )}

@@ -324,10 +324,6 @@ let store = MemoryStore::load_from_binary("data/store.bin").await?;
 // With automatic backup of the previous file
 let backup = store.save_to_binary_with_backup("data/store.bin").await?;
 
-// JSON — full fidelity (preserves TTLs and stats)
-store.save_to_json("data/store.json").await?;
-let store = MemoryStore::load_from_json("data/store.json").await?;
-
 // Simple JSON — human-readable, no TTL metadata, AtomicI64 restored as Simple
 store.export_to_simple_json("data/export.json").await?;
 

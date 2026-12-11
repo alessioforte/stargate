@@ -877,6 +877,9 @@ Provider login (one login UI, the hosted auth app):
   setting the `oauth_interaction` cookie (`SameSite=Strict`, `Path=/oauth/login`).
 - With JS the SPA signs in via `/account/login` and follows `return_to`; a session
   newer than the parked request satisfies `prompt=login` / `max_age`.
+- If the parked request expired or was already completed, GET and POST
+  `/oauth/authorize` respond with `303` to `/auth/login?error=interaction_expired`.
+  The hydrated page asks the user to return to the application and try again.
 - The `apps/auth` build prerenders the login, logout, and signed-out routes
   (`scripts/prerender.mjs`, `app/entry-server.tsx`) into `<route>.html`, served by
   `src/api/apps/auth.rs` (same list) for `/auth/<route>`; `app/main.tsx` hydrates them.
@@ -934,8 +937,8 @@ Back-Channel Logout 1.0):
 
 Authorization request handling:
 
-- Errors after the client and `redirect_uri` are verified are redirected with
-  OAuth codes (`invalid_request`, `unsupported_response_type`, `unauthorized_client`,
+- For a new request, errors after the client and `redirect_uri` are verified are
+  redirected with OAuth codes (`invalid_request`, `unsupported_response_type`, `unauthorized_client`,
   `invalid_scope`, `login_required`, `consent_required`, `interaction_required`,
   `request_not_supported`, `request_uri_not_supported`); before that, `400`.
 - `response_mode`: `query` (default) or `form_post` (auto-submitting HTML form,

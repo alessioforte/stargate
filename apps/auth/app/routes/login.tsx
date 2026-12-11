@@ -29,13 +29,12 @@ import { useTranslations } from "@/i18n";
 import useStore from "@/store";
 
 /**
- * Codes sent back in `?error=`: by `/oauth/login` after a no-JS form post,
- * and by the social sign-in callbacks.
+ * Errors that keep the sign-in form visible after a no-JS form post or
+ * a social sign-in callback.
  */
 const OAUTH_LOGIN_ERRORS = new Set([
   "invalid_credentials",
   "too_many_attempts",
-  "interaction_expired",
   "javascript_required",
   "server_error",
   "social_cancelled",
@@ -124,6 +123,17 @@ export default function Login() {
       navigate(hrefWithReturnTo("/login/mfa", returnTo));
     }
   };
+
+  if (errorParam === "interaction_expired") {
+    return (
+      <Stack gap="md">
+        <Title order={1} size="h2">
+          {t("oauthInteractionExpiredTitle")}
+        </Title>
+        <Text>{t("oauthLoginErrors.interaction_expired")}</Text>
+      </Stack>
+    );
+  }
 
   return (
     <Stack gap="lg">
