@@ -1,6 +1,11 @@
+import type { OptionsFilter } from "@mantine/core";
+
 const MAX_MEMBERSHIP_ROLE_BYTES = 50;
 
 export const MEMBERSHIP_ROLE_SUGGESTIONS = ["owner", "admin", "member"];
+
+// Only three suggestions: always show them all, whatever the field holds.
+export const membershipRoleFilter: OptionsFilter = ({ options }) => options;
 
 type Translate = (
   key: string,

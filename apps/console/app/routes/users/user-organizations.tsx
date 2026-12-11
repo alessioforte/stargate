@@ -23,6 +23,7 @@ import type { AsyncSearchSelectOption } from "@/components/async-search-select/a
 import {
   MEMBERSHIP_ROLE_SUGGESTIONS,
   membershipRoleError,
+  membershipRoleFilter,
   normalizeMembershipRole,
 } from "./membership-role";
 
@@ -203,6 +204,7 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
                     variant="filled"
                     disabled={saving}
                     data={MEMBERSHIP_ROLE_SUGGESTIONS}
+                    filter={membershipRoleFilter}
                     value={editingRole}
                     error={
                       roleError?.field === "edit"
@@ -286,6 +288,7 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
             variant="filled"
             label={t("role")}
             data={MEMBERSHIP_ROLE_SUGGESTIONS}
+            filter={membershipRoleFilter}
             value={newRole}
             error={roleError?.field === "add" ? roleError.message : undefined}
             onChange={(role) => {

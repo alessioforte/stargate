@@ -26,6 +26,7 @@ import { organizationOptions } from "@/lib/organization-options";
 import {
   MEMBERSHIP_ROLE_SUGGESTIONS,
   membershipRoleError,
+  membershipRoleFilter,
   normalizeMembershipRole,
 } from "./membership-role";
 
@@ -310,6 +311,7 @@ const CreateUser: React.FC<Props> = ({
                     variant="filled"
                     label={t("role")}
                     data={MEMBERSHIP_ROLE_SUGGESTIONS}
+                    filter={membershipRoleFilter}
                     {...form.getInputProps("role")}
                   />
                 )}
