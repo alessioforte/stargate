@@ -6,9 +6,10 @@ use db::{
     ent::{
         AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, ConfigDocument, ConfigKind,
         ConfigRevision, ConfigSaveOutcome, ConfigSource, ConfigVersionSummary, Credential,
-        CredentialHistory, CredentialType, NewOrganizationMembership, OAuthClient, OAuthConsent,
-        OrgMember, OrgMembership, Organization, OrganizationMembershipMutation, OutboxEventFilter,
-        OutboxEventRow, Profile, ServiceAccount, SuperAdmin, TrustedAuditContext, User,
+        CredentialHistory, CredentialType, InvitationStatus, NewOrganizationMembership,
+        NewUserInvitation, OAuthClient, OAuthConsent, OrgMember, OrgMembership, Organization,
+        OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount,
+        SuperAdmin, TrustedAuditContext, User, UserInvitation,
     },
 };
 
@@ -184,6 +185,63 @@ pub async fn rehash_credential(
         .rehash_credential(user_id, old_value, new_value, ctx)
         .await
         .inspect_err(|e| tracing::error!("Error rehashing credential: {:?}", e))
+}
+
+// ── User invitations ───────────────────────────────────────────────────────
+
+pub async fn create_user_invitation(
+    invitation: NewUserInvitation,
+    ctx: TrustedAuditContext,
+) -> Result<UserInvitation> {
+    service().create_user_invitation(invitation, ctx).await
+}
+
+pub async fn resend_user_invitation(
+    id: &str,
+    token_hash: &str,
+    expires_at: db::Timestamp,
+    ctx: TrustedAuditContext,
+) -> Result<Option<UserInvitation>> {
+    service()
+        .resend_user_invitation(id, token_hash, expires_at, ctx)
+        .await
+}
+
+pub async fn revoke_user_invitation(id: &str, ctx: TrustedAuditContext) -> Result<bool> {
+    service().revoke_user_invitation(id, ctx).await
+}
+
+pub async fn discard_user_invitation(id: &str, ctx: TrustedAuditContext) -> Result<()> {
+    service().discard_user_invitation(id, ctx).await
+}
+
+pub async fn complete_user_invitation(
+    id: &str,
+    token_hash: &str,
+    profile: Profile,
+    value: &str,
+    ctx: TrustedAuditContext,
+) -> Result<User> {
+    service()
+        .complete_user_invitation(id, token_hash, profile, value, ctx)
+        .await
+}
+
+pub async fn page_user_invitations(
+    page: &db::ent::SearchPage<'_>,
+    status: Option<InvitationStatus>,
+) -> Result<Vec<UserInvitation>> {
+    service().page_user_invitations(page, status).await
+}
+
+pub async fn get_user_invitation(id: &str) -> Result<Option<UserInvitation>> {
+    service().get_user_invitation(id).await
+}
+
+pub async fn get_user_invitation_by_token_hash(token_hash: &str) -> Result<Option<UserInvitation>> {
+    service()
+        .get_user_invitation_by_token_hash(token_hash)
+        .await
 }
 
 // ── Audit outbox ───────────────────────────────────────────────────────────

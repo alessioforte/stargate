@@ -1128,7 +1128,7 @@ account lookup, so denials look the same for unknown addresses. Limits per hour:
 5 for password reset and signup, 10 for passwordless OTP; flows have separate
 buckets. Over-limit requests are not counted (the window does not slide under a
 flood) and get `429 email.recipient_rate_limited` with `Retry-After: 3600`.
-Admin invitations reuse `send_signup_request` without this throttle.
+Admin invitations (`iam::user::invitation::send_email`) skip this throttle.
 
 ## Passwords
 
@@ -1179,12 +1179,29 @@ Account creation (`SIGNUP_MODE`, `src/conf/features.rs`; administrators can alwa
   other modes; `403 signup.domain_not_allowed`).
 - `invite` (default): admin invitations only; `POST /signup` is `404 feature.disabled`,
   and social sign-in works for existing accounts only (`403 social.account_not_provisioned`).
-- `closed`: no invitations either; `/admin/users/invitations` and `GET`/`PUT /signup` are
-  `404 feature.disabled`.
-- Pending signups record their `origin` (`self_service` / `invitation`,
-  `iam::user::signup::SignupOrigin`): a self-registration completes only while the mode is
-  still `open` and its domain allowed (`api::signup::ensure_completable`), so a stricter
-  mode applies to signups under way.
+- `closed`: no invitations either; the invitation admin routes and `GET`/`PUT /signup`
+  are `404 feature.disabled`.
+- Admin invitations are durable rows (`user_invitations`), not pending signups. An
+  address with an invitation that has not expired gets `409`; an expired one is
+  replaced. A row keeps the profile, the initial membership, the app continuation
+  (`client_id` / `target_link_uri`), its author, and a seven-day `expires_at`; the
+  status (`pending` / `expired`) is derived from that deadline. `GET
+  /admin/users/invitations` lists them with keyset pagination and a status filter,
+  `POST /admin/users/invitations/{id}/resend` replaces the token and renews the
+  deadline, and `DELETE /admin/users/invitations/{id}` revokes it. The emailed link
+  carries a 256-bit opaque token (43 base64url characters, `iam::user::link_token`);
+  only its SHA-256 is stored. `GET /signup` exchanges the token for a completion JWT
+  that names that hash in `sid`, and completion compares it with the stored one under
+  the row lock, so a resend ends the previous link and any signup page already opened
+  from it. The row and its `user_invitation.*` control-plane audit event commit
+  together; a failed delivery removes the row and closes `user_invitation.created`
+  with `user_invitation.revoked` (`reason: delivery_failed`). Completion creates the
+  user, its credential and membership, deletes the row, and appends `user.created`,
+  the membership event and `user_invitation.completed` in one transaction.
+- Self-service signups stay in the state store (`{sg:<sid>}:signup`): they complete
+  only while the mode is still `open` and the domain still allowed
+  (`api::signup::ensure_self_service`), so a stricter mode applies to signups under
+  way.
 
 Signup (`POST /signup`, `open` only): always `200 signup.requested` for a valid address
 (`400 request.invalid` otherwise). After the response a new address has its
@@ -1192,7 +1209,8 @@ verification link stored and sent, a pending signup has its link renewed and
 resent (same `sid`), and an existing account gets a `SignupAccountExists`
 sign-in reminder, so neither the response, its timing, nor a store failure on
 the signup keys reveals the account; write failures are only logged. Admin
-invitations (`send_invitation`) keep `409` conflicts and wait for delivery.
+invitations keep their `409` conflicts and wait for delivery; a failure removes
+the row.
 
 Continuations: invitations accept `clientId` (the client must exist, be enabled, and
 register `initiate_login_uri`, else `400 signup.invitation_client_invalid`) and an
@@ -1201,8 +1219,9 @@ optional `targetLinkUri` (absolute HTTPS, only with `clientId`). `POST /signup` 
 the app derived from its `return_to`; the pending signup or reset keeps the client, so
 the emailed link works in another tab and after the interaction expires. A
 self-service signup or reset follows the app of its newest link and renews the
-pending request with it; an invitation keeps the app the administrator chose.
-Missing or expired interactions mean no continuation, never an error.
+pending request with it; an invitation keeps the app stored in its row, whichever
+administrator chose it. Missing or expired interactions mean no continuation, never
+an error.
 
 SMTP sender and recipient addresses reject non-ASCII whitespace and control
 characters. Signup reports these addresses as `400 request.invalid`.
@@ -1224,6 +1243,8 @@ supported placeholders.
 
 Tables: `organizations`, `users`, `super_admins`, `credentials`, `credential_history`,
 `api_keys`, `admin_keys`, `service_accounts`, `oauth_clients`, `oauth_consents`,
+`user_invitations` (durable admin invitations: canonical email unique, SHA-256 of
+the opaque link token, seven-day deadline, derived status),
 `user_organizations`, `user_api_keys`, `service_account_api_keys`, `outbox_events`,
 `config_documents` (append-only gateway configuration and ACE policy versions),
 `store_cleanup` (durable post-SQL security cleanup),
@@ -1521,7 +1542,9 @@ Console edits. Edge imports use `kubectl exec` in the existing pod. Docs: `docs/
   has source `account` and snapshots containing only the locale.
 - `/oauth/*`: provider endpoints; `/oauth/state`, `/oauth/github`, `/oauth/google`: social login
 - `/signup/*`: registration + email verification
-- `/admin/*`: users (+ invitations), orgs, API/admin keys, OAuth clients, service accounts,
+- `/admin/*`: users (+ invitations: `GET` list with derived status, `POST .../{id}/resend`,
+  `DELETE .../{id}`; `404` with `SIGNUP_MODE=closed`), orgs, API/admin keys, OAuth clients,
+  service accounts,
   config, access-control rules, sessions, outbox events, `me`, `overview`, `health`.
   The searchable users, organizations, service accounts, OAuth clients and API keys
   collections accept `limit`, `q` and an opaque `cursor`, returning `data`, `limit`

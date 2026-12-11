@@ -3584,6 +3584,7 @@ dependencies = [
  "otp",
  "prost",
  "pw",
+ "rand 0.10.3",
  "redis",
  "reqwest",
  "rustls",

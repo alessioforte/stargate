@@ -1,0 +1,537 @@
+use super::*;
+use crate::ent::{
+    InvitationCompletionError, ListCursor, NewUserInvitation, OutboxEventFilter, SearchPage,
+    TrustedAdminActor, TrustedAuditRequest,
+};
+use serde_json::Value;
+
+async fn database() -> Service {
+    #[cfg(feature = "sqlite")]
+    let service = init("sqlite::memory:").await.unwrap();
+    #[cfg(feature = "postgres")]
+    let service = init(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    service.migrate().await.unwrap();
+    service
+}
+
+fn admin_context(request_id: &str) -> TrustedAuditContext {
+    TrustedAuditContext::admin_control_plane(
+        TrustedAdminActor::admin("01JZ000000000000000000000A"),
+        TrustedAuditRequest::from_http(request_id, None, None, None),
+    )
+}
+
+fn anonymous_context(request_id: &str) -> TrustedAuditContext {
+    TrustedAuditContext::application(
+        crate::ent::TrustedAuditActor::anonymous(),
+        TrustedAuditRequest::from_http(request_id, None, None, None),
+    )
+}
+
+fn future(minutes: i64) -> Timestamp {
+    Timestamp::now() + jiff::SignedDuration::from_secs(minutes * 60)
+}
+
+fn past(minutes: i64) -> Timestamp {
+    Timestamp::now() - jiff::SignedDuration::from_secs(minutes * 60)
+}
+
+async fn invitation(
+    service: &Service,
+    email: &str,
+    token_hash: &str,
+    expires_at: Timestamp,
+    request_id: &str,
+) -> UserInvitation {
+    service
+        .create_user_invitation(
+            NewUserInvitation {
+                email: email.to_string(),
+                token_hash: token_hash.to_string(),
+                locale: "en".to_string(),
+                given_name: None,
+                family_name: None,
+                nickname: None,
+                picture: None,
+                phone_number: None,
+                attrs: serde_json::json!({}),
+                organization_id: None,
+                role: None,
+                client_id: None,
+                target_link_uri: None,
+                expires_at,
+            },
+            admin_context(request_id),
+        )
+        .await
+        .expect("create invitation")
+}
+
+async fn events(service: &Service, request_id: &str) -> Vec<Value> {
+    service
+        .query_outbox_events(&OutboxEventFilter::default(), 1000, 0)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|row| {
+            let event: Value = serde_json::from_str(&row.payload).ok()?;
+            (event["request"]["request_id"] == request_id).then_some(event)
+        })
+        .collect()
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn an_expired_invitation_is_replaced_but_a_pending_one_conflicts() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let email = format!("replace-{suffix}@example.com");
+    let request_id = suffix.clone();
+    let created = invitation(&service, &email, "hash-one", future(60), &request_id).await;
+    assert_eq!(created.status(Timestamp::now()), InvitationStatus::Pending);
+    assert_eq!(created.invited_by_type, "admin");
+    assert_eq!(created.invited_by, "01JZ000000000000000000000A");
+    assert_eq!(created.email, email);
+
+    let conflict = service
+        .create_user_invitation(
+            NewUserInvitation {
+                email: email.clone(),
+                token_hash: "hash-two".to_string(),
+                locale: "it".to_string(),
+                given_name: None,
+                family_name: None,
+                nickname: None,
+                picture: None,
+                phone_number: None,
+                attrs: serde_json::json!({}),
+                organization_id: None,
+                role: None,
+                client_id: None,
+                target_link_uri: None,
+                expires_at: future(120),
+            },
+            admin_context(&request_id),
+        )
+        .await;
+    assert!(conflict.is_err(), "a pending invitation is not replaced");
+
+    sqlx::query("UPDATE user_invitations SET expires_at = $1 WHERE id = $2")
+        .bind(past(1))
+        .bind(&created.id)
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    let replacement = invitation(&service, &email, "hash-three", future(120), &request_id).await;
+    assert_ne!(replacement.id, created.id);
+    assert_eq!(
+        replacement.status(Timestamp::now()),
+        InvitationStatus::Pending
+    );
+    assert!(
+        service
+            .get_user_invitation(&created.id)
+            .await
+            .unwrap()
+            .is_none(),
+        "the expired row is replaced"
+    );
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn resending_rotates_the_token_and_extends_both_deadlines() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let email = format!("resend-{suffix}@example.com");
+    let request_id = suffix.clone();
+    let created = invitation(&service, &email, "old-hash", future(60), &request_id).await;
+
+    let renewed = service
+        .resend_user_invitation(
+            &created.id,
+            "new-hash",
+            future(7 * 24 * 60),
+            admin_context(&request_id),
+        )
+        .await
+        .unwrap()
+        .expect("invitation resent");
+    assert_eq!(renewed.token_hash, "new-hash");
+    assert!(renewed.sent_at > created.sent_at);
+    assert!(renewed.expires_at > created.expires_at);
+    assert!(
+        service
+            .get_user_invitation_by_token_hash("old-hash")
+            .await
+            .unwrap()
+            .is_none(),
+        "the previous link stops working"
+    );
+    assert_eq!(
+        service
+            .get_user_invitation_by_token_hash("new-hash")
+            .await
+            .unwrap()
+            .expect("new link")
+            .id,
+        created.id
+    );
+
+    let actions = events(&service, &request_id).await;
+    assert!(
+        actions
+            .iter()
+            .any(|event| event["action"] == "user_invitation.created")
+    );
+    assert!(
+        actions
+            .iter()
+            .any(|event| event["action"] == "user_invitation.resent")
+    );
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn revoking_removes_the_row_and_records_its_event() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let email = format!("revoke-{suffix}@example.com");
+    let request_id = suffix.clone();
+    let created = invitation(&service, &email, "revoke-hash", future(60), &request_id).await;
+
+    assert!(
+        service
+            .revoke_user_invitation(&created.id, admin_context(&request_id))
+            .await
+            .unwrap()
+    );
+    assert!(
+        service
+            .get_user_invitation(&created.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !service
+            .revoke_user_invitation(&created.id, admin_context(&request_id))
+            .await
+            .unwrap(),
+        "an unknown invitation cannot be revoked twice"
+    );
+
+    let actions = events(&service, &request_id).await;
+    assert!(actions.iter().any(|event| {
+        event["action"] == "user_invitation.revoked"
+            && event["resource"]["id"].as_str() == Some(created.id.as_str())
+    }));
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn completing_creates_the_user_and_removes_the_invitation_in_one_transaction() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let email = format!("complete-{suffix}@example.com");
+    let request_id = suffix.clone();
+    let organization = service
+        .create_organization("Complete test", None, None, admin_context(&request_id))
+        .await
+        .unwrap();
+    let token_hash = format!("complete-hash-{suffix}");
+    let created = service
+        .create_user_invitation(
+            NewUserInvitation {
+                email: email.clone(),
+                token_hash: token_hash.clone(),
+                locale: "en".to_string(),
+                given_name: None,
+                family_name: None,
+                nickname: None,
+                picture: None,
+                phone_number: None,
+                attrs: serde_json::json!({}),
+                organization_id: Some(organization.id.clone()),
+                role: Some("admin".to_string()),
+                client_id: None,
+                target_link_uri: None,
+                expires_at: future(60),
+            },
+            admin_context(&request_id),
+        )
+        .await
+        .unwrap();
+
+    let user = service
+        .complete_user_invitation(
+            &created.id,
+            &token_hash,
+            Profile::new(email.clone(), email.clone()),
+            "password-hash",
+            anonymous_context(&request_id),
+        )
+        .await
+        .unwrap();
+    assert_eq!(user.email, email);
+    assert!(
+        service
+            .get_user_invitation(&created.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let membership = service
+        .get_user_organization(&user.id, &organization.id)
+        .await
+        .unwrap()
+        .expect("membership");
+    assert_eq!(membership.role, "admin");
+
+    let actions: Vec<String> = events(&service, &request_id)
+        .await
+        .into_iter()
+        .filter_map(|event| event["action"].as_str().map(str::to_string))
+        .collect();
+    for action in [
+        "user.created",
+        "organization.member_added",
+        "user_invitation.completed",
+    ] {
+        assert!(actions.iter().any(|value| value == action), "{action}");
+    }
+
+    let missing = service
+        .complete_user_invitation(
+            &created.id,
+            &token_hash,
+            Profile::new(
+                format!("missing-{suffix}@example.com"),
+                "missing".to_string(),
+            ),
+            "password-hash",
+            anonymous_context(&request_id),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        missing.downcast_ref::<InvitationCompletionError>(),
+        Some(InvitationCompletionError::NotFound)
+    ));
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn a_completion_naming_a_replaced_link_is_refused() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let email = format!("replaced-{suffix}@example.com");
+    let request_id = suffix.clone();
+    let created = invitation(&service, &email, "old-hash", future(60), &request_id).await;
+    service
+        .resend_user_invitation(
+            &created.id,
+            "new-hash",
+            future(120),
+            admin_context(&request_id),
+        )
+        .await
+        .unwrap()
+        .expect("invitation resent");
+
+    let stale = service
+        .complete_user_invitation(
+            &created.id,
+            "old-hash",
+            Profile::new(email.clone(), email.clone()),
+            "password-hash",
+            anonymous_context(&request_id),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        stale.downcast_ref::<InvitationCompletionError>(),
+        Some(InvitationCompletionError::NotFound)
+    ));
+    assert!(
+        service
+            .get_user_invitation(&created.id)
+            .await
+            .unwrap()
+            .is_some(),
+        "a refused completion keeps the invitation"
+    );
+    assert!(service.get_user_by_email(&email).await.unwrap().is_none());
+
+    service
+        .complete_user_invitation(
+            &created.id,
+            "new-hash",
+            Profile::new(email.clone(), email.clone()),
+            "password-hash",
+            anonymous_context(&request_id),
+        )
+        .await
+        .expect("the current link completes");
+    assert!(service.get_user_by_email(&email).await.unwrap().is_some());
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn discarding_an_undelivered_invitation_closes_its_created_event() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let email = format!("discard-{suffix}@example.com");
+    let request_id = suffix.clone();
+    let created = invitation(&service, &email, "discard-hash", future(60), &request_id).await;
+
+    service
+        .discard_user_invitation(&created.id, admin_context(&request_id))
+        .await
+        .unwrap();
+    service
+        .discard_user_invitation(&created.id, admin_context(&request_id))
+        .await
+        .unwrap();
+
+    assert!(
+        service
+            .get_user_invitation(&created.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let events = events(&service, &request_id).await;
+    let revoked: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["action"] == "user_invitation.revoked")
+        .collect();
+    assert_eq!(revoked.len(), 1, "an absent invitation records nothing");
+    assert_eq!(revoked[0]["resource"]["id"], created.id.as_str());
+    assert_eq!(revoked[0]["metadata"]["reason"], "delivery_failed");
+    assert!(
+        events
+            .iter()
+            .any(|event| event["action"] == "user_invitation.created")
+    );
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn the_page_filters_the_derived_status_and_keysets_by_creation() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let prefix = format!("page-{suffix}");
+    let request_id = suffix.clone();
+    invitation(
+        &service,
+        &format!("{prefix}-pending@example.com"),
+        &format!("pending-hash-{suffix}"),
+        future(60),
+        &request_id,
+    )
+    .await;
+    invitation(
+        &service,
+        &format!("{prefix}-expired@example.com"),
+        &format!("expired-hash-{suffix}"),
+        past(1),
+        &request_id,
+    )
+    .await;
+    invitation(
+        &service,
+        &format!("{prefix}-newest@example.com"),
+        &format!("newest-hash-{suffix}"),
+        future(60),
+        &request_id,
+    )
+    .await;
+
+    let search = SearchPage {
+        query: Some(&prefix),
+        before: None,
+        limit: 10,
+    };
+    let pending = service
+        .page_user_invitations(&search, Some(InvitationStatus::Pending))
+        .await
+        .unwrap();
+    assert_eq!(pending.len(), 2);
+    assert!(
+        pending
+            .iter()
+            .all(|row| row.status(Timestamp::now()) == InvitationStatus::Pending)
+    );
+    let expired = service
+        .page_user_invitations(&search, Some(InvitationStatus::Expired))
+        .await
+        .unwrap();
+    assert_eq!(expired.len(), 1);
+    assert_eq!(expired[0].email, format!("{prefix}-expired@example.com"));
+
+    let first = service
+        .page_user_invitations(
+            &SearchPage {
+                query: Some(&prefix),
+                before: None,
+                limit: 2,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.len(), 2);
+    let last = first.last().unwrap();
+    let second = service
+        .page_user_invitations(
+            &SearchPage {
+                query: Some(&prefix),
+                before: Some(&ListCursor {
+                    created_at: last.created_at,
+                    id: last.id.clone(),
+                }),
+                limit: 2,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.len(), 1);
+    let mut emails: Vec<&str> = first
+        .iter()
+        .chain(second.iter())
+        .map(|row| row.email.as_str())
+        .collect();
+    emails.sort_unstable();
+    let mut expected = vec![
+        format!("{prefix}-pending@example.com"),
+        format!("{prefix}-expired@example.com"),
+        format!("{prefix}-newest@example.com"),
+    ];
+    expected.sort();
+    assert_eq!(emails, expected);
+}

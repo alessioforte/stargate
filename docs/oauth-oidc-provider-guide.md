@@ -272,7 +272,7 @@ Where a flow ends:
 - **Invitations.** `POST /admin/users/invitations` accepts `clientId` (the
   client must exist, be enabled, and register `initiate_login_uri`, else `400`
   `signup.invitation_client_invalid`) and an optional `targetLinkUri` (absolute
-  HTTPS URL, only with `clientId`). Both are stored with the pending signup.
+  HTTPS URL, only with `clientId`). Both are stored with the invitation row.
   The Console's invitation form offers the same choice: it lists the enabled
   clients that register an endpoint, and asks for the target link once one is
   selected. Without a selected app the invitation is the one it always sent.
@@ -301,8 +301,8 @@ The continuation outlives the parked request: the pending signup or reset
 keeps the client, so the emailed link works in another tab and after the
 interaction expires. A self-service signup or reset for the same address
 follows the app of its newest link, and the pending request, its address
-lookup and the verification copy live for the same hour; an invitation always
-keeps the app the administrator chose.
+lookup and the verification copy live for the same hour; an invitation keeps
+the app in its SQL row for the seven-day lifetime of the invitation.
 
 ## Rotate Client Secret
 

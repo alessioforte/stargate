@@ -8,6 +8,7 @@ mod api_key;
 mod audit;
 mod config_document;
 mod credential;
+mod invitation;
 mod oauth_client;
 mod oauth_consent;
 mod organization;
@@ -26,6 +27,7 @@ pub use config_document::{
     ConfigVersionSummary, config_revision,
 };
 pub use credential::*;
+pub use invitation::*;
 pub use oauth_client::*;
 pub use oauth_consent::*;
 pub use organization::*;

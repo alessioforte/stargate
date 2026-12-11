@@ -74,6 +74,16 @@ impl<T> CursorResponse<T> {
             next_cursor,
         }
     }
+
+    /// Turn the page into its response shape after the cursor position was
+    /// taken from the database rows.
+    pub fn map<U>(self, mut convert: impl FnMut(&T) -> U) -> CursorResponse<U> {
+        CursorResponse {
+            data: self.data.iter().map(&mut convert).collect(),
+            limit: self.limit,
+            next_cursor: self.next_cursor,
+        }
+    }
 }
 
 #[cfg(test)]

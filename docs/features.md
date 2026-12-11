@@ -61,7 +61,7 @@ with `POST /admin/users` (or the Console).
 | Self-registration, `POST /signup` | yes | `404` (`signup`) | `404` (`signup`) |
 | First social sign-in, email without an account | creates the account | `403 social.account_not_provisioned` | `403 social.account_not_provisioned` |
 | Social sign-in to an existing account | yes | yes | yes |
-| Admin invitations, `POST /admin/users/invitations` | yes | yes | `404` (`invitations`) |
+| Admin invitations: create, list, resend, revoke (`/admin/users/invitations`) | yes | yes | `404` (`invitations`) |
 | Completing a signup from the emailed link, `GET`/`PUT /signup` | yes | invitations only | `404` (`invitations`) |
 
 - **`SIGNUP_ALLOWED_DOMAINS`** limits self-registration and accounts created
@@ -70,10 +70,14 @@ with `POST /admin/users` (or the Console).
   `sub.example.com`; no wildcards). Others get
   `403 signup.domain_not_allowed`. Admin invitations and creations are not
   limited. Setting it with a mode other than `open` stops startup.
-- **A stricter mode applies to signups under way.** A pending signup records
-  whether it started as a self-registration or an invitation; a
-  self-registration completes only while the mode is still `open` and its
-  domain still allowed.
+- **A stricter mode applies to self-service signups under way.** A pending
+  self-registration completes only while the mode is still `open` and its domain
+  still allowed.
+- **Admin invitations are durable.** They live in SQL for seven days, are listed
+  with a derived `pending` / `expired` status, can be resent with a new link (the
+  previous one stops working) and can be revoked. The emailed link carries an
+  opaque token; only its hash is stored. With `SIGNUP_MODE=closed` the invitation
+  routes answer `404`, so an outstanding invitation cannot be completed.
 - `POST /signup` still answers the same way whether or not the address has an
   account; the domain check depends on the address only.
 - The hosted login page links to sign-up only in `open` mode, and `/auth/signup`
