@@ -33,6 +33,17 @@ pub(crate) fn run(test: &str, configure: impl FnOnce(&mut Command)) -> Output {
     output
 }
 
+/// Returns the text after `marker` from the child's stdout.
+///
+/// The marker can share a line with the test harness output: with a single
+/// test thread, libtest prints `test <name> ... ` before the test body, so a
+/// `println!` marker is not at the start of its line.
+pub(crate) fn marker(output: &Output, marker: &str) -> Option<String> {
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.split_once(marker).map(|(_, value)| value.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -54,18 +65,15 @@ mod tests {
                 command.env(PARENT_DIR, &working_dir);
             },
         );
-        let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
             output.status.success(),
-            "{stdout}\n{}",
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        let child_dir = stdout
-            .lines()
-            .find_map(|line| line.strip_prefix("CHILD_WORKING_DIRECTORY="))
-            .unwrap();
+        let child_dir = super::marker(&output, "CHILD_WORKING_DIRECTORY=").unwrap();
         assert!(
-            !Path::new(child_dir).exists(),
+            !Path::new(&child_dir).exists(),
             "removed after the child exits"
         );
     }

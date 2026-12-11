@@ -170,12 +170,8 @@ fn resource_identity_is_stable_per_process_and_preserves_environment_attributes(
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        let json = stdout
-            .lines()
-            .find_map(|line| line.strip_prefix("RESOURCE_IDENTITY="))
-            .unwrap();
-        serde_json::from_str(json).unwrap()
+        let json = child_test::marker(&output, "RESOURCE_IDENTITY=").unwrap();
+        serde_json::from_str(&json).unwrap()
     }
     let first = child(None);
     let second = child(None);

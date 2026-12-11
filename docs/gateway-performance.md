@@ -497,11 +497,11 @@ CPU saves `f/2`, with a CPU-bound throughput ceiling of `1/(1-f/2)`. They are
 planning estimates, not measured gains, p99 predictions, or additive promises.
 
 1. **Verify and decode bearer claims once before classifying native versus
-   OAuth tokens.** `verify_bearer` currently attempts full session validation,
-   then full OAuth validation; an OAuth token repeats header parsing, signature
-   verification and claims decoding. The JWT scope owns 21.11% of edge OAuth
-   CPU and 7.53% of cluster OAuth CPU. A 50% reduction in that scope would save
-   about 10.55% and 3.77% of whole-process CPU, respectively (throughput ceilings
+   OAuth tokens.** **Measured:** the [Bearer classification
+   comparison](#bearer-classification-comparison-2026-12-08) records the change
+   and its before/after result. The JWT scope owns 21.11% of edge OAuth CPU and
+   7.53% of cluster OAuth CPU. A 50% reduction in that scope would save about
+   10.55% and 3.77% of whole-process CPU, respectively (throughput ceilings
    +11.8% and +3.9%). The change must retain algorithm/key selection, signature,
    issuer, expiry, token-purpose, audience, session-owner and revocation checks
    on every request. The session path is a correctness and regression control.
