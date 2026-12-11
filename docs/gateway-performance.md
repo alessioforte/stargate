@@ -850,6 +850,313 @@ The [previous comparison data](gateway-profiles/2026-12-09/sweep.json) retain
 that candidate's A/B and B/C series. The final candidate's A/B results above
 replace the earlier A/B report.
 
+## Release profile and allocator short workloads (2026-12-07)
+
+These are short-load results; the build-cost comparisons and final allocator
+selection follow below. The experiment uses source `643a11f`,
+Rust 1.99.1 and native Linux arm64 executables on the Apple M1 Pro above. Docker
+Desktop supplies ten vCPUs and 8,214,786,048 bytes to its Linux VM. Client and
+gateway share the test process and its allocator, so these changes describe the
+whole workload process. They do not isolate production server CPU or memory.
+
+The runtime is Debian bookworm with glibc `2.36-9+deb12u14`; it is frozen
+separately from the compiler image. Backends use the request-path runner's
+pinned native Redis and PostgreSQL images, on a private Docker bridge. This
+Linux transport and libc differ from the historical macOS request-path table;
+compare candidates with their paired Linux controls, rather than subtracting
+those historical values. The absolute p99 ceilings remain listed in the JSON.
+
+A is the previous release profile (local ThinLTO only, sixteen codegen units)
+and B enables cross-crate `lto = "thin"` with `codegen-units = 1`, retaining
+unwinding. Cargo documents the distinction between local and cross-crate
+optimization in its [LTO profile reference](https://doc.rust-lang.org/cargo/reference/profiles.html#lto).
+Allocator comparisons then use the optimized glibc build as A and mimalloc,
+jemalloc or mimalloc secure as B. Targets and frozen binaries are
+separate for every variant. Each comparison has six A/B pairs, in three ABBA
+blocks; the previous and optimized glibc controls each have three A/A pairs in
+the same quiet session. All sixty runs completed: 45,970,140 successful requests,
+zero failures, and starting one-minute loads from 3.382 to 3.998. The runner
+waited between runs whenever load reached four; no wait reached five minutes.
+Every path retained its Redis round-trip cap.
+
+Each run uses the baseline's seven paths, five seconds per path and sixteen
+closed-loop clients on a two-worker Tokio runtime. Responses are empty local
+200s. Credentials have a three-hour lifetime; that changes no authentication
+checks. Only Rust allocations use the selected
+global allocator; native libraries keep their existing allocation paths.
+
+The candidates are `mimalloc 0.1.52` / `libmimalloc-sys 0.1.49` (native 3.3.2,
+`MI_SECURE=4` for the secure build), and `tikv-jemallocator 0.8.0` /
+`tikv-jemalloc-sys 0.8.0` (native 5.4.0-1, commit `27ab18cd`). The
+[jemalloc upstream](https://github.com/jemalloc/jemalloc) and
+[TiKV wrapper](https://github.com/tikv/jemallocator) were active when checked on
+7 December; neither repository was archived. Use the locked versions and native
+revision above when interpreting the numbers.
+
+[The JSON summary](gateway-profiles/2026-12-07/release-allocators-short.json)
+contains each run's load, binary hashes, counts and percentiles, the six paired
+changes, three-pair noise bounds and absolute candidate medians. Raw logs remain
+with the experiment recordings.
+
+In each table, absolute figures are medians of the six paired A or B runs.
+Changes are medians of the six percentage differences, rather than percentages
+computed from the two absolute medians. A/A bounds are maximum absolute paired
+changes. Negative latency and positive throughput changes improve the result.
+A regression means median worsening exceeds that bound, or every A/B pair
+worsens; the same rule is checked for p50 as well as p99 and throughput.
+
+### Thin LTO and one codegen unit
+
+| Path | A req/s; p50 / p99 ms | B req/s; p50 / p99 ms | p99 change | req/s change | A/A p99 / req/s bound |
+|:--|--:|--:|--:|--:|--:|
+| `anonymous` | 32,130; 0.477 / 0.877 | 33,229; 0.464 / 0.829 | -2.07% | +1.88% | 3.25% / 2.07% |
+| `api_key` | 19,926; 0.777 / 1.322 | 21,005; 0.739 / 1.253 | -4.19% | +5.25% | 2.06% / 0.50% |
+| `session` | 17,465; 0.893 / 1.444 | 18,164; 0.856 / 1.416 | -3.77% | +4.68% | 1.76% / 0.92% |
+| `oauth` | 14,573; 1.073 / 1.701 | 15,407; 1.016 / 1.608 | -5.79% | +5.41% | 4.88% / 1.45% |
+| `rate_limit` | 22,836; 0.678 / 1.175 | 23,776; 0.654 / 1.113 | -4.05% | +3.89% | 3.07% / 1.27% |
+| `quota` | 22,792; 0.680 / 1.171 | 23,664; 0.657 / 1.118 | -3.81% | +3.43% | 5.15% / 1.25% |
+| `durable_quota` | 18,412; 0.832 / 1.705 | 19,450; 0.795 / 1.432 | -11.49% | +4.71% | 7.21% / 2.75% |
+
+### mimalloc
+
+| Path | A req/s; p50 / p99 ms | B req/s; p50 / p99 ms | p99 change | req/s change | A/A p99 / req/s bound |
+|:--|--:|--:|--:|--:|--:|
+| `anonymous` | 33,290; 0.463 / 0.825 | 33,263; 0.464 / 0.829 | +0.58% | -0.36% | 4.73% / 1.56% |
+| `api_key` | 20,865; 0.743 / 1.265 | 21,544; 0.717 / 1.222 | -1.29% | +2.70% | 7.99% / 2.51% |
+| `session` | 18,173; 0.855 / 1.410 | 18,736; 0.829 / 1.373 | -3.37% | +3.08% | 5.29% / 1.56% |
+| `oauth` | 15,248; 1.020 / 1.649 | 15,809; 0.981 / 1.572 | -5.08% | +4.30% | 4.74% / 1.73% |
+| `rate_limit` | 23,518; 0.657 / 1.133 | 24,374; 0.637 / 1.085 | -3.82% | +3.11% | 4.11% / 0.32% |
+| `quota` | 23,388; 0.662 / 1.144 | 24,296; 0.639 / 1.090 | -4.32% | +3.55% | 4.37% / 1.25% |
+| `durable_quota` | 19,286; 0.799 / 1.470 | 20,262; 0.752 / 1.387 | -5.01% | +5.24% | 6.59% / 2.27% |
+
+### jemalloc
+
+| Path | A req/s; p50 / p99 ms | B req/s; p50 / p99 ms | p99 change | req/s change | A/A p99 / req/s bound |
+|:--|--:|--:|--:|--:|--:|
+| `anonymous` | 33,057; 0.466 / 0.843 | 34,328; 0.451 / 0.779 | -8.05% | +4.46% | 4.73% / 1.56% |
+| `api_key` | 20,849; 0.743 / 1.270 | 21,986; 0.705 / 1.166 | -9.45% | +5.39% | 7.99% / 2.51% |
+| `session` | 18,086; 0.857 / 1.446 | 19,052; 0.823 / 1.297 | -9.10% | +4.62% | 5.29% / 1.56% |
+| `oauth` | 15,429; 1.013 / 1.610 | 15,940; 0.981 / 1.516 | -6.71% | +3.81% | 4.74% / 1.73% |
+| `rate_limit` | 23,724; 0.655 / 1.113 | 24,692; 0.631 / 1.043 | -6.45% | +4.17% | 4.11% / 0.32% |
+| `quota` | 23,689; 0.656 / 1.118 | 24,665; 0.633 / 1.047 | -6.35% | +4.16% | 4.37% / 1.25% |
+| `durable_quota` | 19,319; 0.798 / 1.469 | 20,912; 0.739 / 1.323 | -9.81% | +8.71% | 6.59% / 2.27% |
+
+### mimalloc secure
+
+| Path | A req/s; p50 / p99 ms | B req/s; p50 / p99 ms | p99 change | req/s change | A/A p99 / req/s bound |
+|:--|--:|--:|--:|--:|--:|
+| `anonymous` | 33,173; 0.464 / 0.839 | 31,687; 0.486 / 0.865 | +2.23% | -3.98% | 4.73% / 1.56% |
+| `api_key` | 21,007; 0.738 / 1.273 | 20,092; 0.770 / 1.307 | +0.75% | -3.42% | 7.99% / 2.51% |
+| `session` | 18,319; 0.849 / 1.410 | 17,426; 0.892 / 1.471 | +4.69% | -4.90% | 5.29% / 1.56% |
+| `oauth` | 15,337; 1.017 / 1.647 | 14,742; 1.055 / 1.694 | +4.04% | -4.05% | 4.74% / 1.73% |
+| `rate_limit` | 23,764; 0.653 / 1.126 | 22,650; 0.685 / 1.176 | +4.35% | -4.60% | 4.11% / 0.32% |
+| `quota` | 23,846; 0.652 / 1.111 | 22,665; 0.685 / 1.180 | +5.21% | -5.24% | 4.37% / 1.25% |
+| `durable_quota` | 19,371; 0.796 / 1.449 | 19,037; 0.804 / 1.522 | +3.68% | -1.62% | 6.59% / 2.27% |
+
+Thin LTO produces no relative regression in these paths. API-key and OAuth
+throughput improve by 5.25% and 5.41%; durable-quota p99 improves by 11.49%.
+The allocator comparisons also find no relative regression for ordinary
+mimalloc or jemalloc. Ordinary mimalloc crosses the five-percent gate on OAuth
+p99 (-5.08%) and durable-quota throughput (+5.24%). Jemalloc p99 improves by
+6.35–9.81% across all seven paths, beyond the corresponding A/A bounds; its
+throughput changes are +3.81–8.71%.
+
+Mimalloc secure crosses no five-percent improvement gate and lowers throughput
+in every path. All seven paths meet a throughput regression rule, including the
+all-six-pairs rule where applicable. Its candidate p99 medians still satisfy
+the numerical absolute ceilings; that does not remove the relative regressions.
+The short runs alone do not select an allocator. The following comparisons
+include cold compilation costs and final image sizes; the final selection
+explains why sustained RSS was not measured. These are measurements of the
+pinned Linux test workload, rather than a performance guarantee for another
+architecture or deployment.
+
+## Release profile build and image costs (2026-12-10)
+
+This compares the same `643a11f` source and glibc variants as the short
+workloads above: A retains local ThinLTO and sixteen codegen units; B uses
+cross-crate thin LTO and one codegen unit. Both retain unwinding. Rust 1.99.1
+and the Debian bookworm runtime are frozen by image ID, with identical
+application assets and common runtime layers. The builds run natively on
+Linux arm64 in the same Docker Desktop VM. No native amd64 measurement is
+available.
+
+Each observation starts with an empty, separate Cargo target and uses four
+build jobs, a warm registry, `--offline --locked`, and no container network.
+It builds only the cluster server executable and its dependencies, without
+the test executable. Build time includes Docker launch and Cargo compilation;
+runtime image assembly is timed separately. Asset preparation is excluded.
+Docker build cache remains available for the frozen common layers. Image
+size is Docker's logical uncompressed size, including those common layers;
+it is neither compressed transfer size nor unique disk usage.
+
+All eighteen observations completed: six A/B pairs in three ABBA blocks,
+then three A/A pairs in the same quiet window. Starting one-minute loads
+range from 3.064 to 3.977; the runner waited whenever load reached four,
+and no wait reached five minutes. One earlier attempt compiled successfully
+but failed image-tag validation; it was excluded, and the complete sequence
+restarted with fresh targets. Every completed executable has the same SHA-256
+as its previously frozen variant, including across all twelve A builds.
+
+| Metric | A median | B median | Paired change | A/A bound |
+|:--|--:|--:|--:|--:|
+| Server build | 196.215 s | 275.586 s | +40.21% | 1.62% |
+| Runtime image assembly | 0.987 s | 0.841 s | -14.58% | 5.85% |
+| Server ELF | 46.344 MiB | 35.147 MiB | -24.16% | 0.00% |
+| Uncompressed runtime image | 150.969 MiB | 139.773 MiB | -7.42% | 0.00% |
+
+Absolute medians use the six paired observations per arm; changes are medians
+of the six individual percentage differences. A/A bounds are maximum absolute
+paired changes. Lower values improve all four cost metrics. The
+[complete summary](gateway-profiles/2026-12-10/release-profile-costs.json)
+records every observation, starting load, executable hash, pair assignment
+and noise delta. Raw compilation and image-builder logs remain with the
+experiment recordings.
+
+Thin LTO increases build time in all six pairs and beyond the A/A noise
+bound. Its short-load gains therefore carry a measured compilation cost;
+there is no claim of an improvement in every metric. The executable shrinks
+by 11,740,248 bytes, and the image shrinks by the same amount because its
+other layers are fixed. Image assembly is faster in all six pairs, but both
+medians are below one second and exclude asset preparation and network pulls.
+These observations compare release profiles with glibc only. The following
+sections compare allocator build costs and image sizes separately.
+
+## Mimalloc build and image costs (2026-12-10)
+
+A is glibc and B is ordinary mimalloc, using the same pinned source, compiler,
+runtime and native Linux arm64 setup as above. Both arms enable thin LTO and
+one codegen unit, with unwinding retained. B adds `allocator-mimalloc` to the
+cluster build; its locked versions remain `mimalloc 0.1.52` and
+`libmimalloc-sys 0.1.49`, with native mimalloc 3.3.2 and secure mode disabled.
+Only the Rust global allocator changes; native libraries keep their existing
+allocation paths.
+
+All eighteen observations completed in a separate quiet window: six A/B
+pairs in three ABBA blocks, then three A/A pairs using glibc. Starting
+one-minute loads range from 3.184 to 3.979. Initial load was above four, so
+the runner waited before starting; no preflight wait reached five minutes.
+Every observation again uses an empty separate Cargo target, four jobs, a
+warm registry, offline locked dependencies and no container network. Runtime
+image assets and common layers remain frozen. Build and image assembly have
+the separate timing scopes described above; image sizes are uncompressed
+logical sizes.
+
+| Metric | A median | B median | Paired change | A/A bound |
+|:--|--:|--:|--:|--:|
+| Server build | 271.513 s | 270.651 s | +0.74% | 0.94% |
+| Runtime image assembly | 0.904 s | 0.874 s | -3.41% | 25.42% |
+| Server ELF | 35.147 MiB | 35.447 MiB | +0.85% | 0.00% |
+| Uncompressed runtime image | 139.773 MiB | 140.072 MiB | +0.21% | 0.00% |
+
+Absolute medians and median paired changes are distinct statistics: the
+slightly lower absolute B build median does not mean its paired change is
+negative. Build time has mixed pair directions and its median increase stays
+inside the A/A bound. Subsecond image-assembly changes also stay inside their
+noise bound, with mixed pair directions; these runs establish no assembly
+speed improvement.
+
+Mimalloc adds 313,808 bytes to both the executable and the runtime image.
+Both size metrics worsen in all six pairs against a zero A/A bound. These
+are measured cost regressions under the same regression rule, so ordinary
+mimalloc does not satisfy the allocator selection condition requiring no
+regression in the other measurements. Its previously recorded request-path
+gains do not remove these costs. The next comparison covers jemalloc, and
+the final selection uses the combined short-load and cost evidence.
+
+[The complete summary](gateway-profiles/2026-12-10/mimalloc-costs.json)
+contains every observation, starting load, executable hash, pair assignment
+and noise delta. All glibc executables match their frozen artifact hash.
+The native mimalloc startup banner embeds compilation date and time, and
+candidate hashes differ across fresh builds. Fixed source and build inputs,
+plus identical candidate sizes, are verified; byte-for-byte candidate
+reproducibility is not claimed. Raw logs remain with the experiment recordings.
+
+## Jemalloc build and image costs (2026-12-11)
+
+A is glibc and B is jemalloc, with thin LTO, one codegen unit and unwinding
+in both arms. The source remains `643a11f`, compiled by the frozen Rust
+1.99.1 image for native Linux arm64. B adds `allocator-jemalloc` to the
+cluster build, using the locked `tikv-jemallocator 0.8.0` and
+`tikv-jemalloc-sys 0.8.0`, native 5.4.0-1 at commit `27ab18cd`. Runtime,
+application assets and common image layers remain frozen and identical.
+Only the Rust global allocator changes.
+
+All eighteen observations completed: six A/B pairs in three ABBA blocks,
+then three A/A pairs using glibc in the same quiet window. Starting
+one-minute loads range from 3.399 to 3.950. The runner waited about two
+minutes for initial load to fall below four; later gaps between completed
+observations and the next start, including cleanup, were below 41 seconds.
+No preflight wait reached five minutes. Every build again uses a fresh,
+separate Cargo target, four jobs, a warm registry, offline locked
+dependencies and no container network. Build and image assembly use the
+same separate timing scopes as the preceding cost comparisons.
+
+| Metric | A median | B median | Paired change | A/A bound |
+|:--|--:|--:|--:|--:|
+| Server build | 274.054 s | 292.306 s | +7.22% | 1.55% |
+| Runtime image assembly | 0.973 s | 0.874 s | -7.46% | 10.71% |
+| Server ELF | 35.147 MiB | 35.720 MiB | +1.63% | 0.00% |
+| Uncompressed runtime image | 139.773 MiB | 140.346 MiB | +0.41% | 0.00% |
+
+Absolute figures are medians of the six paired observations per arm; changes
+are medians of the individual percentage differences. A/A bounds are maximum
+absolute paired changes. Jemalloc takes longer to compile in every A/B pair,
+with median worsening beyond the noise bound. Its executable and runtime
+image each grow by 600,928 bytes, in every pair against zero size noise.
+Both image-assembly medians remain below a second; the median decrease is
+smaller than the A/A bound. The image figures are logical uncompressed sizes,
+including the common layers, rather than compressed transfer sizes.
+
+[The complete summary](gateway-profiles/2026-12-11/jemalloc-costs.json)
+records every observation, starting load, executable hash, pair assignment
+and noise delta. All eighteen executables match their corresponding frozen
+artifact SHA-256, with constant sizes within each arm. Compiler-artifact
+features and release optimization were checked for every observation.
+Raw compilation and image-builder logs remain with the experiment recordings.
+
+Jemalloc fails the condition requiring no regression in other measurements
+on both compilation time and size. Ordinary mimalloc also fails that
+condition on size, as recorded above. Their short request-path gains do not
+remove these measured costs. These regressions determine the final selection
+below; sustained RSS and load-decline measurements were not performed.
+
+## Release configuration and allocator selection (2026-12-11)
+
+The release profile uses `lto = "thin"` and `codegen-units = 1`, with the
+default unwinding behavior retained. This deliberately accepts the measured
+40.21% cold-build increase for the request-path gains and smaller executable
+and image. API-key and OAuth throughput improve by 5.25% and 5.41%, and
+durable-quota p99 improves by 11.49%, without a relative regression in the
+short workloads. Request panics continue to unwind.
+
+The allocator selection rule requires at least a 5% p99 or throughput gain,
+or a 15% RSS reduction after an hour, with no regression in other measured
+metrics beyond the A/A noise bound or in all six A/B pairs. Allocator cost
+comparisons hold the optimized release profile constant in both arms.
+Ordinary mimalloc meets a short-load gain threshold but increases executable
+and image sizes in all six cost pairs against zero size noise. Jemalloc
+improves short-load p99 but increases cold-build time beyond its noise bound
+and increases both sizes in every pair. Mimalloc secure fails the short-load
+gain threshold and regresses in throughput across all seven paths.
+
+The system allocator is retained: release images based on Debian bookworm
+continue to use glibc. The experimental allocator features and dependencies
+are removed from the final build. Their recorded source revision and results
+above document the comparison.
+
+RSS under sustained load, after one hour and after load decline was not
+measured. Both ordinary candidates already violate the condition requiring
+no other measured regressions, so even a qualifying RSS improvement could
+not change the selection; the sustained RSS experiment was omitted. No
+one-hour memory-use or post-load reclamation benefit is claimed. The unused
+sustained-RSS benchmark extension was removed as well.
+
+These allocator measurements are native Linux arm64 only. No native amd64
+measurements were available, and no emulated results are presented. The
+historical macOS workload figures elsewhere in this document remain separate
+context, rather than evidence for the Linux allocator comparison.
+
 ## Sustained bounded work
 
 Fifteen seconds per case, one continuous process:
