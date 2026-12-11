@@ -71,7 +71,9 @@ const UsersPage = () => {
     if (healthIdle) void getAdminHealth();
   }, [healthIdle, getAdminHealth]);
   const invitationsEnabled = adminHealth.data?.features.signupMode !== "closed";
-  const invitationsKnown = adminHealth.isSuccess() || adminHealth.isError();
+  // A poll sets the item back to loading without clearing the data it already
+  // received, so one response keeps this flag stable afterwards.
+  const invitationsKnown = adminHealth.data != null || adminHealth.isError();
 
   // Users and invitations are separate cursor-paginated collections, so they
   // load and paginate independently; the page shows them in two sections.
