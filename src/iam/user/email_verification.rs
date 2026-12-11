@@ -1,63 +1,80 @@
 use crate::data::store::use_store;
 use crate::iam::oidc::continuation::LoginContinuation;
+use crate::iam::user::link_token;
+use crate::iam::user::signup::{PENDING_SIGNUP_TTL_SECS, PendingSignupProfile};
 use store::Store;
+use tools::Locale;
 
-use super::signup::{self, PENDING_SIGNUP_TTL_SECS, PendingSignupProfile};
+/// How many times an issue retries when another request replaced the token
+/// between its read and its write.
+const ISSUE_ATTEMPTS: usize = 3;
 
-pub async fn create_email_verification_request(
-    profile: &PendingSignupProfile,
-) -> Result<String, store::StoreError> {
-    let sid = ulid::Ulid::generate().to_string();
-    store_email_verification_request(&sid, profile).await?;
-    Ok(sid)
-}
-
-/// Point the pending request at the app its newest link was started from and
-/// renew it, so every key of one request expires together and the link just
-/// sent lives as long as the request behind it.
-pub async fn renew_email_verification_request(
-    sid: &str,
+/// Issue the link token for a self-service signup: create the pending request,
+/// or replace the one already stored for the address. A new token invalidates
+/// the previous link because the plain token is never kept, and the address
+/// lookup always names the newest one.
+pub async fn issue_email_verification_request(
+    email: &str,
     continuation: Option<LoginContinuation>,
-) -> Result<(), store::StoreError> {
-    let Some(mut profile) = get_email_verification_request(sid).await? else {
-        return Ok(());
-    };
-    if let Some(continuation) = continuation {
-        profile.continuation = Some(continuation);
-    }
-    store_email_verification_request(sid, &profile).await?;
-
-    // The copy created when the link is opened carries the continuation the
-    // completion page reads: keep it with the request, renewal included.
-    if signup::get_signup_request(sid).await?.is_some() {
-        signup::store_signup_request(sid, &profile).await?;
-    }
-    Ok(())
-}
-
-/// Both keys of the request share one write and one deadline.
-async fn store_email_verification_request(
-    sid: &str,
-    profile: &PendingSignupProfile,
-) -> Result<(), store::StoreError> {
+    new_locale: Locale,
+) -> Result<(String, Locale), store::StoreError> {
     let store = use_store();
-    let ttl = Some(PENDING_SIGNUP_TTL_SECS);
-    store
-        .set(
-            store::keys::account::email_verification(sid).as_str(),
-            profile,
-            ttl,
-        )
-        .await?;
-    store
-        .set(
-            store::keys::account::email_verification_lookup(&profile.email).as_str(),
-            &sid,
-            ttl,
-        )
-        .await
+    for _ in 0..ISSUE_ATTEMPTS {
+        let previous = check_email_verification_request(email).await?;
+        let mut profile = match &previous {
+            Some(token_hash) => get_email_verification_request(token_hash)
+                .await?
+                .unwrap_or_else(|| PendingSignupProfile::self_service(email, new_locale)),
+            None => PendingSignupProfile::self_service(email, new_locale),
+        };
+        if let Some(continuation) = continuation.clone() {
+            profile.continuation = Some(continuation);
+        }
+        let locale = profile.locale;
+        let token = link_token::generate();
+        let token_hash = link_token::hash(&token);
+
+        let ttl = Some(PENDING_SIGNUP_TTL_SECS);
+        store
+            .set(
+                store::keys::account::email_verification(&token_hash).as_str(),
+                &profile,
+                ttl,
+            )
+            .await?;
+        let lookup = store::keys::account::email_verification_lookup(email);
+        let stored = match &previous {
+            Some(previous) => {
+                store
+                    .compare_and_swap(lookup.as_str(), previous, &token_hash, ttl)
+                    .await?
+            }
+            None => {
+                store
+                    .set_if_absent(lookup.as_str(), &token_hash, ttl)
+                    .await?
+            }
+        };
+        if !stored {
+            let _ = store
+                .delete(store::keys::account::email_verification(&token_hash).as_str())
+                .await;
+            continue;
+        }
+        if let Some(previous) = previous {
+            store
+                .delete(store::keys::account::email_verification(&previous).as_str())
+                .await?;
+        }
+        return Ok((token, locale));
+    }
+    Err(store::StoreError::Conflict(
+        "signup token kept changing during its renewal".to_string(),
+    ))
 }
 
+/// The address's current verification token digest, `None` when no request is
+/// pending.
 pub async fn check_email_verification_request(
     email: &str,
 ) -> Result<Option<String>, store::StoreError> {
@@ -67,20 +84,41 @@ pub async fn check_email_verification_request(
 }
 
 pub async fn get_email_verification_request(
-    sid: &str,
+    token_hash: &str,
 ) -> Result<Option<PendingSignupProfile>, store::StoreError> {
     let store = use_store();
-    let key = store::keys::account::email_verification(sid);
+    let key = store::keys::account::email_verification(token_hash);
     store.get::<PendingSignupProfile>(key.as_str()).await
 }
 
-pub async fn delete_email_verification_request(sid: &str) -> Result<(), store::StoreError> {
+/// The request the token still names. A resend replaces the address lookup, so
+/// a record left behind by an interrupted cleanup is not usable.
+pub async fn validate_email_verification_token(
+    token_hash: &str,
+) -> Result<Option<PendingSignupProfile>, store::StoreError> {
+    let Some(profile) = get_email_verification_request(token_hash).await? else {
+        return Ok(None);
+    };
+    let current = check_email_verification_request(&profile.email).await?;
+    Ok((current.as_deref() == Some(token_hash)).then_some(profile))
+}
+
+pub async fn delete_email_verification_request(token_hash: &str) -> Result<(), store::StoreError> {
     let store = use_store();
-    if let Some(profile) = get_email_verification_request(sid).await? {
-        let key1 = store::keys::account::email_verification(sid);
-        let key2 = store::keys::account::email_verification_lookup(&profile.email);
-        store.delete(key1.as_str()).await?;
-        store.delete(key2.as_str()).await?;
+    let Some(profile) = get_email_verification_request(token_hash).await? else {
+        return Ok(());
+    };
+    store
+        .delete(store::keys::account::email_verification(token_hash).as_str())
+        .await?;
+    if check_email_verification_request(&profile.email)
+        .await?
+        .as_deref()
+        == Some(token_hash)
+    {
+        store
+            .delete(store::keys::account::email_verification_lookup(&profile.email).as_str())
+            .await?;
     }
     Ok(())
 }
@@ -88,12 +126,13 @@ pub async fn delete_email_verification_request(sid: &str) -> Result<(), store::S
 #[cfg(all(test, feature = "memory"))]
 mod tests {
     use super::{
-        create_email_verification_request, delete_email_verification_request,
-        get_email_verification_request, renew_email_verification_request,
+        check_email_verification_request, delete_email_verification_request,
+        issue_email_verification_request, validate_email_verification_token,
     };
     use crate::data::store::use_store;
     use crate::iam::oidc::continuation::LoginContinuation;
-    use crate::iam::user::signup::{self, PendingSignupProfile};
+    use crate::iam::user::link_token;
+    use store::Store;
     use store::keys;
     use tools::Locale;
 
@@ -108,65 +147,74 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn renewing_a_request_keeps_its_keys_on_one_deadline() {
-        let profile = PendingSignupProfile::self_service("self@example.com", Locale::En);
-        let sid = create_email_verification_request(&profile).await.unwrap();
-        // The user opens the link: `GET /signup` stores the completion copy.
-        signup::store_signup_request(&sid, &profile).await.unwrap();
-        let store = use_store();
-        let before = store
-            .expiry(&keys::account::email_verification(&sid))
-            .expect("profile deadline");
-        wait_for_the_clock().await;
-
-        renew_email_verification_request(&sid, Some(LoginContinuation::new("orders", None)))
+    async fn a_new_link_replaces_the_previous_one_and_renews_both_keys() {
+        let email = "self@example.com";
+        let (first, locale) = issue_email_verification_request(email, None, Locale::En)
             .await
             .unwrap();
+        assert_eq!(locale, Locale::En);
+        let store = use_store();
+        let first_hash = link_token::hash(&first);
+        let before = store
+            .expiry(&keys::account::email_verification(&first_hash))
+            .expect("record deadline");
+        wait_for_the_clock().await;
 
-        let profile_deadline = store
-            .expiry(&keys::account::email_verification(&sid))
-            .expect("profile deadline");
-        let lookup_deadline = store
-            .expiry(&keys::account::email_verification_lookup(&profile.email))
-            .expect("lookup deadline");
-        let copy_deadline = store
-            .expiry(&keys::account::signup(&sid))
-            .expect("copy deadline");
+        let (second, locale) = issue_email_verification_request(
+            email,
+            Some(LoginContinuation::new("orders", None)),
+            Locale::It,
+        )
+        .await
+        .unwrap();
+        assert_eq!(locale, Locale::En, "the request keeps its language");
 
+        let second_hash = link_token::hash(&second);
         assert!(
-            profile_deadline > before + 1000,
-            "the profile deadline is renewed"
-        );
-        assert!(
-            within_one_second(profile_deadline, lookup_deadline),
-            "{profile_deadline} and {lookup_deadline} differ"
-        );
-        assert!(
-            within_one_second(profile_deadline, copy_deadline),
-            "{profile_deadline} and {copy_deadline} differ"
+            validate_email_verification_token(&first_hash)
+                .await
+                .unwrap()
+                .is_none(),
+            "the previous link no longer opens"
         );
         assert_eq!(
-            super::check_email_verification_request(&profile.email)
+            validate_email_verification_token(&second_hash)
+                .await
+                .unwrap()
+                .unwrap()
+                .continuation,
+            Some(LoginContinuation::new("orders", None)),
+            "the new link works"
+        );
+        let record_deadline = store
+            .expiry(&keys::account::email_verification(&second_hash))
+            .expect("record deadline");
+        let lookup_deadline = store
+            .expiry(&keys::account::email_verification_lookup(email))
+            .expect("lookup deadline");
+        assert!(
+            record_deadline > before + 1000,
+            "the record deadline is renewed"
+        );
+        assert!(
+            within_one_second(record_deadline, lookup_deadline),
+            "{record_deadline} and {lookup_deadline} differ"
+        );
+        assert_eq!(
+            check_email_verification_request(email).await.unwrap(),
+            Some(second_hash.clone())
+        );
+        assert!(
+            !store
+                .exists(&keys::account::email_verification(&first_hash))
                 .await
                 .unwrap(),
-            Some(sid.clone())
+            "the previous record is removed"
         );
-        assert_eq!(
-            get_email_verification_request(&sid)
-                .await
-                .unwrap()
-                .unwrap()
-                .continuation,
-            Some(LoginContinuation::new("orders", None))
-        );
-        assert_eq!(
-            signup::get_signup_request(&sid)
-                .await
-                .unwrap()
-                .unwrap()
-                .continuation,
-            Some(LoginContinuation::new("orders", None))
-        );
-        delete_email_verification_request(&sid).await.unwrap();
+
+        delete_email_verification_request(&second_hash)
+            .await
+            .unwrap();
+        assert_eq!(check_email_verification_request(email).await.unwrap(), None);
     }
 }

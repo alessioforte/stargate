@@ -1,12 +1,10 @@
-use crate::data::store::use_store;
 use crate::iam::oidc::continuation::LoginContinuation;
 use serde::{Deserialize, Serialize};
-use store::Store;
 use tools::Locale;
 
-/// Lifetime of a pending signup: the verification request, its address
-/// lookup, and the copy created once the address is verified share it, so the
-/// link just sent lives exactly as long as the request behind it.
+/// Lifetime of a pending signup: its verification record and the address
+/// lookup share it, so the link just sent lives exactly as long as the request
+/// behind it.
 pub const PENDING_SIGNUP_TTL_SECS: u64 = 60 * 60;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,31 +27,6 @@ impl PendingSignupProfile {
             continuation: None,
         }
     }
-}
-
-pub async fn store_signup_request(
-    sid: &str,
-    profile: &PendingSignupProfile,
-) -> Result<(), store::StoreError> {
-    let store = use_store();
-
-    let key = store::keys::account::signup(sid);
-    let ttl = Some(PENDING_SIGNUP_TTL_SECS);
-    store.set(key.as_str(), profile, ttl).await
-}
-
-pub async fn get_signup_request(
-    sid: &str,
-) -> Result<Option<PendingSignupProfile>, store::StoreError> {
-    let store = use_store();
-    let key = store::keys::account::signup(sid);
-    store.get::<PendingSignupProfile>(key.as_str()).await
-}
-
-pub async fn delete_signup_request(sid: &str) -> Result<bool, store::StoreError> {
-    let store = use_store();
-    let key = store::keys::account::signup(sid);
-    store.delete(key.as_str()).await
 }
 
 #[cfg(test)]

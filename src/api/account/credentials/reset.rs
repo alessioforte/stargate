@@ -1,25 +1,54 @@
 use super::ChangePasswordRequestBody;
 use crate::ctx::audit_request_from;
 use crate::err::{ErrorCode, ErrorResponse};
-use crate::iam::user::profile::{format_name, locale as user_locale};
-use crate::iam::{auth::jwt::jwt_config, pwd};
+use crate::iam::pwd;
+use crate::iam::user::{
+    link_token,
+    profile::{format_name, locale as user_locale},
+};
 use crate::web::messages::{MessageCode, MessageWithContinuation};
+use crate::web::request::RequestExt;
 use axum::Json;
 use axum::extract::Request;
+use axum::http::StatusCode;
 use smtp::{Smtp, Template};
 use tracing::error;
+
+#[utoipa::path(
+    get,
+    path = "/account/credentials",
+    tags = ["Account"],
+    summary = "Verify Password Reset Token",
+    description = "Check that a password-reset link is still usable without consuming it.",
+    params(("Authorization" = String, Header, description = "Bearer password-reset token")),
+    responses(
+        (status = 204, description = "The token is valid"),
+        (status = 401, description = "The token is unknown, expired, or already used (`password.reset_request_invalid`)", body = ErrorResponse),
+        (status = 503, description = "Service Unavailable", body = ErrorResponse),
+        (status = 500, description = "Internal Server Error", body = ErrorResponse)
+    )
+)]
+pub async fn get_credentials(req: Request) -> Result<StatusCode, ErrorResponse> {
+    let token = req
+        .get_bearer_token()
+        .ok_or_else(|| ErrorResponse::new(ErrorCode::PasswordResetRequestInvalid))?;
+    pwd::reset::validate_change_password_token(&token)
+        .await?
+        .ok_or_else(|| ErrorResponse::new(ErrorCode::PasswordResetRequestInvalid))?;
+    Ok(StatusCode::NO_CONTENT)
+}
 
 #[utoipa::path(
     put,
     path = "/account/credentials",
     tags = ["Account"],
     summary = "Change Password",
-    description = "Change the user's password using a valid password reset token.",
+    description = "Change the user's password using a valid password reset token. The token is consumed once.",
     request_body = ChangePasswordRequestBody,
     responses(
         (status = 200, description = "OK, plus the app to continue on when the reset started there", body = MessageWithContinuation),
         (status = 400, description = "Bad Request", body = ErrorResponse),
-        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 401, description = "The token is unknown, expired, or already used (`password.reset_request_invalid`)", body = ErrorResponse),
         (status = 404, description = "User not found", body = ErrorResponse),
         (status = 503, description = "Service Unavailable", body = ErrorResponse),
         (status = 500, description = "Internal Server Error", body = ErrorResponse)
@@ -30,33 +59,16 @@ pub async fn put_credentials(req: Request) -> Result<Json<MessageWithContinuatio
 
     let body = crate::web::body::json_body::<ChangePasswordRequestBody>(req).await?;
 
-    let token = body.token.clone();
-    let claims = jwt_config()
-        .validate_password_reset_token(&token)
-        .map_err(|_| ErrorResponse::new(ErrorCode::PasswordResetTokenInvalid))?;
-
-    let email = claims
-        .email
-        .clone()
-        .ok_or_else(|| ErrorResponse::new(ErrorCode::PasswordResetTokenInvalid))?;
-    let token_sid = claims.sid.clone().unwrap_or_default();
-
-    let stored = pwd::reset::get_change_password_request(&email)
+    let token_hash = link_token::hash(&body.token);
+    let stored = pwd::reset::validate_change_password_token(&body.token)
         .await?
-        .filter(|request| request.sid == token_sid);
-
-    let Some(stored) = stored else {
-        return Err(ErrorResponse::new(ErrorCode::PasswordResetRequestInvalid));
-    };
+        .ok_or_else(|| ErrorResponse::new(ErrorCode::PasswordResetRequestInvalid))?;
+    let email = stored.email.clone();
 
     let user = crate::data::db::get_user_by_email(&email)
         .await
         .map_err(ErrorResponse::internal)?
         .ok_or_else(|| ErrorResponse::new(ErrorCode::UserNotFound))?;
-
-    if claims.sub_id.as_deref() != Some(user.id.as_str()) {
-        return Err(ErrorResponse::new(ErrorCode::PasswordResetTokenInvalid));
-    }
 
     pwd::policy::validate_for_user(&user, &body.password).await?;
 
@@ -71,7 +83,10 @@ pub async fn put_credentials(req: Request) -> Result<Json<MessageWithContinuatio
 
     // Consume the request before writing: failed or concurrent consumption must
     // never leave a successful password change with a reusable reset link.
-    if !pwd::reset::delete_change_password_request(&email).await? {
+    if pwd::reset::take_change_password_request(&token_hash)
+        .await?
+        .is_none()
+    {
         return Err(ErrorResponse::new(ErrorCode::PasswordResetRequestInvalid));
     }
 
@@ -227,14 +242,16 @@ mod tests {
             .expect("create client");
     }
 
-    fn change_password_request(user_id: &str, email: &str, sid: &str) -> Request<Body> {
-        let claim = jwt::Claims::default()
-            .sub_id(user_id.to_string())
-            .email(email.to_string())
-            .sid(sid.to_string());
-        let token = jwt_config()
-            .generate_password_reset_token(claim)
-            .expect("reset token");
+    fn verify_request(token: &str) -> Request<Body> {
+        Request::builder()
+            .method(Method::GET)
+            .uri("/account/credentials")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("request")
+    }
+
+    fn change_password_request(token: &str) -> Request<Body> {
         let body = serde_json::json!({ "token": token, "password": PASSWORD });
         Request::builder()
             .method(Method::PUT)
@@ -244,12 +261,8 @@ mod tests {
             .expect("request")
     }
 
-    async fn change_password(
-        user_id: &str,
-        email: &str,
-        sid: &str,
-    ) -> crate::web::messages::MessageWithContinuation {
-        put_credentials(change_password_request(user_id, email, sid))
+    async fn change_password(token: &str) -> crate::web::messages::MessageWithContinuation {
+        put_credentials(change_password_request(token))
             .await
             .expect("password changes")
             .0
@@ -260,7 +273,7 @@ mod tests {
         with_test_database(async {
             app_client("orders", true, Some("https://orders.example/login")).await;
             let email = "ada@example.com";
-            let user_id = user(email, "ada").await;
+            user(email, "ada").await;
             let query = crate::iam::oidc::request::AuthorizationRequest {
                 client_id: Some("orders".to_string()),
                 ..Default::default()
@@ -276,11 +289,11 @@ mod tests {
                 .await
                 .expect("take interaction")
                 .expect("parked request");
-            let sid = pwd::reset::issue_change_password_request(email, continuation)
+            let token = pwd::reset::issue_change_password_request(email, continuation)
                 .await
                 .expect("pending reset");
 
-            let response = change_password(&user_id, email, &sid).await;
+            let response = change_password(&token).await;
 
             assert_eq!(
                 response.message.code,
@@ -301,15 +314,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_reset_without_an_app_ends_on_the_login_page() {
+    async fn the_verification_does_not_consume_the_token() {
         with_test_database(async {
             let email = "grace@example.com";
-            let user_id = user(email, "grace").await;
-            let sid = pwd::reset::issue_change_password_request(email, None)
+            user(email, "grace").await;
+            let token = pwd::reset::issue_change_password_request(email, None)
                 .await
                 .expect("pending reset");
 
-            let response = change_password(&user_id, email, &sid).await;
+            let status = super::get_credentials(verify_request(&token))
+                .await
+                .expect("the token verifies");
+            assert_eq!(status, http::StatusCode::NO_CONTENT);
+            assert!(
+                pwd::reset::validate_change_password_token(&token)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "verification leaves the request pending"
+            );
+
+            let response = change_password(&token).await;
+            assert_eq!(
+                response.message.code,
+                crate::web::messages::MessageCode::PasswordChanged
+            );
+            let used = super::get_credentials(verify_request(&token))
+                .await
+                .unwrap_err();
+            assert_eq!(used.code, ErrorCode::PasswordResetRequestInvalid);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_reset_without_an_app_ends_on_the_login_page() {
+        with_test_database(async {
+            let email = "grace@example.com";
+            user(email, "grace").await;
+            let token = pwd::reset::issue_change_password_request(email, None)
+                .await
+                .expect("pending reset");
+
+            let response = change_password(&token).await;
 
             assert_eq!(response.continue_url, None);
             assert_eq!(response.client_name, None);
@@ -322,8 +369,8 @@ mod tests {
         with_test_database(async {
             app_client("orders", true, Some("https://orders.example/login")).await;
             let email = "edsger@example.com";
-            let user_id = user(email, "edsger").await;
-            let sid = pwd::reset::issue_change_password_request(
+            user(email, "edsger").await;
+            let token = pwd::reset::issue_change_password_request(
                 email,
                 Some(LoginContinuation::new("orders", None)),
             )
@@ -333,7 +380,7 @@ mod tests {
                 .await
                 .expect("disable client");
 
-            let response = change_password(&user_id, email, &sid).await;
+            let response = change_password(&token).await;
 
             assert_eq!(response.continue_url, None);
         })
@@ -384,17 +431,15 @@ mod tests {
                 .unwrap()
                 .sid
                 .unwrap();
-            let token_sid = pwd::reset::issue_change_password_request(email, None)
+            let reset_token = pwd::reset::issue_change_password_request(email, None)
                 .await
                 .expect("pending reset");
-            let reset_key = store::keys::account::password_reset(email);
+            let reset_key = store::keys::account::password_reset_lookup(email);
 
             // The latch starts after the reset consumed the request, so only
             // the second deletion can fail.
             let pause = Pause::new(Stage::ResetRequestConsumed);
-            let reset = pause.scope(put_credentials(change_password_request(
-                &user_id, email, &token_sid,
-            )));
+            let reset = pause.scope(put_credentials(change_password_request(&reset_token)));
             let fail_the_second_deletion = async {
                 pause.wait().await;
                 faults::fail_keys_ending_with([reset_key.clone()]);

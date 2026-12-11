@@ -61,10 +61,10 @@ IPv4-mapped address (`::ffff:203.0.113.7`) counts as its IPv4 form.
 | `{u:<user_id>}:otp-request` | MFA code requests of one user (login MFA and step-up, across networks) | 5 min |
 | `{ip:<net>}:otp-request` | Passwordless OTP requests from one client network | 5 min |
 | `{otp:<subject hash>}:requests:<net>` | Passwordless OTP requests for one subject and client network | 5 min |
-| `{em:<email hash>}:password-reset` | Pending password reset of an address | 1 h |
-| `{v:<sid>}:verification` | Pending email verification request | 1 h |
-| `{em:<email hash>}:verification-lookup` | Address → verification request id | 1 h |
-| `{sg:<sid>}:signup` | Sign-up copy created after verification | 1 h |
+| `{pr:<token hash>}:password-reset` | Pending password reset, keyed by the link token's hash | 1 h |
+| `{em:<email hash>}:password-reset` | Address → current password-reset token hash | 1 h |
+| `{v:<token hash>}:verification` | Pending signup email verification, keyed by the link token's hash | 1 h |
+| `{em:<email hash>}:verification-lookup` | Address → current signup verification token hash | 1 h |
 | `{em:<email hash>}:email:<flow>` | Per-recipient email throttle | 1 h |
 | `{ip:<net>}:login-attempts` | Reserved password attempts from one client network | 5 min from the first reservation |
 | `{u:<user_id>}:login-attempts:<net>` | Reserved password attempts against a user from one client network | 5 min from the first reservation |

@@ -205,24 +205,27 @@ pub mod otp {
 pub mod account {
     use super::{digest, scoped};
 
-    /// A pending password reset for an address, keyed by its digest.
-    pub fn password_reset(email: &str) -> String {
+    /// A pending password reset, keyed by the digest of the token its link
+    /// carries.
+    pub fn password_reset(token_hash: &str) -> String {
+        scoped(&format!("pr:{token_hash}"), "password-reset")
+    }
+
+    /// The reset token an address may presently use, keyed by its digest.
+    pub fn password_reset_lookup(email: &str) -> String {
         scoped(&format!("em:{}", digest(email)), "password-reset")
     }
 
-    /// A pending email verification request, keyed by its id.
-    pub fn email_verification(sid: &str) -> String {
-        scoped(&format!("v:{sid}"), "verification")
+    /// A pending email verification request, keyed by the digest of the token
+    /// its link carries.
+    pub fn email_verification(token_hash: &str) -> String {
+        scoped(&format!("v:{token_hash}"), "verification")
     }
 
-    /// The address-to-request mapping of a pending email verification.
+    /// The verification token an address may presently use, keyed by its
+    /// digest.
     pub fn email_verification_lookup(email: &str) -> String {
         scoped(&format!("em:{}", digest(email)), "verification-lookup")
-    }
-
-    /// The copy of a sign-up request created once the address is verified.
-    pub fn signup(sid: &str) -> String {
-        scoped(&format!("sg:{sid}"), "signup")
     }
 
     /// Requests one address may make through an email-sending flow.
@@ -386,10 +389,10 @@ mod tests {
             otp::request_ip("203.0.113.1"),
             otp::request_subject("alice@example.com", "203.0.113.1"),
             otp::request_user("01JZ00000000000000000000U1"),
-            account::password_reset("alice@example.com"),
-            account::email_verification(sid),
+            account::password_reset("token-hash"),
+            account::password_reset_lookup("alice@example.com"),
+            account::email_verification("token-hash"),
             account::email_verification_lookup("alice@example.com"),
-            account::signup(sid),
             account::email_throttle("signup", "alice@example.com"),
             account::login_ip("203.0.113.1"),
             account::login_user("01JZ00000000000000000000U1", Some("203.0.113.1")),
@@ -446,7 +449,7 @@ mod tests {
         );
         let email = "Alice@Example.com";
         assert_eq!(
-            tag(&account::password_reset(email)),
+            tag(&account::password_reset_lookup(email)),
             tag(&account::email_verification_lookup(email))
         );
     }
@@ -454,10 +457,10 @@ mod tests {
     #[test]
     fn free_form_components_are_hashed_out_of_the_tag() {
         let email = "victim{tag}@example.com";
-        let key = account::password_reset(email);
+        let key = account::password_reset_lookup(email);
         assert!(!key.contains("victim"));
         assert!(!tag(&key).contains('{'));
-        assert_ne!(key, account::password_reset("other@example.com"));
+        assert_ne!(key, account::password_reset_lookup("other@example.com"));
     }
 
     #[test]

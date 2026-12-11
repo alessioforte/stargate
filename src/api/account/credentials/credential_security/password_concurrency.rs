@@ -6,16 +6,8 @@ use crate::iam::sess::test_support::{Pause, Stage};
 const OLD_PASSWORD: &str = "Previous-Passw0rd!17";
 
 async fn change_password_request_token(user: &User) -> String {
-    let sid = pwd::reset::issue_change_password_request(&user.email, None)
+    pwd::reset::issue_change_password_request(&user.email, None)
         .await
-        .unwrap();
-    jwt_config()
-        .generate_password_reset_token(
-            jwt::Claims::default()
-                .sub_id(user.id.clone())
-                .email(user.email.clone())
-                .sid(sid),
-        )
         .unwrap()
 }
 

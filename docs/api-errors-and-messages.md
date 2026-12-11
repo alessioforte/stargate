@@ -178,13 +178,13 @@ not an account uses the address. Everything that depends on the account (the
 pending request and its email) happens after the response, so neither the
 answer nor a store failure on those keys can reveal an account: an address with
 an account and one without get the same response even while those keys fail.
-While a reset request is pending, a new request resends its link.
+Each new request issues a new link and ends the previous one.
 
 `POST /signup` (only with `SIGNUP_MODE=open`) likewise answers
 `200 signup.requested` for any valid address:
-a new address receives a verification link, a pending signup has its link
-resent, and an address that already has an account receives a sign-in reminder
-instead. The pending signup and the reminder are prepared after the response,
+a new address receives a verification link, a pending signup receives a new
+link that ends the previous one, and an address that already has an account
+receives a sign-in reminder instead. The pending signup and the reminder are prepared after the response,
 so a store failure on the signup keys answers the same for every address.
 `signup.user_already_exists` and `signup.request_already_exists` remain
 for admin invitations and for completing a signup with a verified token.

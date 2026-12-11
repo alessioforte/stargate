@@ -7,7 +7,7 @@ use utoipa::ToSchema;
 
 use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::auth::login_generation::LoginGeneration;
-use crate::iam::{auth::jwt::jwt_config, pwd};
+use crate::iam::pwd;
 
 /// Returned by password login instead of session tokens when the password is
 /// correct (and MFA, if required, verified) but older than the effective
@@ -61,10 +61,10 @@ pub(crate) async fn maybe_password_expired_response(
     // while the credential and generation are those the login authenticated.
     ensure_login_is_current(user, changed_at, generation).await?;
 
-    // Reuse a pending change-password request when one exists (e.g. from the
-    // forgot flow) so the emailed link stays valid; issuing the token renews
-    // it, so `expires_in_secs` holds for the request too.
-    let sid = pwd::reset::issue_change_password_request(&user.email, None).await?;
+    // Issue a new token for the pending request, creating it when the forgot
+    // flow did not; the plain token was never stored, so this replaces any
+    // previous link. `expires_in_secs` holds for the request too.
+    let reset_token = pwd::reset::issue_change_password_request(&user.email, None).await?;
 
     #[cfg(test)]
     crate::iam::sess::test_support::pause_at(
@@ -84,14 +84,6 @@ pub(crate) async fn maybe_password_expired_response(
         }
         return Err(error);
     }
-
-    let claim = jwt::Claims::default()
-        .sub_id(user.id.clone())
-        .email(user.email.clone())
-        .sid(sid);
-    let reset_token = jwt_config()
-        .generate_password_reset_token(claim)
-        .map_err(ErrorResponse::internal)?;
 
     let body = PasswordExpiredResponse {
         password_expired: true,

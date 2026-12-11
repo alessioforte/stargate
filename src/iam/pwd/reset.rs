@@ -1,28 +1,31 @@
 use crate::data::store::use_store;
 use crate::iam::oidc::continuation::LoginContinuation;
+use crate::iam::user::link_token;
 use serde::{Deserialize, Serialize};
 use store::Store;
 
-/// Lifetime of a change-password request (and the reset tokens minted for it).
+/// Lifetime of a change-password request and the token minted for it.
 pub const CHANGE_PASSWORD_REQUEST_TTL_SECS: u64 = 60 * 60;
 
-/// How many times a write races a concurrent change before it gives up.
+/// How many times an issue retries when another request replaced the token
+/// between its read and its write.
 const ISSUE_ATTEMPTS: usize = 3;
 
-/// A pending reset: the id its tokens carry, and the app the reset started
-/// from, so the link works in another tab too.
+/// A pending reset: the address it changes, and the app the reset started
+/// from, so the link works in another tab too. The token itself names this
+/// record and is never stored.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangePasswordRequest {
-    pub sid: String,
+    pub email: String,
     #[serde(default)]
     pub continuation: Option<LoginContinuation>,
 }
 
 impl ChangePasswordRequest {
-    fn new() -> Self {
+    fn new(email: &str) -> Self {
         Self {
-            sid: ulid::Ulid::generate().to_string(),
+            email: email.to_string(),
             continuation: None,
         }
     }
@@ -35,118 +38,230 @@ impl ChangePasswordRequest {
     }
 }
 
-/// The pending reset of an address: created, or renewed so the link just
-/// issued lives exactly as long as the request behind it. The app of the
-/// newest link replaces the previous one.
+/// Issue a reset token for an address: create the pending request, or replace
+/// the one already stored. The returned plain token is the only copy; a new
+/// issue always ends the previous link.
 ///
-/// A renewal only writes the request it read: a reset consumed in the
+/// A replacement only writes the request it read: a reset consumed in the
 /// meantime must never be brought back, because its token would allow a
 /// second password change after the first one succeeded.
 pub async fn issue_change_password_request(
     email: &str,
     continuation: Option<LoginContinuation>,
 ) -> Result<String, store::StoreError> {
+    let store = use_store();
     for _ in 0..ISSUE_ATTEMPTS {
-        let observed = get_change_password_request(email).await?;
-        let request = match &observed {
-            Some(current) => current.clone().with_continuation(continuation.clone()),
-            None => ChangePasswordRequest::new().with_continuation(continuation.clone()),
-        };
-        if write_change_password_request(email, observed.as_ref(), &request).await? {
-            return Ok(request.sid);
+        let previous = current_token_hash(email).await?;
+        let request = match &previous {
+            Some(token_hash) => store
+                .get::<ChangePasswordRequest>(
+                    store::keys::account::password_reset(token_hash).as_str(),
+                )
+                .await?
+                .unwrap_or_else(|| ChangePasswordRequest::new(email)),
+            None => ChangePasswordRequest::new(email),
         }
+        .with_continuation(continuation.clone());
+
+        let token = link_token::generate();
+        let token_hash = link_token::hash(&token);
+        let ttl = Some(CHANGE_PASSWORD_REQUEST_TTL_SECS);
+        store
+            .set(
+                store::keys::account::password_reset(&token_hash).as_str(),
+                &request,
+                ttl,
+            )
+            .await?;
+
+        let lookup = store::keys::account::password_reset_lookup(email);
+        let stored = match &previous {
+            Some(previous) => {
+                store
+                    .compare_and_swap(lookup.as_str(), previous, &token_hash, ttl)
+                    .await?
+            }
+            None => {
+                store
+                    .set_if_absent(lookup.as_str(), &token_hash, ttl)
+                    .await?
+            }
+        };
+        if !stored {
+            let _ = store
+                .delete(store::keys::account::password_reset(&token_hash).as_str())
+                .await;
+            continue;
+        }
+        if let Some(previous) = previous {
+            store
+                .delete(store::keys::account::password_reset(&previous).as_str())
+                .await?;
+        }
+        return Ok(token);
     }
     Err(store::StoreError::Conflict(
-        "change-password request kept changing during its renewal".to_string(),
+        "change-password token kept changing during its renewal".to_string(),
     ))
 }
 
-/// Write the issued request only when the store still holds `observed`, or
-/// nothing when it is `None`, and renew its deadline. `false` means another
-/// writer got there first.
-async fn write_change_password_request(
-    email: &str,
-    observed: Option<&ChangePasswordRequest>,
-    request: &ChangePasswordRequest,
-) -> Result<bool, store::StoreError> {
-    let key = store::keys::account::password_reset(email);
-    let ttl = Some(CHANGE_PASSWORD_REQUEST_TTL_SECS);
+async fn current_token_hash(email: &str) -> Result<Option<String>, store::StoreError> {
     let store = use_store();
-    match observed {
-        Some(observed) => {
-            store
-                .compare_and_swap(key.as_str(), observed, request, ttl)
-                .await
-        }
-        None => store.set_if_absent(key.as_str(), request, ttl).await,
-    }
+    let key = store::keys::account::password_reset_lookup(email);
+    store.get::<String>(key.as_str()).await
 }
 
+#[cfg(test)]
 pub async fn get_change_password_request(
     email: &str,
 ) -> Result<Option<ChangePasswordRequest>, store::StoreError> {
     let store = use_store();
-    let key = store::keys::account::password_reset(email);
-    store.get::<ChangePasswordRequest>(key.as_str()).await
+    let Some(token_hash) = current_token_hash(email).await? else {
+        return Ok(None);
+    };
+    store
+        .get::<ChangePasswordRequest>(store::keys::account::password_reset(&token_hash).as_str())
+        .await
+}
+
+/// The pending request a reset token still names. A record left behind by an
+/// interrupted replacement is not usable: the address lookup must name the
+/// same token.
+pub async fn validate_change_password_token(
+    token: &str,
+) -> Result<Option<ChangePasswordRequest>, store::StoreError> {
+    let store = use_store();
+    let token_hash = link_token::hash(token);
+    let Some(request) = store
+        .get::<ChangePasswordRequest>(store::keys::account::password_reset(&token_hash).as_str())
+        .await?
+    else {
+        return Ok(None);
+    };
+    let current = current_token_hash(&request.email).await?;
+    Ok((current.as_deref() == Some(token_hash.as_str())).then_some(request))
+}
+
+/// Consume the token atomically before the password changes, so only one
+/// request can use it. `None` means it was already consumed or replaced.
+pub async fn take_change_password_request(
+    token_hash: &str,
+) -> Result<Option<ChangePasswordRequest>, store::StoreError> {
+    let store = use_store();
+    let Some(request) = store
+        .take::<ChangePasswordRequest>(store::keys::account::password_reset(token_hash).as_str())
+        .await?
+    else {
+        return Ok(None);
+    };
+    let lookup = store::keys::account::password_reset_lookup(&request.email);
+    if current_token_hash(&request.email).await?.as_deref() == Some(token_hash) {
+        store.delete(lookup.as_str()).await?;
+    }
+    Ok(Some(request))
 }
 
 pub async fn delete_change_password_request(email: &str) -> Result<bool, store::StoreError> {
     let store = use_store();
-    let key = store::keys::account::password_reset(email);
-    store.delete(key.as_str()).await
+    let Some(token_hash) = current_token_hash(email).await? else {
+        return Ok(false);
+    };
+    store
+        .delete(store::keys::account::password_reset(&token_hash).as_str())
+        .await?;
+    store
+        .delete(store::keys::account::password_reset_lookup(email).as_str())
+        .await?;
+    Ok(true)
 }
 
 #[cfg(all(test, feature = "memory"))]
 mod tests {
     use super::{
         delete_change_password_request, get_change_password_request, issue_change_password_request,
-        write_change_password_request,
+        take_change_password_request, validate_change_password_token,
     };
     use crate::iam::oidc::continuation::LoginContinuation;
+    use crate::iam::user::link_token;
 
     #[tokio::test]
-    async fn a_request_consumed_between_read_and_write_is_not_written_back() {
+    async fn a_consumed_request_cannot_be_written_back() {
         let email = "consumed@example.com";
-        let sid = issue_change_password_request(email, None).await.unwrap();
-        let observed = get_change_password_request(email).await.unwrap().unwrap();
-        assert_eq!(observed.sid, sid);
+        let token = issue_change_password_request(email, None).await.unwrap();
+        let observed = validate_change_password_token(&token)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(observed.email, email);
 
-        // `PUT /account/credentials` consumes the request before changing the
-        // password; the renewal's write must then fail instead of resurrecting
-        // the sid its link still carries.
-        assert!(delete_change_password_request(email).await.unwrap());
-        let next = observed
-            .clone()
-            .with_continuation(Some(LoginContinuation::new("orders", None)));
+        let token_hash = link_token::hash(&token);
         assert!(
-            !write_change_password_request(email, Some(&observed), &next)
+            take_change_password_request(&token_hash)
                 .await
                 .unwrap()
+                .is_some()
+        );
+        assert!(
+            take_change_password_request(&token_hash)
+                .await
+                .unwrap()
+                .is_none(),
+            "only one request consumes the token"
+        );
+        assert!(
+            validate_change_password_token(&token)
+                .await
+                .unwrap()
+                .is_none(),
+            "the consumed token no longer validates"
         );
         assert!(get_change_password_request(email).await.unwrap().is_none());
+        assert!(!delete_change_password_request(email).await.unwrap());
     }
 
     #[tokio::test]
-    async fn issuing_reuses_a_live_request_and_creates_a_new_one_after_consumption() {
+    async fn a_new_token_ends_the_previous_one_and_keeps_the_request() {
         let email = "issued@example.com";
         let first = issue_change_password_request(email, None).await.unwrap();
-        let renewed =
+        let second =
             issue_change_password_request(email, Some(LoginContinuation::new("orders", None)))
                 .await
                 .unwrap();
-        assert_eq!(renewed, first);
+        assert_ne!(second, first);
+        assert!(
+            validate_change_password_token(&first)
+                .await
+                .unwrap()
+                .is_none(),
+            "the previous link no longer validates"
+        );
+        assert_eq!(
+            validate_change_password_token(&second)
+                .await
+                .unwrap()
+                .unwrap()
+                .continuation,
+            Some(LoginContinuation::new("orders", None)),
+            "the new link works"
+        );
         assert_eq!(
             get_change_password_request(email)
                 .await
                 .unwrap()
                 .unwrap()
-                .continuation,
-            Some(LoginContinuation::new("orders", None))
+                .email,
+            email
         );
 
         assert!(delete_change_password_request(email).await.unwrap());
         let replacement = issue_change_password_request(email, None).await.unwrap();
-        assert_ne!(replacement, first);
+        assert!(
+            validate_change_password_token(&replacement)
+                .await
+                .unwrap()
+                .is_some(),
+            "a request after consumption issues a working token"
+        );
         let _ = delete_change_password_request(email).await;
     }
 }

@@ -52,7 +52,19 @@ fn link_from_base(base_url: &str, path: &str, token: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::link_from_base;
+    use super::{change_password_url, link_from_base, signup_url};
+    use crate::iam::user::link_token;
+
+    #[test]
+    fn emailed_links_carry_a_43_character_token() {
+        let token = link_token::generate();
+        assert_eq!(
+            link_from_base("https://id.example.com/auth", "signup", Some(&token)),
+            format!("https://id.example.com/auth/signup?token={token}")
+        );
+        assert!(signup_url(&token).ends_with(&format!("/signup?token={token}")));
+        assert!(change_password_url(&token).ends_with(&format!("/change-password?token={token}")));
+    }
 
     #[test]
     fn builds_auth_app_links_with_encoded_tokens() {
