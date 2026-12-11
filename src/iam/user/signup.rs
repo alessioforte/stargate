@@ -1,8 +1,6 @@
 use crate::data::store::use_store;
 use crate::iam::oidc::continuation::LoginContinuation;
-use db::ent::NewOrganizationMembership;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use store::Store;
 use tools::Locale;
 
@@ -17,13 +15,6 @@ pub struct PendingSignupProfile {
     pub email: String,
     #[serde(default)]
     pub locale: Locale,
-    pub given_name: Option<String>,
-    pub family_name: Option<String>,
-    pub nickname: Option<String>,
-    pub picture: Option<String>,
-    pub phone_number: Option<String>,
-    pub attrs: Value,
-    pub membership: Option<NewOrganizationMembership>,
     /// The app the flow began in, when it should receive the user afterwards.
     pub continuation: Option<LoginContinuation>,
 }
@@ -35,13 +26,6 @@ impl PendingSignupProfile {
         Self {
             email: email.into(),
             locale,
-            given_name: None,
-            family_name: None,
-            nickname: None,
-            picture: None,
-            phone_number: None,
-            attrs: Value::Object(serde_json::Map::new()),
-            membership: None,
             continuation: None,
         }
     }
@@ -75,30 +59,29 @@ pub async fn delete_signup_request(sid: &str) -> Result<bool, store::StoreError>
 #[cfg(test)]
 mod tests {
     use super::PendingSignupProfile;
+    use crate::iam::oidc::continuation::LoginContinuation;
     use tools::Locale;
 
     #[test]
-    fn pending_profile_roundtrips_server_owned_membership() {
+    fn pending_profile_roundtrips_email_locale_and_continuation() {
         let profile: PendingSignupProfile = serde_json::from_value(serde_json::json!({
             "email": "member@example.com",
             "locale": "it",
-            "givenName": null,
-            "familyName": null,
-            "nickname": null,
-            "picture": null,
-            "phoneNumber": null,
-            "attrs": {},
-            "membership": {
-                "organizationId": "01JZ0000000000000000000001",
-                "role": "admin"
-            },
-            "continuation": null
+            "continuation": {
+                "clientId": "orders",
+                "targetLinkUri": "https://orders.example/inbox"
+            }
         }))
-        .expect("deserialize pending membership");
+        .expect("deserialize pending signup");
 
+        assert_eq!(profile.email, "member@example.com");
         assert_eq!(profile.locale, Locale::It);
-        let membership = profile.membership.expect("membership");
-        assert_eq!(membership.organization_id, "01JZ0000000000000000000001");
-        assert_eq!(membership.role, "admin");
+        assert_eq!(
+            profile.continuation,
+            Some(LoginContinuation::new(
+                "orders",
+                Some("https://orders.example/inbox".to_string())
+            ))
+        );
     }
 }

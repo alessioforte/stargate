@@ -85,8 +85,7 @@ async fn complete_self_service(
 
     let nickname = nickname_for(&body, &signup.email);
     nicknames::ensure_nickname_available(&nickname, &signup.email, None).await?;
-    let organization = completion_organization(signup.membership.as_ref()).await?;
-    validate_password(organization.as_ref(), &body, &nickname, &signup.email)?;
+    validate_password(None, &body, &nickname, &signup.email)?;
 
     // The app the flow began in still has to be enabled and keep its endpoint
     // (OpenID Connect Core 1.0 §4).
@@ -100,8 +99,7 @@ async fn complete_self_service(
         .given_name(optional_nonempty(&body.given_name))
         .family_name(optional_nonempty(&body.family_name))
         .phone_number(body.phone_number.clone())
-        .picture(signup.picture)
-        .attrs(with_locale(signup.attrs, locale));
+        .attrs(with_locale(serde_json::json!({}), locale));
 
     let password = pwd::hash::hash_password(body.password.clone()).await?;
     let audit_context =
@@ -110,7 +108,7 @@ async fn complete_self_service(
         profile,
         CredentialType::Password,
         &password,
-        signup.membership,
+        None,
         audit_context,
     )
     .await

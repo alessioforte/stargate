@@ -75,10 +75,10 @@ pub async fn get_signup(req: Request) -> Result<Json<EmailVerificationResponse>,
     Ok(Json(EmailVerificationResponse {
         token,
         email: request.email,
-        given_name: request.given_name,
-        family_name: request.family_name,
-        nickname: request.nickname,
-        phone_number: request.phone_number,
+        given_name: None,
+        family_name: None,
+        nickname: None,
+        phone_number: None,
     }))
 }
 
