@@ -401,7 +401,23 @@ pub fn router() -> axum::Router {
         )
         .route(
             "/admin/users/invitations",
-            post(users::create_user_invitation).layer(axum::middleware::from_fn_with_state(
+            get(users::get_user_invitations)
+                .post(users::create_user_invitation)
+                .layer(axum::middleware::from_fn_with_state(
+                    crate::conf::features::Feature::Invitations,
+                    crate::api::middleware::features::require_feature,
+                )),
+        )
+        .route(
+            "/admin/users/invitations/{id}",
+            delete(users::revoke_user_invitation).layer(axum::middleware::from_fn_with_state(
+                crate::conf::features::Feature::Invitations,
+                crate::api::middleware::features::require_feature,
+            )),
+        )
+        .route(
+            "/admin/users/invitations/{id}/resend",
+            post(users::resend_user_invitation).layer(axum::middleware::from_fn_with_state(
                 crate::conf::features::Feature::Invitations,
                 crate::api::middleware::features::require_feature,
             )),

@@ -88,6 +88,8 @@
     "signup.user_already_exists": "Esiste già un utente per questa richiesta di registrazione",
     "signup.request_already_exists": "Esiste già una richiesta di registrazione per questo indirizzo email",
     "signup.invitation_client_invalid": "Il client dell'invito deve esistere, essere abilitato e registrare un URI di avvio del login",
+    "signup.invitation_not_found": "Invito non trovato o già utilizzato",
+    "signup.invitation_expired": "L'invito è scaduto",
     "password.policy_violation": "La password non rispetta i requisiti di sicurezza",
     "password.reset_token_invalid": "Il token di reimpostazione della password non è valido o è scaduto",
     "password.reset_request_invalid": "La richiesta di reimpostazione della password non è valida o è scaduta",

@@ -6,14 +6,13 @@ use super::{
 use crate::api::admin::take_admin_audit_context;
 use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::oidc::continuation::LoginContinuation;
-use crate::iam::user::signup::{PendingSignupProfile, SignupOrigin};
 use crate::web::messages::{MessageCode, MessageResponse};
 use axum::Json;
 use axum::extract::Request;
 use axum::response::{IntoResponse, Response};
 use db::ent::{
-    CredentialType, NewOrganizationMembership, Organization, OrganizationMembershipMutation,
-    Profile,
+    CredentialType, InvitationStatus, NewOrganizationMembership, NewUserInvitation, Organization,
+    OrganizationMembershipMutation, Profile, UserInvitation, canonical_email,
 };
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -205,6 +204,77 @@ pub struct CreateUserInvitationRequest {
     /// `target_link_uri` for that app; needs `clientId`.
     #[serde(default)]
     pub target_link_uri: Option<String>,
+}
+
+/// One row of the admin invitation list. The status is derived from the
+/// deadline; the invitation token is never exposed.
+#[derive(Serialize, Debug, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserInvitationSchema {
+    pub id: String,
+    pub email: String,
+    /// `pending` while the invitation can still be completed, else `expired`.
+    pub status: String,
+    pub locale: String,
+    pub given_name: Option<String>,
+    pub family_name: Option<String>,
+    pub nickname: Option<String>,
+    pub picture: Option<String>,
+    pub phone_number: Option<String>,
+    pub attrs: Value,
+    pub organization_id: Option<String>,
+    pub role: Option<String>,
+    /// The app the invited person returns to after signup.
+    pub client_id: Option<String>,
+    pub target_link_uri: Option<String>,
+    pub invited_by_type: String,
+    pub invited_by: String,
+    pub created_at: String,
+    pub sent_at: String,
+    pub expires_at: String,
+}
+
+impl From<&UserInvitation> for UserInvitationSchema {
+    fn from(invitation: &UserInvitation) -> Self {
+        Self {
+            id: invitation.id.clone(),
+            email: invitation.email.clone(),
+            status: invitation.status(db::Timestamp::now()).as_str().to_string(),
+            locale: invitation.locale.clone(),
+            given_name: invitation.given_name.clone(),
+            family_name: invitation.family_name.clone(),
+            nickname: invitation.nickname.clone(),
+            picture: invitation.picture.clone(),
+            phone_number: invitation.phone_number.clone(),
+            attrs: invitation.attrs.clone(),
+            organization_id: invitation.organization_id.clone(),
+            role: invitation.role.clone(),
+            client_id: invitation.client_id.clone(),
+            target_link_uri: invitation.target_link_uri.clone(),
+            invited_by_type: invitation.invited_by_type.clone(),
+            invited_by: invitation.invited_by.clone(),
+            created_at: invitation.created_at.to_string(),
+            sent_at: invitation.sent_at.to_string(),
+            expires_at: invitation.expires_at.to_string(),
+        }
+    }
+}
+
+/// Pagination and the optional derived-status filter of the invitation list.
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InvitationQuery {
+    #[serde(default)]
+    pub limit: Option<i64>,
+    /// `nextCursor` of the previous page, with the same filters.
+    #[serde(default)]
+    pub cursor: Option<String>,
+    /// Case-insensitive address fragment.
+    #[serde(default)]
+    pub q: Option<String>,
+    /// `pending` or `expired`; absent means both.
+    #[serde(default)]
+    pub status: Option<String>,
 }
 
 /// The app an invitation returns to. The client must exist, be enabled, and
@@ -476,10 +546,11 @@ pub async fn create_user(mut req: Request) -> Result<Response, ErrorResponse> {
         (status = 500, description = "Internal server error", body = ErrorResponse)
     )
 )]
-pub async fn create_user_invitation(req: Request) -> Result<Response, ErrorResponse> {
+pub async fn create_user_invitation(mut req: Request) -> Result<Response, ErrorResponse> {
     let authorization = authorization::get(&req)?.clone();
     authorization.require(Permission::UsersInvite)?;
 
+    let ctx = take_admin_audit_context(req.extensions_mut())?;
     let runtime = super::limit_attrs::runtime(&req)?;
     let payload: CreateUserInvitationRequest = extract_json(req).await?;
     crate::iam::user::emails::ensure_email_address(&payload.email)?;
@@ -492,7 +563,8 @@ pub async fn create_user_invitation(req: Request) -> Result<Response, ErrorRespo
     authorization.require_all(membership.as_ref().map(|_| Permission::MembershipsCreate))?;
     get_membership_organization(membership.as_ref()).await?;
 
-    if crate::data::db::get_user_by_email(&payload.email)
+    let email = canonical_email(&payload.email);
+    if crate::data::db::get_user_by_email(&email)
         .await
         .map_err(ErrorResponse::internal)?
         .is_some()
@@ -506,36 +578,182 @@ pub async fn create_user_invitation(req: Request) -> Result<Response, ErrorRespo
         .as_deref()
         .filter(|value| !value.trim().is_empty())
     {
-        crate::iam::user::nicknames::ensure_nickname_available(nickname, &payload.email, None)
-            .await?;
+        crate::iam::user::nicknames::ensure_nickname_available(nickname, &email, None).await?;
     }
 
     let continuation = invitation_continuation(payload.client_id, payload.target_link_uri).await?;
-    let profile = PendingSignupProfile {
-        origin: SignupOrigin::Invitation,
-        email: payload.email,
-        locale: match payload.locale.as_deref() {
-            Some(value) => tools::Locale::parse(value).ok_or_else(|| {
-                ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", "locale")
-            })?,
-            None => smtp::default_locale(),
-        },
-        given_name: payload.given_name,
-        family_name: payload.family_name,
-        nickname: payload.nickname,
-        picture: payload.picture,
-        phone_number: payload.phone_number,
-        attrs: payload.attrs,
-        membership,
-        continuation,
+    let locale = match payload.locale.as_deref() {
+        Some(value) => tools::Locale::parse(value).ok_or_else(|| {
+            ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", "locale")
+        })?,
+        None => smtp::default_locale(),
     };
-    crate::api::signup::request::send_invitation(profile).await?;
+    let token = crate::iam::user::link_token::generate();
+    let invitation = crate::data::db::create_user_invitation(
+        NewUserInvitation {
+            email: email.clone(),
+            token_hash: crate::iam::user::link_token::hash(&token),
+            locale: locale.as_str().to_string(),
+            given_name: payload.given_name,
+            family_name: payload.family_name,
+            nickname: payload.nickname,
+            picture: payload.picture,
+            phone_number: payload.phone_number,
+            attrs: payload.attrs,
+            organization_id: membership
+                .as_ref()
+                .map(|value| value.organization_id.clone()),
+            role: membership.as_ref().map(|value| value.role.clone()),
+            client_id: continuation.as_ref().map(|value| value.client_id.clone()),
+            target_link_uri: continuation
+                .as_ref()
+                .and_then(|value| value.target_link_uri.clone()),
+            expires_at: crate::iam::user::invitation::expires_at(db::Timestamp::now()),
+        },
+        ctx,
+    )
+    .await
+    .map_err(|error| {
+        if db::is_unique_violation(&error) {
+            ErrorResponse::new(ErrorCode::SignupRequestAlreadyExists)
+        } else {
+            ErrorResponse::internal(&error)
+        }
+    })?;
+
+    let delivered = tokio::task::spawn_blocking(move || {
+        crate::iam::user::invitation::send_email(&email, &token, locale)
+    })
+    .await
+    .map_err(ErrorResponse::internal)
+    .and_then(|result| result.map_err(ErrorResponse::internal));
+    if let Err(error) = delivered {
+        let _ = crate::data::db::discard_user_invitation(&invitation.id).await;
+        return Err(error);
+    }
 
     Ok((
         StatusCode::ACCEPTED,
         Json(MessageResponse::new(MessageCode::UserInvitationSent)),
     )
         .into_response())
+}
+
+#[utoipa::path(
+    get,
+    path = "/admin/users/invitations",
+    tags = ["Admin", "Users"],
+    params(InvitationQuery),
+    responses(
+        (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
+        (status = 200, description = "Invitations retrieved successfully", body = CursorResponse<UserInvitationSchema>),
+        (status = 400, description = "Bad request", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Invitations are disabled (`SIGNUP_MODE=closed`, `feature.disabled`)", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse)
+    )
+)]
+pub async fn get_user_invitations(req: Request) -> Result<Response, ErrorResponse> {
+    authorization::require(&req, Permission::UsersRead)?;
+    let query: InvitationQuery = extract_query(&req)?;
+    let status = query
+        .status
+        .as_deref()
+        .map(|value| {
+            InvitationStatus::parse(value).ok_or_else(|| {
+                ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", "status")
+            })
+        })
+        .transpose()?;
+    let search = SearchQuery {
+        limit: query.limit,
+        cursor: query.cursor,
+        q: query.q,
+    };
+    let before = search.position()?;
+    let rows = crate::data::db::page_user_invitations(&search.page(before.as_ref()), status)
+        .await
+        .map_err(ErrorResponse::internal)?;
+    let page = CursorResponse::new(rows, search.limit(), |row| db::ent::ListCursor {
+        created_at: row.created_at,
+        id: row.id.clone(),
+    })
+    .map(|row: &UserInvitation| UserInvitationSchema::from(row));
+    Ok(Json(page).into_response())
+}
+
+#[utoipa::path(
+    post,
+    path = "/admin/users/invitations/{id}/resend",
+    tags = ["Admin", "Users"],
+    params(("id" = String, Path, description = "Invitation ID")),
+    responses(
+        (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
+        (status = 200, description = "Invitation resent with a new link", body = UserInvitationSchema),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Invitation not found, or invitations are disabled (`feature.disabled`)", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse)
+    )
+)]
+pub async fn resend_user_invitation(mut req: Request) -> Result<Response, ErrorResponse> {
+    authorization::require(&req, Permission::UsersInvite)?;
+    let ctx = take_admin_audit_context(req.extensions_mut())?;
+    let id: String = extract_path(&mut req).await?;
+
+    let token = crate::iam::user::link_token::generate();
+    let invitation = crate::data::db::resend_user_invitation(
+        &id,
+        &crate::iam::user::link_token::hash(&token),
+        crate::iam::user::invitation::expires_at(db::Timestamp::now()),
+        ctx,
+    )
+    .await
+    .map_err(ErrorResponse::internal)?
+    .ok_or_else(|| {
+        ErrorResponse::new(ErrorCode::SignupInvitationNotFound).with_param("id", id.clone())
+    })?;
+
+    let locale = tools::Locale::parse(&invitation.locale).unwrap_or_else(smtp::default_locale);
+    let email = invitation.email.clone();
+    tokio::task::spawn_blocking(move || {
+        crate::iam::user::invitation::send_email(&email, &token, locale)
+    })
+    .await
+    .map_err(ErrorResponse::internal)
+    .and_then(|result| result.map_err(ErrorResponse::internal))?;
+
+    Ok(Json(UserInvitationSchema::from(&invitation)).into_response())
+}
+
+#[utoipa::path(
+    delete,
+    path = "/admin/users/invitations/{id}",
+    tags = ["Admin", "Users"],
+    params(("id" = String, Path, description = "Invitation ID")),
+    responses(
+        (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
+        (status = 204, description = "Invitation revoked"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "Invitation not found, or invitations are disabled (`feature.disabled`)", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse)
+    )
+)]
+pub async fn revoke_user_invitation(mut req: Request) -> Result<Response, ErrorResponse> {
+    authorization::require(&req, Permission::UsersInvite)?;
+    let ctx = take_admin_audit_context(req.extensions_mut())?;
+    let id: String = extract_path(&mut req).await?;
+
+    let revoked = crate::data::db::revoke_user_invitation(&id, ctx)
+        .await
+        .map_err(ErrorResponse::internal)?;
+    if !revoked {
+        return Err(ErrorResponse::new(ErrorCode::SignupInvitationNotFound).with_param("id", id));
+    }
+
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[utoipa::path(
@@ -1414,5 +1632,390 @@ mod validation_tests {
             assert_eq!(stored.given_name.as_deref(), Some(name));
         })
         .await;
+    }
+}
+
+#[cfg(all(test, feature = "memory", feature = "sqlite"))]
+mod invitation_tests {
+    use super::{
+        create_user_invitation, get_user_invitations, resend_user_invitation,
+        revoke_user_invitation,
+    };
+    use crate::api::admin::authorization::{AdminAuthorization, Permission};
+    use crate::api::admin::{AdminAuthenticationKind, AdminPrincipal};
+    use crate::data::db::with_test_database;
+    use crate::err::ErrorCode;
+    use crate::iam::user::{invitation, link_token};
+    use axum::Router;
+    use axum::body::Body;
+    use axum::extract::Request;
+    use axum::routing::{delete, get, post};
+    use db::ent::{
+        NewUserInvitation, OutboxEventFilter, TrustedAdminActor, TrustedAuditContext,
+        TrustedAuditRequest, UserInvitation,
+    };
+    use http::{Method, StatusCode, header::CONTENT_TYPE};
+    use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+    use std::collections::HashSet;
+    use tower::ServiceExt;
+
+    const SUPER_ADMIN_ID: &str = "01JZ000000000000000000000A";
+
+    fn audit_context() -> TrustedAuditContext {
+        TrustedAuditContext::admin_control_plane(
+            TrustedAdminActor::admin(SUPER_ADMIN_ID),
+            TrustedAuditRequest::from_http(ulid::Ulid::generate().to_string(), None, None, None),
+        )
+    }
+
+    fn super_admin() -> AdminAuthorization {
+        AdminAuthorization::super_admin_user(
+            SUPER_ADMIN_ID.to_string(),
+            AdminAuthenticationKind::OAuth,
+            Box::default(),
+        )
+    }
+
+    fn request(method: Method, uri: &str, body: Value) -> Request {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(serde_json::to_vec(&body).unwrap()))
+            .expect("request");
+        request.extensions_mut().insert(super_admin());
+        request.extensions_mut().insert(audit_context());
+        request
+            .extensions_mut()
+            .insert(std::sync::Arc::new(crate::gate::test_support::gate(
+                gate::cfg::Config::default(),
+            )));
+        request
+    }
+
+    fn router() -> Router {
+        Router::new()
+            .route(
+                "/admin/users/invitations",
+                get(get_user_invitations).post(create_user_invitation),
+            )
+            .route(
+                "/admin/users/invitations/{id}",
+                delete(revoke_user_invitation),
+            )
+            .route(
+                "/admin/users/invitations/{id}/resend",
+                post(resend_user_invitation),
+            )
+    }
+
+    async fn send(method: Method, uri: &str, body: Value) -> (StatusCode, Value) {
+        let response = router()
+            .oneshot(request(method, uri, body))
+            .await
+            .expect("response");
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    async fn seed(email: &str, expires_at: db::Timestamp) -> UserInvitation {
+        crate::data::db::create_user_invitation(
+            NewUserInvitation {
+                email: email.to_string(),
+                token_hash: link_token::hash(&link_token::generate()),
+                locale: "en".to_string(),
+                given_name: Some("Ada".to_string()),
+                family_name: None,
+                nickname: Some("ada".to_string()),
+                picture: None,
+                phone_number: None,
+                attrs: json!({}),
+                organization_id: None,
+                role: None,
+                client_id: None,
+                target_link_uri: None,
+                expires_at,
+            },
+            audit_context(),
+        )
+        .await
+        .expect("seed invitation")
+    }
+
+    async fn outbox_actions() -> Vec<String> {
+        crate::data::db::query_outbox_events(&OutboxEventFilter::default(), 100, 0)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter_map(|row| {
+                let event: Value = serde_json::from_str(&row.payload).ok()?;
+                event["action"].as_str().map(str::to_string)
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn the_list_shows_a_pending_invitation_with_a_seven_day_deadline() {
+        with_test_database(async {
+            let invitation = seed(
+                "ada@example.com",
+                invitation::expires_at(db::Timestamp::now()),
+            )
+            .await;
+
+            let (status, response) =
+                send(Method::GET, "/admin/users/invitations", Value::Null).await;
+
+            assert_eq!(status, StatusCode::OK, "{response}");
+            let row = response["data"].as_array().unwrap().first().unwrap();
+            assert_eq!(row["id"], invitation.id);
+            assert_eq!(row["email"], "ada@example.com");
+            assert_eq!(row["status"], "pending");
+            assert_eq!(row["invitedByType"], "admin");
+            assert_eq!(row["invitedBy"], SUPER_ADMIN_ID);
+            assert_eq!(row["givenName"], "Ada");
+            assert!(row.get("tokenHash").is_none());
+            let created: jiff::Timestamp = row["createdAt"].as_str().unwrap().parse().unwrap();
+            let expires: jiff::Timestamp = row["expiresAt"].as_str().unwrap().parse().unwrap();
+            let lifetime = (expires - created).as_secs();
+            assert!(
+                (invitation::INVITATION_TTL_SECS - 1..=invitation::INVITATION_TTL_SECS)
+                    .contains(&lifetime),
+                "{lifetime}"
+            );
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn the_list_filters_the_derived_status() {
+        with_test_database(async {
+            seed(
+                "pending@example.com",
+                invitation::expires_at(db::Timestamp::now()),
+            )
+            .await;
+            seed(
+                "expired@example.com",
+                db::Timestamp::now() - jiff::SignedDuration::from_secs(1),
+            )
+            .await;
+
+            let (status, response) = send(
+                Method::GET,
+                "/admin/users/invitations?status=expired",
+                Value::Null,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{response}");
+            let data = response["data"].as_array().unwrap();
+            assert_eq!(data.len(), 1);
+            assert_eq!(data[0]["email"], "expired@example.com");
+            assert_eq!(data[0]["status"], "expired");
+
+            let (status, response) = send(
+                Method::GET,
+                "/admin/users/invitations?status=unknown",
+                Value::Null,
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(response["code"], "request.invalid");
+            assert_eq!(response["params"]["field"], "status");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn revoking_removes_the_row_and_an_unknown_invitation_is_not_found() {
+        with_test_database(async {
+            let invitation = seed(
+                "revoke@example.com",
+                invitation::expires_at(db::Timestamp::now()),
+            )
+            .await;
+
+            let (status, _) = send(
+                Method::DELETE,
+                &format!("/admin/users/invitations/{}", invitation.id),
+                Value::Null,
+            )
+            .await;
+            assert_eq!(status, StatusCode::NO_CONTENT);
+            assert!(
+                crate::data::db::get_user_invitation(&invitation.id)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+
+            let (status, response) = send(
+                Method::DELETE,
+                "/admin/users/invitations/01JZ000000000000000000000X",
+                Value::Null,
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(
+                response["code"],
+                ErrorCode::SignupInvitationNotFound.as_str()
+            );
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_invitation_whose_email_cannot_be_delivered_is_removed() {
+        with_test_database(async {
+            let (status, response) = send(
+                Method::POST,
+                "/admin/users/invitations",
+                json!({"email":"undeliverable@example.com"}),
+            )
+            .await;
+
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{response}");
+            let (status, response) =
+                send(Method::GET, "/admin/users/invitations", Value::Null).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(response["data"].as_array().unwrap().is_empty());
+            assert!(
+                outbox_actions()
+                    .await
+                    .iter()
+                    .any(|action| action == "user_invitation.created"),
+                "the attempt stays in the audit history"
+            );
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn list_and_mutations_require_their_own_grants() {
+        with_test_database(async {
+            seed(
+                "grants@example.com",
+                invitation::expires_at(db::Timestamp::now()),
+            )
+            .await;
+
+            let read_only = AdminAuthorization::admin_key(
+                AdminPrincipal::AdminKey {
+                    key_id: "01JZ000000000000000000000K".to_string(),
+                },
+                HashSet::from([Permission::UsersRead]),
+            );
+            let invite_only = AdminAuthorization::admin_key(
+                AdminPrincipal::AdminKey {
+                    key_id: "01JZ000000000000000000000L".to_string(),
+                },
+                HashSet::from([Permission::UsersInvite]),
+            );
+
+            for (authorization, method, uri, expected) in [
+                (
+                    read_only.clone(),
+                    Method::GET,
+                    "/admin/users/invitations",
+                    StatusCode::OK,
+                ),
+                (
+                    read_only.clone(),
+                    Method::DELETE,
+                    "/admin/users/invitations/01JZ000000000000000000000X",
+                    StatusCode::FORBIDDEN,
+                ),
+                (
+                    read_only,
+                    Method::POST,
+                    "/admin/users/invitations/01JZ000000000000000000000X/resend",
+                    StatusCode::FORBIDDEN,
+                ),
+                (
+                    invite_only.clone(),
+                    Method::GET,
+                    "/admin/users/invitations",
+                    StatusCode::FORBIDDEN,
+                ),
+                (
+                    invite_only,
+                    Method::DELETE,
+                    "/admin/users/invitations/01JZ000000000000000000000X",
+                    StatusCode::NOT_FOUND,
+                ),
+            ] {
+                let mut request = Request::builder()
+                    .method(method.clone())
+                    .uri(uri)
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from("{}"))
+                    .expect("request");
+                request.extensions_mut().insert(authorization);
+                request.extensions_mut().insert(audit_context());
+                request.extensions_mut().insert(std::sync::Arc::new(
+                    crate::gate::test_support::gate(gate::cfg::Config::default()),
+                ));
+                let response = router().oneshot(request).await.expect("response");
+                assert_eq!(response.status(), expected, "{method} {uri}");
+            }
+        })
+        .await;
+    }
+
+    const CLOSED_CHILD: &str = "STARGATE_TEST_INVITATIONS_CLOSED";
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn closed_signup_mode_disables_every_invitation_route() {
+        if std::env::var_os(CLOSED_CHILD).is_some() {
+            for (method, uri) in [
+                (Method::GET, "/admin/users/invitations"),
+                (Method::POST, "/admin/users/invitations"),
+                (
+                    Method::DELETE,
+                    "/admin/users/invitations/01JZ000000000000000000000X",
+                ),
+                (
+                    Method::POST,
+                    "/admin/users/invitations/01JZ000000000000000000000X/resend",
+                ),
+            ] {
+                let response = crate::api::admin::router()
+                    .oneshot(
+                        Request::builder()
+                            .method(method.clone())
+                            .uri(uri)
+                            .body(Body::empty())
+                            .expect("request"),
+                    )
+                    .await
+                    .expect("response");
+                assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {uri}");
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                let response: Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(response["code"], "feature.disabled", "{method} {uri}");
+                assert_eq!(response["params"]["feature"], "invitations");
+            }
+            return;
+        }
+
+        let output = tokio::task::spawn_blocking(move || {
+            crate::conf::child_test::run(
+                "api::admin::users::invitation_tests::closed_signup_mode_disables_every_invitation_route",
+                |command| {
+                    command.env(CLOSED_CHILD, "1").env("SIGNUP_MODE", "closed");
+                },
+            )
+        })
+        .await
+        .expect("child test task");
+
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }
