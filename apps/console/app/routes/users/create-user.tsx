@@ -1,4 +1,5 @@
 import {
+  Autocomplete,
   Button,
   Divider,
   TextInput,
@@ -22,6 +23,12 @@ import type {
 } from "@/services/types";
 import { CodeBox, EntityDrawer } from "@/components";
 import { organizationOptions } from "@/lib/organization-options";
+import {
+  MEMBERSHIP_ROLE_SUGGESTIONS,
+  membershipRoleError,
+  membershipRoleFilter,
+  normalizeMembershipRole,
+} from "./membership-role";
 
 interface FormValues {
   nickname: string;
@@ -104,6 +111,10 @@ const CreateUser: React.FC<Props> = ({
           return t("invalidJson");
         }
       },
+      role: (value, values) =>
+        values.organizationId.trim()
+          ? membershipRoleError(value, t)
+          : undefined,
     },
   });
 
@@ -121,7 +132,7 @@ const CreateUser: React.FC<Props> = ({
       membership: organizationId
         ? {
             organizationId,
-            role: values.role,
+            role: normalizeMembershipRole(values.role),
           }
         : undefined,
     };
@@ -296,15 +307,12 @@ const CreateUser: React.FC<Props> = ({
                   }
                 />
                 {form.values.organizationId && (
-                  <Select
+                  <Autocomplete
                     variant="filled"
                     label={t("role")}
-                    data={["owner", "admin", "member"]}
-                    value={form.values.role}
-                    allowDeselect={false}
-                    onChange={(value) =>
-                      form.setFieldValue("role", value ?? "member")
-                    }
+                    data={MEMBERSHIP_ROLE_SUGGESTIONS}
+                    filter={membershipRoleFilter}
+                    {...form.getInputProps("role")}
                   />
                 )}
               </Stack>
