@@ -39,6 +39,7 @@ import type {
   OutboxEvent,
   ServiceAccount,
   User,
+  UserInvitation,
   Query,
   SearchQuery,
   CursorList,
@@ -114,6 +115,8 @@ const initialState: State = {
   serviceAccountsQuery: {},
   users: new StoreItem<CursorList<User>>(null),
   usersQuery: {},
+  userInvitations: new StoreItem<CursorList<UserInvitation>>(null),
+  userInvitationsQuery: {},
   userOrganizations: new StoreItem<UserOrganization[], string>(null, null),
   superAdminUsers: new StoreItem<List<User>>(null),
   outboxEvents: new StoreItem<List<OutboxEvent>>(null),
@@ -1630,6 +1633,84 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         notificationText(get().language, "userInvitationSent"),
     );
     get().getUsers(get().usersQuery);
+    get().getUserInvitations(get().userInvitationsQuery);
+  },
+
+  getUserInvitations: async (query?: SearchQuery) => {
+    const invitationsQuery = { ...(query ?? get().userInvitationsQuery) };
+    const userInvitations = get().userInvitations;
+    set({
+      userInvitations: userInvitations.setLoading(),
+      userInvitationsQuery: invitationsQuery,
+    });
+    const { data, error, message } = await localizedApiResponse(
+      get().language,
+      services.admin.getUserInvitations(invitationsQuery),
+    );
+    if (get().userInvitationsQuery !== invitationsQuery) return;
+    if (error) {
+      set({ userInvitations: userInvitations.setError(message) });
+      return;
+    }
+    set({ userInvitations: userInvitations.setSuccess(data) });
+  },
+
+  resendUserInvitation: async (id: string) => {
+    const userInvitations = get().userInvitations;
+    set({ userInvitations: userInvitations.setLoading() });
+
+    const { error, message } = await localizedApiResponse(
+      get().language,
+      services.admin.resendUserInvitation(id),
+    );
+
+    if (error) {
+      set({ userInvitations: userInvitations.setError(message) });
+
+      showStoreNotification(
+        get().language,
+        "error",
+        message ??
+          notificationText(get().language, "userInvitationResendFailed"),
+      );
+      return;
+    }
+
+    showStoreNotification(
+      get().language,
+      "success",
+      notificationText(get().language, "userInvitationResent"),
+    );
+    get().getUserInvitations(get().userInvitationsQuery);
+  },
+
+  revokeUserInvitation: async (id: string) => {
+    const userInvitations = get().userInvitations;
+    set({ userInvitations: userInvitations.setLoading() });
+
+    const { error, message } = await localizedApiResponse(
+      get().language,
+      services.admin.revokeUserInvitation(id),
+    );
+
+    if (error) {
+      set({ userInvitations: userInvitations.setError(message) });
+
+      showStoreNotification(
+        get().language,
+        "error",
+        message ??
+          notificationText(get().language, "userInvitationRevokeFailed"),
+      );
+      return;
+    }
+
+    showStoreNotification(
+      get().language,
+      "success",
+      notificationText(get().language, "userInvitationRevoked"),
+    );
+    get().getUserInvitations(get().userInvitationsQuery);
   },
 
   updateUser: async (id: string, user: UpdateUserRequest) => {

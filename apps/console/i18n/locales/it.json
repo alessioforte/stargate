@@ -30,6 +30,7 @@
   "users": "Utenti",
   "user": "Utente",
   "newUser": "Nuovo Utente",
+  "invitations": "Inviti",
   "oauthClients": "Client OAuth",
   "oauthClient": "Client OAuth",
   "newOAuthClient": "Nuovo Client OAuth",
@@ -76,8 +77,11 @@
   "copy": "Copia",
   "copied": "Copiata",
   "revoke": "Revoca",
+  "resend": "Reinvia",
   "confirmRevokeApiKey": "Revocare questa chiave API?",
   "confirmRevokeAdminKey": "Revocare questa chiave admin?",
+  "revokeInvitation": "Revoca invito",
+  "confirmRevokeInvitation": "Revocare l'invito per {{email}}? Il link smette di funzionare subito.",
   "adminPermissions": {
     "superAdmin": "Super Admin",
     "resources": {
@@ -206,6 +210,10 @@
     "open": "Aperta",
     "invite": "Solo su invito",
     "closed": "Chiusa"
+  },
+  "invitationStatuses": {
+    "pending": "Invitato",
+    "expired": "Scaduto"
   },
   "allowedDomains": "Domini: {{domains}}",
   "passwordlessLogin": "Accesso senza password",
@@ -376,6 +384,10 @@
     "userCreated": "Utente creato",
     "userInvitationSendFailed": "Impossibile inviare l'invito all'utente",
     "userInvitationSent": "Invito all'utente inviato",
+    "userInvitationResendFailed": "Impossibile reinviare l'invito",
+    "userInvitationResent": "Invito reinviato",
+    "userInvitationRevokeFailed": "Impossibile revocare l'invito",
+    "userInvitationRevoked": "Invito revocato",
     "userUpdateFailed": "Impossibile aggiornare l'utente",
     "userUpdated": "Utente aggiornato",
     "userDeleteFailed": "Impossibile eliminare l'utente",

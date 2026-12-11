@@ -35,6 +35,7 @@ import type {
   CreateUserRequest,
   CreateUserInvitationRequest,
   UpdateUserRequest,
+  UserInvitation,
   Query,
   SearchQuery,
   CursorList,
@@ -117,6 +118,8 @@ export interface State {
   serviceAccountsQuery: SearchQuery;
   users: StoreItem<CursorList<User>>;
   usersQuery: SearchQuery;
+  userInvitations: StoreItem<CursorList<UserInvitation>>;
+  userInvitationsQuery: SearchQuery;
   userOrganizations: StoreItem<UserOrganization[], string>;
   superAdminUsers: StoreItem<List<User>>;
   outboxEvents: StoreItem<List<OutboxEvent>>;
@@ -231,6 +234,9 @@ export interface Actions {
   getSuperAdminUsers: (query?: Query) => Promise<void>;
   createUser: (user: CreateUserRequest) => Promise<void>;
   inviteUser: (user: CreateUserInvitationRequest) => Promise<void>;
+  getUserInvitations: (query?: SearchQuery) => Promise<void>;
+  resendUserInvitation: (id: string) => Promise<void>;
+  revokeUserInvitation: (id: string) => Promise<void>;
   updateUser: (id: string, user: UpdateUserRequest) => Promise<void>;
   deleteUser: (id: string) => Promise<void>;
   updateUserAttrs: (id: string, attrs: JsonValue) => Promise<void>;
