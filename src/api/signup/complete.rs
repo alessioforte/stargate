@@ -26,7 +26,7 @@ use tracing::error;
         (status = 200, description = "OK, plus the app to continue on when the signup started there", body = MessageWithContinuation),
         (status = 400, description = "Bad Request, or the invitation expired (`signup.invitation_expired`)", body = ErrorResponse),
         (status = 403, description = "The email domain is no longer allowed (`signup.domain_not_allowed`)", body = ErrorResponse),
-        (status = 404, description = "Not Found (`signup.invitation_not_found`), or disabled by `SIGNUP_MODE` (`feature.disabled`)", body = ErrorResponse),
+        (status = 404, description = "Not Found (`signup.request_not_found`, `signup.invitation_not_found`), or disabled by `SIGNUP_MODE` (`feature.disabled`)", body = ErrorResponse),
         (status = 409, description = "Conflict", body = ErrorResponse),
         (status = 503, description = "Service Unavailable", body = ErrorResponse),
         (status = 500, description = "Internal Server Error", body = ErrorResponse),
