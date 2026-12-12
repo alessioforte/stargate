@@ -637,6 +637,31 @@ export interface CreateUserInvitationRequest {
   targetLinkUri?: string | null;
 }
 
+export type UserInvitationStatus = "pending" | "expired";
+
+/** One row of the admin invitation list; the token is never exposed. */
+export interface UserInvitation {
+  attrs: JsonValue;
+  clientId?: string | null;
+  createdAt: string;
+  email: string;
+  expiresAt: string;
+  familyName?: string | null;
+  givenName?: string | null;
+  id: string;
+  invitedBy: string;
+  invitedByType: string;
+  locale: string;
+  nickname?: string | null;
+  organizationId?: string | null;
+  phoneNumber?: string | null;
+  picture?: string | null;
+  role?: string | null;
+  sentAt: string;
+  status: UserInvitationStatus;
+  targetLinkUri?: string | null;
+}
+
 export interface UpdateUserRequest {
   email: string;
   familyName?: string | null;

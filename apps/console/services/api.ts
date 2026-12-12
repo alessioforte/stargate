@@ -49,6 +49,7 @@ import type {
   UpdateServiceAccountRequest,
   UpdateUserRequest,
   User,
+  UserInvitation,
   UserSessionsRevocationResponse,
   UserAttrsRequest,
   UserOrganization,
@@ -389,6 +390,28 @@ export default class AdminApiService {
       url: "/users/invitations",
       method: "POST",
       data: body,
+    });
+  }
+
+  getUserInvitations(query?: SearchQuery) {
+    return this.request<CursorList<UserInvitation>>({
+      url: "/users/invitations",
+      method: "GET",
+      params: query,
+    });
+  }
+
+  resendUserInvitation(id: string) {
+    return this.request<UserInvitation>({
+      url: `/users/invitations/${encodeURIComponent(id)}/resend`,
+      method: "POST",
+    });
+  }
+
+  revokeUserInvitation(id: string) {
+    return this.request<MessageResponse>({
+      url: `/users/invitations/${encodeURIComponent(id)}`,
+      method: "DELETE",
     });
   }
 

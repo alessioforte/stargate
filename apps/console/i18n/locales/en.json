@@ -30,6 +30,7 @@
   "users": "Users",
   "user": "User",
   "newUser": "New User",
+  "invitations": "Invitations",
   "oauthClients": "OAuth Clients",
   "oauthClient": "OAuth Client",
   "newOAuthClient": "New OAuth Client",
@@ -76,8 +77,11 @@
   "copy": "Copy",
   "copied": "Copied",
   "revoke": "Revoke",
+  "resend": "Resend",
   "confirmRevokeApiKey": "Revoke this API key?",
   "confirmRevokeAdminKey": "Revoke this admin key?",
+  "revokeInvitation": "Revoke invitation",
+  "confirmRevokeInvitation": "Revoke the invitation for {{email}}? The link stops working immediately.",
   "adminPermissions": {
     "superAdmin": "Super Admin",
     "resources": {
@@ -206,6 +210,10 @@
     "open": "Open",
     "invite": "Invite only",
     "closed": "Closed"
+  },
+  "invitationStatuses": {
+    "pending": "Invited",
+    "expired": "Expired"
   },
   "allowedDomains": "Domains: {{domains}}",
   "passwordlessLogin": "Passwordless login",
@@ -376,6 +384,10 @@
     "userCreated": "User created successfully",
     "userInvitationSendFailed": "Failed to send user invitation",
     "userInvitationSent": "User invitation sent successfully",
+    "userInvitationResendFailed": "Failed to resend the user invitation",
+    "userInvitationResent": "User invitation resent",
+    "userInvitationRevokeFailed": "Failed to revoke the user invitation",
+    "userInvitationRevoked": "User invitation revoked",
     "userUpdateFailed": "Failed to update user",
     "userUpdated": "User updated successfully",
     "userDeleteFailed": "Failed to delete user",
