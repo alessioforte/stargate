@@ -166,7 +166,6 @@ export default function Login() {
           )}
           <TextInput
             withAsterisk
-            style={{ minHeight: 90 }}
             type="text"
             variant="filled"
             label={t("username")}
@@ -177,7 +176,6 @@ export default function Login() {
           />
           <PasswordInput
             withAsterisk
-            style={{ minHeight: 90 }}
             variant="filled"
             label={t("password")}
             placeholder={t("password")}

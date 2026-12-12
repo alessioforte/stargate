@@ -18,4 +18,98 @@
 
 .auth-panel {
   width: min(100%, 380px);
+  min-width: 0;
+}
+
+/* Long names stay inside the panel at every width. Mantine gives a
+   single-line button its usual height; only a wrapped label grows it. */
+.auth-panel .mantine-Button-root {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  min-height: var(--button-height);
+  padding-block: 4px;
+}
+
+.auth-panel .mantine-Button-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The signup form is taller than the viewport: reserve room for the fixed
+   toolbar on wider screens too, where the page has no phone top padding. */
+@media (min-width: 415px) {
+  .auth-panel .auth-signup-completion {
+    padding-top: 64px;
+  }
+}
+
+@media (max-width: 414px) {
+  .auth-toolbar {
+    top: 8px;
+    right: 8px;
+    padding: 4px;
+    border-radius: var(--mantine-radius-md);
+    background: var(--mantine-color-body);
+  }
+
+  .auth-main {
+    padding: 64px 16px 24px;
+  }
+
+  .auth-panel :is(input, textarea, select) {
+    font-size: 16px;
+  }
+
+  /* The wrapper carries the size as an inline custom property; override it
+     so the field itself, not only its container, reaches 44 px. */
+  .auth-panel .mantine-Input-wrapper,
+  .auth-panel .mantine-PasswordInput-wrapper {
+    --input-height: 44px !important;
+    --input-fz: 16px !important;
+  }
+
+  .auth-panel .mantine-Input-section {
+    min-width: 44px;
+  }
+
+  .auth-panel .mantine-Button-root {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+
+  /* Vertical padding enlarges the target of text links without changing their
+     inline flow, so centered links stay centered. */
+  .auth-panel .mantine-Anchor-root {
+    padding-block: 14px;
+  }
+
+  .auth-panel .mantine-Checkbox-body {
+    align-items: center;
+  }
+
+  .auth-panel .mantine-Checkbox-label {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .auth-panel .mantine-PasswordInput-visibilityToggle {
+    flex: none;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .auth-language {
+    width: 44px;
+    height: 44px;
+  }
+
+  .auth-panel input[autocomplete="one-time-code"] {
+    width: 44px;
+    height: 44px;
+    font-size: 16px;
+  }
 }

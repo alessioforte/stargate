@@ -108,7 +108,6 @@ export default function SignupRequest() {
           )}
           <TextInput
             withAsterisk
-            style={{ minHeight: 90 }}
             type="email"
             variant="filled"
             label={t("email")}
