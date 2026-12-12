@@ -23,7 +23,8 @@ const CodeBox: React.FC<Props> = ({
     <CodeMirror
       readOnly={readOnly}
       indentWithTab
-      style={{ height: "100%" }}
+      height="100%"
+      style={{ height: "100%", width: "100%", minHeight: 0 }}
       value={value}
       theme={colorScheme === "dark" ? monokaiDimmed : colorScheme}
       onError={console.log}

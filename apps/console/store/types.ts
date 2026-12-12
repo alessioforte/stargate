@@ -212,11 +212,12 @@ export interface Actions {
   ) => Promise<SelectOption[]>;
   createOrganization: (
     organization: CreateOrganizationRequest,
-  ) => Promise<void>;
+  ) => Promise<Organization | null>;
   updateOrganization: (
     id: string,
     organization: UpdateOrganizationRequest,
-  ) => Promise<void>;
+  ) => Promise<Organization | null>;
+  deleteOrganization: (id: string) => Promise<boolean>;
 
   getServiceAccounts: (query?: SearchQuery) => Promise<void>;
   searchServiceAccountOptions: (query: string) => Promise<SelectOption[]>;

@@ -32,6 +32,8 @@ export default function RevisionConflictDialog({
   const t = useTranslations();
   return (
     <Modal
+      centered
+      size="sm"
       opened={opened}
       onClose={() => {}}
       title={t("revisionConflictTitle")}
@@ -39,24 +41,24 @@ export default function RevisionConflictDialog({
       closeOnClickOutside={false}
       closeOnEscape={false}
     >
-      <Stack>
-        <Text>{t("revisionConflictDescription")}</Text>
+      <Stack gap="md">
+        <Text size="sm">{t("revisionConflictDescription")}</Text>
         {latest && (
           <Stack gap={4}>
-            <Text>
+            <Text size="sm">
               {t("documentVersion")}: {latest.version}
             </Text>
-            <Text>
+            <Text size="sm">
               {t("updatedBy")}:{" "}
               {actorEmail ?? latest.updatedBy ?? t("systemActor")}
             </Text>
-            <Text>
+            <Text size="sm">
               {t("updatedAt")}: {formatDate(latest.updatedAt, null, language)}
             </Text>
           </Stack>
         )}
         {error && <Alert color="red">{error}</Alert>}
-        <Group justify="flex-end">
+        <Group justify="flex-end" gap="sm">
           {error && (
             <Button onClick={onRetry} loading={loading}>
               {t("retry")}

@@ -331,6 +331,13 @@ export default class AdminApiService {
     });
   }
 
+  deleteOrganization(id: string) {
+    return this.request<MessageResponse>({
+      url: `/organizations/${encodeURIComponent(id)}`,
+      method: "DELETE",
+    });
+  }
+
   getServiceAccounts(query?: SearchQuery) {
     return this.request<CursorList<ServiceAccount>>({
       url: "/service-accounts",
