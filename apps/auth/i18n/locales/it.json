@@ -75,8 +75,6 @@
     "passwordDoesNotMatch": "doesn't match password",
     "code": "Inserisci il codice di verifica",
     "missingChallenge": "Avvia un nuovo accesso per ricevere un codice aggiornato",
-    "invalidToken": "Token di reset password non valido o mancante",
-    "invalidSignupToken": "Token di registrazione non valido o mancante",
     "401": "Credenziali non valide",
     "500": "Si è verificato un errore interno e non è stato possibile completare l'operazione"
   },

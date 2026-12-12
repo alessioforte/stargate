@@ -75,8 +75,6 @@
     "passwordDoesNotMatch": "doesn't match password",
     "code": "Enter the verification code",
     "missingChallenge": "Start a new sign-in request to get a fresh verification code",
-    "invalidToken": "Invalid or missing password reset token",
-    "invalidSignupToken": "Invalid or missing signup token",
     "401": "Invalid username or password",
     "500": "Internal server error"
   },
