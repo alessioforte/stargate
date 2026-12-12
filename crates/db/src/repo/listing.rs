@@ -1,5 +1,5 @@
 use crate::backend::Db;
-use crate::ent::{ApiKeyFilter, ApiKeyOwner, SearchPage};
+use crate::ent::{ApiKeyFilter, ApiKeyOwner, SearchPage, UserFilter};
 use sqlx::QueryBuilder;
 
 pub(super) fn search(
@@ -68,6 +68,19 @@ pub(super) fn api_key_filter(sql: &mut QueryBuilder<Db>, filter: &ApiKeyFilter<'
                 .push_bind(id.to_owned());
         }
         sql.push(")");
+    }
+}
+
+pub(super) fn user_filter(sql: &mut QueryBuilder<Db>, filter: &UserFilter<'_>) {
+    if let Some(organization_id) = filter.organization_id {
+        // The (org_id, user_id) index makes the subquery an index scan over one
+        // organization's memberships; the users table is never joined through a
+        // full scan of the membership table.
+        sql.push(" AND e.id IN (SELECT user_id FROM ")
+            .push(super::USER_ORGANIZATION)
+            .push(" WHERE org_id = ")
+            .push_bind(organization_id.to_owned())
+            .push(")");
     }
 }
 

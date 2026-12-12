@@ -1,8 +1,12 @@
 use super::*;
 
 impl Service {
-    pub async fn page_users(&self, page: &crate::ent::SearchPage<'_>) -> Result<Vec<User>> {
-        self.user.page(&self.pool, page).await
+    pub async fn page_users(
+        &self,
+        page: &crate::ent::SearchPage<'_>,
+        filter: &crate::ent::UserFilter<'_>,
+    ) -> Result<Vec<User>> {
+        self.user.page(&self.pool, page, filter).await
     }
     pub async fn page_organizations(
         &self,

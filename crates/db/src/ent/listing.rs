@@ -16,6 +16,12 @@ pub struct SearchPage<'a> {
     pub limit: i64,
 }
 
+/// Restricts a user listing to the members of one organization.
+#[derive(Default)]
+pub struct UserFilter<'a> {
+    pub organization_id: Option<&'a str>,
+}
+
 #[derive(Clone, Copy)]
 pub enum ApiKeyOwner {
     User,
