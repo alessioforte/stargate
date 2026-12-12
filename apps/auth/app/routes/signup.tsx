@@ -127,14 +127,30 @@ function SignupCompletion() {
       return;
     }
 
-    const result = await completeSignup({
+    const payload = {
       token: completionToken,
       givenName: values.givenName.trim(),
       familyName: values.familyName.trim(),
       nickname: values.nickname.trim(),
       password: values.password,
       phoneNumber: values.phoneNumber.trim() || null,
-    });
+    };
+    let result = await completeSignup(payload);
+
+    if (result.status === "error" && result.linkError === "invalid_signup") {
+      // The completion JWT can expire while the emailed invitation still works.
+      const refreshed = await loadSignup(sourceToken);
+      if (refreshed.status === "error") {
+        setLinkError(refreshed.reason);
+        return;
+      }
+
+      setCompletionToken(refreshed.signup.token);
+      result = await completeSignup({
+        ...payload,
+        token: refreshed.signup.token,
+      });
+    }
 
     if (result.status === "success") {
       setContinuation(result.continuation ?? null);
