@@ -1419,7 +1419,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "organizationDeleteFailed"),
       );
-      return;
+      return false;
     }
 
     showStoreNotification(
@@ -1431,6 +1431,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getOrganizations();
+    return true;
   },
 
   getServiceAccounts: async (query?: SearchQuery) => {

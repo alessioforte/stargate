@@ -217,7 +217,7 @@ export interface Actions {
     id: string,
     organization: UpdateOrganizationRequest,
   ) => Promise<Organization | null>;
-  deleteOrganization: (id: string) => Promise<void>;
+  deleteOrganization: (id: string) => Promise<boolean>;
 
   getServiceAccounts: (query?: SearchQuery) => Promise<void>;
   searchServiceAccountOptions: (query: string) => Promise<SelectOption[]>;

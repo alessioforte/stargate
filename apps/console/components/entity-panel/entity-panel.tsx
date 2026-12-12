@@ -18,7 +18,6 @@ import {
   Tabs,
   Text,
   TextInput,
-  Title,
   Tooltip,
 } from "@mantine/core";
 import { GoCheck, GoCopy } from "react-icons/go";
@@ -29,7 +28,8 @@ export interface EntityPanelAction {
   disabled?: boolean;
   label: ReactNode;
   loading?: boolean;
-  onClick: () => void | Promise<void>;
+  /** Resolve `false` when the action did not run, so callers stay open. */
+  onClick: () => void | boolean | Promise<void | boolean>;
 }
 
 export interface EntityPanelConfirmation {
@@ -129,8 +129,8 @@ const EntityPanel: React.FC<Props> = ({
       if (pending || action.disabled || action.loading) return false;
       setPending(true);
       try {
-        await action.onClick();
-        return true;
+        const result = await action.onClick();
+        return result !== false;
       } catch {
         return false;
       } finally {
@@ -276,9 +276,7 @@ const EntityPanel: React.FC<Props> = ({
             wrap="nowrap"
             className={classes.header}
           >
-            <Title order={4} className={classes.title}>
-              {title}
-            </Title>
+            <Drawer.Title className={classes.title}>{title}</Drawer.Title>
             {!secret && view === "form" && (
               <CloseButton aria-label={t("close")} onClick={requestClose} />
             )}

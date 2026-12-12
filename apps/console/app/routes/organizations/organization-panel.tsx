@@ -24,7 +24,7 @@ interface Props {
   onCreate: (
     organization: CreateOrganizationRequest,
   ) => Promise<Organization | null>;
-  onDelete: (id: string) => Promise<void>;
+  onDelete: (id: string) => Promise<boolean>;
   onUpdate: (
     id: string,
     organization: UpdateOrganizationRequest,
@@ -65,15 +65,16 @@ const OrganizationPanel: React.FC<Props> = ({
     },
   });
 
-  // The panel stays open across create and edit: rebase the form whenever it
-  // starts editing another entity.
+  // The panel stays open across create and edit, so rebase the form every time
+  // it opens or starts editing another entity. Otherwise a discarded draft
+  // comes back on the next open.
   useEffect(() => {
     const values = organizationToFormValues(organization);
     form.setInitialValues(values);
     form.setValues(values);
     form.resetDirty();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [organization?.id]);
+  }, [opened, organization?.id]);
 
   const save = async (values: FormValues) => {
     const payload = {
@@ -85,16 +86,18 @@ const OrganizationPanel: React.FC<Props> = ({
       ? await onUpdate(organization.id, payload)
       : await onCreate(payload);
 
-    if (!saved) return;
+    if (!saved) return false;
     const savedValues = organizationToFormValues(saved);
     form.setInitialValues(savedValues);
     form.setValues(savedValues);
     form.resetDirty();
+    return true;
   };
 
   const details: EntityPanelTab = {
     value: "details",
     label: t("details"),
+    error: form.errors.name,
     content: (
       <Stack gap="md">
         <TextInput
@@ -136,8 +139,8 @@ const OrganizationPanel: React.FC<Props> = ({
       primary={{
         label: t("save"),
         onClick: async () => {
-          if (form.validate().hasErrors) return;
-          await save(form.values);
+          if (form.validate().hasErrors) return false;
+          return save(form.values);
         },
       }}
       destructive={
