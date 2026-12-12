@@ -1,8 +1,8 @@
 use crate::err::ErrorResponse;
 use crate::iam::email_throttle::{EmailFlow, check_and_record_email_request};
 use crate::iam::oidc::continuation::LoginContinuation;
+use crate::iam::pwd;
 use crate::iam::user::profile::{format_name, locale as user_locale};
-use crate::iam::{auth::jwt::jwt_config, pwd};
 use crate::web::links::change_password_url;
 use crate::web::messages::{MessageCode, MessageResponse};
 use axum::Json;
@@ -26,7 +26,7 @@ pub struct ForgotPasswordRequestBody {
     path = "/account/credentials",
     tags = ["Account"],
     summary = "Initiate Password Reset",
-    description = "Request a password-reset link for an email address. The response is the same whether or not an account uses the address: the pending request and its email are prepared after it, so a store failure on those keys changes nothing. While a reset request is pending, a new request resends its link. When the reset starts from an app (`interactionId`), the completed reset returns there.",
+    description = "Request a password-reset link for an email address. The response is the same whether or not an account uses the address: the pending request and its email are prepared after it, so a store failure on those keys changes nothing. A new request issues a new link and ends the previous one. When the reset starts from an app (`interactionId`), the completed reset returns there.",
     request_body = ForgotPasswordRequestBody,
     responses(
         (status = 200, description = "OK", body = MessageResponse),
@@ -67,11 +67,11 @@ pub async fn post_credentials(
 /// caller. A failure is logged and the address can ask again.
 fn spawn_reset_request(user: User, continuation: Option<LoginContinuation>) {
     std::mem::drop(tokio::spawn(async move {
-        // Reuse the pending request so a lost or failed email can be resent;
-        // the per-recipient throttle bounds the repeats. Issuing the link
-        // renews the request, so the two deadlines coincide.
-        let sid = match pwd::reset::issue_change_password_request(&user.email, continuation).await {
-            Ok(sid) => sid,
+        // A new link replaces any pending one, because the plain token is
+        // never kept; the per-recipient throttle bounds the repeats.
+        let token = match pwd::reset::issue_change_password_request(&user.email, continuation).await
+        {
+            Ok(token) => token,
             Err(error) => {
                 tracing::error!(
                     %error,
@@ -83,20 +83,14 @@ fn spawn_reset_request(user: User, continuation: Option<LoginContinuation>) {
         };
         let locale = user_locale(&user).unwrap_or_else(smtp::default_locale);
         std::mem::drop(tokio::task::spawn_blocking(move || {
-            if let Err(error) = send_reset_email(&user, sid, locale) {
+            if let Err(error) = send_reset_email(&user, token, locale) {
                 tracing::error!(%error, user_id = %user.id, "failed to send password-reset email");
             }
         }));
     }));
 }
 
-fn send_reset_email(user: &User, sid: String, locale: tools::Locale) -> anyhow::Result<()> {
-    let claim = jwt::Claims::default()
-        .sub_id(user.id.clone())
-        .email(user.email.clone())
-        .sid(sid);
-    let token = jwt_config().generate_password_reset_token(claim)?;
-
+fn send_reset_email(user: &User, token: String, locale: tools::Locale) -> anyhow::Result<()> {
     let given_name = user.given_name.clone().unwrap_or_default();
     let family_name = user.family_name.clone().unwrap_or_default();
     Smtp::new()
@@ -118,6 +112,7 @@ mod tests {
     use db::ent::{
         CredentialType, Profile, TrustedAuditActor, TrustedAuditContext, TrustedAuditRequest,
     };
+    use store::Store;
 
     async fn user(email: &str, nickname: &str) {
         let context = TrustedAuditContext::application(
@@ -222,7 +217,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_link_renews_the_pending_request_it_was_sent_for() {
+    async fn a_new_link_replaces_the_pending_request_and_its_token() {
         with_test_database(async {
             let email = "known@example.com";
             user(email, "known").await;
@@ -230,28 +225,49 @@ mod tests {
             request(email, None).await;
 
             let store = crate::data::store::use_store();
-            let key = store::keys::account::password_reset(email);
-            let first = wait_for_pending_request(email, |_| true).await;
-            let first_deadline = store.expiry(&key).expect("pending request");
+            let lookup = store::keys::account::password_reset_lookup(email);
+            wait_for_pending_request(email, |_| true).await;
+            let first_hash = store
+                .get::<String>(lookup.as_str())
+                .await
+                .unwrap()
+                .expect("the issued token hash");
+            let first_deadline = store
+                .expiry(&store::keys::account::password_reset(&first_hash))
+                .expect("pending request");
 
             tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
             // The link is requested again, this time from an app.
             let interaction = interaction("orders").await;
             request(email, Some(&interaction)).await;
 
-            // The same pending request, so the link already in the mailbox
-            // stays valid, now pointing at the newest app.
+            // The new link replaces the previous token and renews the request.
             let renewal = crate::iam::oidc::continuation::LoginContinuation::new("orders", None);
             let request = wait_for_pending_request(email, |pending| {
                 pending.continuation.as_ref() == Some(&renewal)
             })
             .await;
-            let renewed_deadline = store.expiry(&key).expect("pending request");
+            let second_hash = store
+                .get::<String>(lookup.as_str())
+                .await
+                .unwrap()
+                .expect("the new token hash");
+            assert_ne!(second_hash, first_hash);
+            assert!(
+                !store
+                    .exists(&store::keys::account::password_reset(&first_hash))
+                    .await
+                    .unwrap(),
+                "the previous request is removed"
+            );
+            let renewed_deadline = store
+                .expiry(&store::keys::account::password_reset(&second_hash))
+                .expect("pending request");
             assert!(
                 renewed_deadline > first_deadline + 1000,
                 "{first_deadline} and {renewed_deadline}"
             );
-            assert_eq!(request.sid, first.sid);
+            assert_eq!(request.email, email);
             assert_eq!(request.continuation, Some(renewal));
         })
         .await;

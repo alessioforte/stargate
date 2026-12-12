@@ -233,16 +233,8 @@ async fn reset_revokes_every_session(expired: bool) {
             .unwrap()
             .to_string()
     } else {
-        let sid = pwd::reset::issue_change_password_request(&user.email, None)
+        pwd::reset::issue_change_password_request(&user.email, None)
             .await
-            .unwrap();
-        jwt_config()
-            .generate_password_reset_token(
-                jwt::Claims::default()
-                    .sub_id(user.id.clone())
-                    .email(user.email.clone())
-                    .sid(sid),
-            )
             .unwrap()
     };
     let body = json!({"token": reset_token, "password": PASSWORD});
@@ -352,16 +344,8 @@ async fn refresh_replay_ends_the_session() {
 
 async fn a_reset_request_is_consumed_once() {
     let user = create_user().await;
-    let sid = pwd::reset::issue_change_password_request(&user.email, None)
+    let token = pwd::reset::issue_change_password_request(&user.email, None)
         .await
-        .unwrap();
-    let token = jwt_config()
-        .generate_password_reset_token(
-            jwt::Claims::default()
-                .sub_id(user.id.clone())
-                .email(user.email.clone())
-                .sid(sid),
-        )
         .unwrap();
     let invalid = put_credentials(request(
         "/account/credentials",
@@ -388,13 +372,13 @@ async fn a_reset_request_is_consumed_once() {
 
 async fn tokens_are_bound_to_their_flow() {
     let user = create_user().await;
-    let sid = pwd::reset::issue_change_password_request(&user.email, None)
+    let reset = pwd::reset::issue_change_password_request(&user.email, None)
         .await
         .unwrap();
     let claims = jwt::Claims::default()
         .sub_id(user.id.clone())
         .email(user.email.clone())
-        .sid(sid);
+        .sid("request".to_string());
     for token in [
         jwt_config().generate_token(&claims).unwrap(),
         jwt_config().generate_signup_token(claims.clone()).unwrap(),
@@ -405,9 +389,9 @@ async fn tokens_are_bound_to_their_flow() {
         ))
         .await
         .unwrap_err();
-        assert_eq!(error.code, ErrorCode::PasswordResetTokenInvalid);
+        assert_eq!(error.code, ErrorCode::PasswordResetRequestInvalid);
     }
-    let reset = jwt_config().generate_password_reset_token(claims).unwrap();
+
     let error = crate::api::signup::verification::get_signup(
         http::Request::builder()
             .uri("/signup")
@@ -417,11 +401,33 @@ async fn tokens_are_bound_to_their_flow() {
     )
     .await
     .unwrap_err();
-    assert_eq!(error.code, ErrorCode::SignupTokenInvalid);
+    assert_eq!(error.code, ErrorCode::SignupRequestNotFound);
     let error = crate::api::signup::complete::put_signup(request("/signup", json!({
         "token": reset, "password": PASSWORD, "givenName": "", "familyName": "", "nickname": "", "phoneNumber": null,
     }))).await.unwrap_err();
     assert_eq!(error.code, ErrorCode::SignupTokenInvalid);
+
+    let (signup, _) = crate::iam::user::email_verification::issue_email_verification_request(
+        "new@example.com",
+        None,
+        tools::Locale::En,
+    )
+    .await
+    .unwrap();
+    let error = put_credentials(request(
+        "/account/credentials",
+        json!({"token": signup, "password": PASSWORD}),
+    ))
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::PasswordResetRequestInvalid);
+    assert!(
+        pwd::reset::validate_change_password_token(&reset)
+            .await
+            .unwrap()
+            .is_some(),
+        "a cross-flow attempt leaves the reset token intact"
+    );
 }
 
 async fn uniqueness_conflicts_are_conflicts() {
@@ -944,16 +950,8 @@ async fn forgotten_after_credential_change(user: &User) {
             .is_ok()
     );
 
-    let sid = pwd::reset::issue_change_password_request(&user.email, None)
+    let token = pwd::reset::issue_change_password_request(&user.email, None)
         .await
-        .unwrap();
-    let token = jwt_config()
-        .generate_password_reset_token(
-            jwt::Claims::default()
-                .sub_id(user.id.clone())
-                .email(user.email.clone())
-                .sid(sid),
-        )
         .unwrap();
     let _ = put_credentials(request(
         "/account/credentials",

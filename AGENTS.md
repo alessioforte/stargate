@@ -1153,23 +1153,28 @@ login generation through `revoke_all_sessions` after writing the credential and
 before reading the index. A login that checked the previous password, including a
 pending MFA login, cannot restore a session or recognized network after the revocation.
 An expired-password login rechecks the credential timestamp and the login generation
-before and after renewing its change-password request, deletes the request and fails as
+before and after issuing its change-password token, deletes the request and fails as
 invalid credentials if either changed. A reset deletes the pending request again after
 committing the new credential; a crash or a store error between that commit and
 the second deletion is the only remaining window.
 Generation reads and confirmation fail closed with `503 auth.state_unavailable`.
-Reset, signup email-verification and signup completion JWTs require separate
-purpose types (`pwd_reset`, `signup_verification`, `signup`); untyped tokens are
-rejected. Each credential token lasts one hour and carries its own `jti`.
+Signup completion JWTs require the `signup` purpose type; untyped tokens are
+rejected. Emailed signup-verification and password-reset links carry a 256-bit
+opaque token instead (`iam::user::link_token`), and only its SHA-256 is stored,
+so the URL stays short and a resend replaces the previous link. Each credential
+token lasts one hour; the signup completion JWT carries its own `jti`.
 
 Forgot password (`POST /account/credentials`): always `200 password.reset_requested`,
 whether or not an account uses the address (only exact email matches get a link,
 never nickname/phone). Issuing the pending request
-(`{em:<email hash>}:password-reset`, 1h) and the JWT/SMTP delivery run after the
+(`{pr:<token hash>}:password-reset`, 1h, plus the address's current token hash
+under `{em:<email hash>}:password-reset`) and SMTP delivery run after the
 response (`tokio::spawn`, then `spawn_blocking`), so neither response time nor a
-store failure on that key reveals the account; failures are only logged and the
-address can ask again. The request is reused and its link resent, bounded by the
-per-recipient throttle, so a failed delivery can be retried.
+store failure on those keys reveals the account; failures are only logged and
+the address can ask again. A new request issues a new token and ends the
+previous link, bounded by the per-recipient throttle.
+`GET /account/credentials` with the token in `Authorization: Bearer` verifies it
+without consuming it; `PUT` consumes the request before writing the credential.
 
 Account creation (`SIGNUP_MODE`, `src/conf/features.rs`; administrators can always use
 `POST /admin/users`):
@@ -1198,15 +1203,16 @@ Account creation (`SIGNUP_MODE`, `src/conf/features.rs`; administrators can alwa
   with `user_invitation.revoked` (`reason: delivery_failed`). Completion creates the
   user, its credential and membership, deletes the row, and appends `user.created`,
   the membership event and `user_invitation.completed` in one transaction.
-- Self-service signups stay in the state store (`{sg:<sid>}:signup`): they complete
-  only while the mode is still `open` and the domain still allowed
-  (`api::signup::ensure_self_service`), so a stricter mode applies to signups under
-  way.
+- Self-service signups stay in the state store (`{v:<token hash>}:verification`,
+  plus the address's current token hash under
+  `{em:<email hash>}:verification-lookup`): they complete only while the mode is
+  still `open` and the domain still allowed (`api::signup::ensure_self_service`),
+  so a stricter mode applies to signups under way.
 
 Signup (`POST /signup`, `open` only): always `200 signup.requested` for a valid address
 (`400 request.invalid` otherwise). After the response a new address has its
-verification link stored and sent, a pending signup has its link renewed and
-resent (same `sid`), and an existing account gets a `SignupAccountExists`
+verification link stored and sent, a pending signup gets a new link that ends
+the previous one, and an existing account gets a `SignupAccountExists`
 sign-in reminder, so neither the response, its timing, nor a store failure on
 the signup keys reveals the account; write failures are only logged. Admin
 invitations keep their `409` conflicts and wait for delivery; a failure removes
@@ -1604,8 +1610,10 @@ base path (including their descendants) on IAM hosts with `404`, even with a
 catch-all gateway router. Other hosts keep gateway routing. `/docs` is served on
 identity and admin listeners and includes only the planes that listener serves.
 IAM APIs never authenticate session/access tokens from query parameters. Signup
-verification (`GET /signup`) takes its purpose token in `Authorization: Bearer`;
-the auth app extracts it from the emailed page URL before making that API call.
+verification (`GET /signup`) and password-reset verification
+(`GET /account/credentials`) take the opaque link token in `Authorization:
+Bearer`; the auth app extracts it from the emailed page URL before making that
+API call.
 OAuth/OIDC protocol parameters such as `code`, `state`, and `id_token_hint` retain
 their specified transport; UserInfo POST still accepts form `access_token`.
 

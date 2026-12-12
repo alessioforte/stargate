@@ -4,7 +4,6 @@ use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::user::{
     email_verification, nicknames,
     profile::{format_name, with_locale},
-    signup,
 };
 use crate::iam::{auth::jwt::jwt_config, pwd};
 use crate::web::messages::{MessageCode, MessageWithContinuation};
@@ -27,7 +26,7 @@ use tracing::error;
         (status = 200, description = "OK, plus the app to continue on when the signup started there", body = MessageWithContinuation),
         (status = 400, description = "Bad Request, or the invitation expired (`signup.invitation_expired`)", body = ErrorResponse),
         (status = 403, description = "The email domain is no longer allowed (`signup.domain_not_allowed`)", body = ErrorResponse),
-        (status = 404, description = "Not Found (`signup.invitation_not_found`), or disabled by `SIGNUP_MODE` (`feature.disabled`)", body = ErrorResponse),
+        (status = 404, description = "Not Found (`signup.request_not_found`, `signup.invitation_not_found`), or disabled by `SIGNUP_MODE` (`feature.disabled`)", body = ErrorResponse),
         (status = 409, description = "Conflict", body = ErrorResponse),
         (status = 503, description = "Service Unavailable", body = ErrorResponse),
         (status = 500, description = "Internal Server Error", body = ErrorResponse),
@@ -68,7 +67,7 @@ async fn complete_self_service(
     body: SignupCompleteRequestBody,
     audit_request: TrustedAuditRequest,
 ) -> Result<MessageWithContinuation, ErrorResponse> {
-    let signup = signup::get_signup_request(sid)
+    let signup = email_verification::validate_email_verification_token(sid)
         .await?
         .ok_or_else(|| ErrorResponse::new(ErrorCode::SignupRequestNotFound))?;
 
@@ -114,7 +113,6 @@ async fn complete_self_service(
     .await
     .map_err(user_create_error)?;
 
-    let _ = signup::delete_signup_request(sid).await;
     let _ = email_verification::delete_email_verification_request(sid).await;
     send_completed_email(&user, locale).await?;
 
@@ -335,8 +333,7 @@ mod tests {
     use crate::err::ErrorCode;
     use crate::iam::auth::jwt::jwt_config;
     use crate::iam::oidc::continuation::LoginContinuation;
-    use crate::iam::user::signup::PendingSignupProfile;
-    use crate::iam::user::{email_verification, invitation as user_invitation, link_token, signup};
+    use crate::iam::user::{email_verification, invitation as user_invitation, link_token};
     use crate::web::messages::MessageWithContinuation;
     use axum::body::Body;
     use db::ent::{OAuthClient, TrustedAuditContext, UserInvitation};
@@ -568,7 +565,7 @@ mod tests {
             assert_ne!(opened.token, token, "the opaque token is exchanged");
 
             let unknown = open_invitation(&link_token::generate()).await.unwrap_err();
-            assert_eq!(unknown.code, ErrorCode::SignupInvitationNotFound);
+            assert_eq!(unknown.code, ErrorCode::SignupRequestNotFound);
 
             let (expired, expired_token) =
                 pending_invitation("expired@example.com", None, past()).await;
@@ -592,7 +589,7 @@ mod tests {
             );
 
             let used = open_invitation(&token).await.unwrap_err();
-            assert_eq!(used.code, ErrorCode::SignupInvitationNotFound);
+            assert_eq!(used.code, ErrorCode::SignupRequestNotFound);
             assert!(
                 crate::data::db::get_user_invitation(&invitation.id)
                     .await
@@ -621,8 +618,9 @@ mod tests {
             .unwrap()
             .expect("invitation resent");
 
+            // The old hash names no row and no pending signup any more.
             let previous = open_invitation(&old_link).await.unwrap_err();
-            assert_eq!(previous.code, ErrorCode::SignupInvitationNotFound);
+            assert_eq!(previous.code, ErrorCode::SignupRequestNotFound);
             let stale = put_signup(body_request(opened.token, "Ada", "Lovelace"))
                 .await
                 .unwrap_err();
@@ -883,6 +881,68 @@ mod tests {
         .await;
     }
 
+    const NEW_SELF_SERVICE_CHILD: &str = "STARGATE_TEST_NEW_SELF_SERVICE_LINK";
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_new_self_service_link_ends_the_previous_one_and_is_used_once() {
+        if std::env::var_os(NEW_SELF_SERVICE_CHILD).is_some() {
+            with_test_database(async {
+                let email = "new-self-service@example.com";
+                let (first, _) =
+                    email_verification::issue_email_verification_request(email, None, Locale::En)
+                        .await
+                        .expect("first link");
+                let opened = open_invitation(&first).await.expect("the first link opens");
+
+                let (second, _) =
+                    email_verification::issue_email_verification_request(email, None, Locale::En)
+                        .await
+                        .expect("second link");
+                assert_ne!(second, first);
+                let previous = open_invitation(&first).await.unwrap_err();
+                assert_eq!(previous.code, ErrorCode::SignupRequestNotFound);
+                let stale = put_signup(body_request(opened.token, "Ada", "Lovelace"))
+                    .await
+                    .unwrap_err();
+                assert_eq!(stale.code, ErrorCode::SignupRequestNotFound);
+
+                let current = open_invitation(&second).await.expect("the new link opens");
+                let response = put_signup(body_request(current.token, "Ada", "Lovelace"))
+                    .await
+                    .expect("the new link completes")
+                    .0;
+                assert_eq!(
+                    response.message.code,
+                    crate::web::messages::MessageCode::SignupCompleted
+                );
+
+                let used = open_invitation(&second).await.unwrap_err();
+                assert_eq!(used.code, ErrorCode::SignupRequestNotFound);
+            })
+            .await;
+            return;
+        }
+
+        let output = tokio::task::spawn_blocking(move || {
+            crate::conf::child_test::run(
+                "api::signup::complete::tests::a_new_self_service_link_ends_the_previous_one_and_is_used_once",
+                |command| {
+                    command
+                        .env(NEW_SELF_SERVICE_CHILD, "1")
+                        .env("SIGNUP_MODE", "open");
+                },
+            )
+        })
+        .await
+        .expect("child test task");
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
     const SELF_SERVICE_CHILD: &str = "STARGATE_TEST_SELF_SERVICE_CONTINUATION";
 
     /// A self-service signup completes only while `SIGNUP_MODE=open`, read once
@@ -905,30 +965,27 @@ mod tests {
                     Some("https://billing.example/login"),
                 )
                 .await;
-                let profile = PendingSignupProfile {
-                    continuation: Some(LoginContinuation::new("orders", None)),
-                    ..PendingSignupProfile::self_service("ada@example.com", Locale::En)
-                };
-                let sid = email_verification::create_email_verification_request(&profile)
-                    .await
-                    .expect("pending email verification");
-                // The user opens the link: `GET /signup` stores the copy the
-                // completion page reads.
-                signup::store_signup_request(&sid, &profile)
-                    .await
-                    .expect("pending signup");
+                let (first, _) = email_verification::issue_email_verification_request(
+                    "ada@example.com",
+                    Some(LoginContinuation::new("orders", None)),
+                    Locale::En,
+                )
+                .await
+                .expect("pending email verification");
                 // A later registration request for the same address starts in
-                // another app.
-                email_verification::renew_email_verification_request(
-                    &sid,
+                // another app and issues a new link.
+                let (token, _) = email_verification::issue_email_verification_request(
+                    "ada@example.com",
                     Some(LoginContinuation::new("billing", None)),
+                    Locale::En,
                 )
                 .await
                 .expect("renew request");
+                assert_ne!(token, first);
 
                 let claim = jwt::Claims::default()
                     .subject("signup".to_string())
-                    .sub_id(sid)
+                    .sub_id(link_token::hash(&token))
                     .email("ada@example.com".to_string());
                 let token = jwt_config()
                     .generate_signup_token(claim)

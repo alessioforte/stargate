@@ -178,23 +178,25 @@ not an account uses the address. Everything that depends on the account (the
 pending request and its email) happens after the response, so neither the
 answer nor a store failure on those keys can reveal an account: an address with
 an account and one without get the same response even while those keys fail.
-While a reset request is pending, a new request resends its link.
+Each new request issues a new link and ends the previous one.
 
 `POST /signup` (only with `SIGNUP_MODE=open`) likewise answers
 `200 signup.requested` for any valid address:
-a new address receives a verification link, a pending signup has its link
-resent, and an address that already has an account receives a sign-in reminder
-instead. The pending signup and the reminder are prepared after the response,
+a new address receives a verification link, a pending signup receives a new
+link that ends the previous one, and an address that already has an account
+receives a sign-in reminder instead. The pending signup and the reminder are prepared after the response,
 so a store failure on the signup keys answers the same for every address.
 `signup.user_already_exists` and `signup.request_already_exists` remain
 for admin invitations and for completing a signup with a verified token.
 
 Admin invitations live in SQL, so listing, resending and revoking them does not
-depend on the state store. Completing one is the same `PUT /signup` call: an
-unknown, revoked or already used invitation link answers `404
-signup.invitation_not_found`, and so does a link replaced by a resend, even for a
-signup page already opened from it. One past its seven-day deadline answers `400
-signup.invitation_expired`.
+depend on the state store. Opening an invitation link is the same `GET /signup`
+call as a self-registration link: a link that is unknown, revoked, already used
+or replaced by a resend answers `404 signup.request_not_found`, because the
+opaque token does not reveal which flow it belongs to. One past its seven-day
+deadline answers `400 signup.invitation_expired`. Completing a signup with the
+completion JWT of a page already opened from a link that was later replaced,
+revoked or completed answers `404 signup.invitation_not_found`.
 
 The same holds for the passwordless start (`POST /account/login/otp/email`):
 the account's challenge is stored and sent after the response, so a store
@@ -217,8 +219,10 @@ is on.
 | Code | HTTP status | Condition |
 | --- | --- | --- |
 | `feature.disabled` | 404 | `params.feature`: `signup` (`POST /signup`, or completing a self-registration, outside `SIGNUP_MODE=open`), `invitations` (the admin invitation routes and `GET`/`PUT /signup` with `SIGNUP_MODE=closed`), `passwordless_login` (`/account/login/otp/email`), `console`, `social` (`/oauth/state` with no provider), `social_google`, `social_github` |
-| `signup.invitation_not_found` | 404 | The invitation token is unknown, the invitation was revoked, its link was replaced by a resend, or the signup already completed |
+| `signup.request_not_found` | 404 | The signup or invitation link is expired, unknown, already used or replaced on `GET /signup`; a self-service `PUT /signup` names a request that is gone |
+| `signup.invitation_not_found` | 404 | `PUT /signup` with the completion JWT of a signup page opened from an invitation that was later replaced, revoked or completed |
 | `signup.invitation_expired` | 400 | The invitation is past its seven-day deadline |
+| `password.reset_request_invalid` | 401 | The reset token is expired, unknown, already used or replaced, or the `Authorization` Bearer is absent, on `GET` and `PUT /account/credentials` |
 | `signup.domain_not_allowed` | 403 | The email's domain is not in `SIGNUP_ALLOWED_DOMAINS`, on `POST /signup`, its completion, or a first social sign-in; `params.domain` |
 | `social.account_not_provisioned` | 403 | A social sign-in for an email with no account, outside `SIGNUP_MODE=open`; `params.provider` |
 | `social.email_invalid` | 403 | A social sign-in whose provider-verified email is not a deliverable address or exceeds 254 octets; `params.provider` |

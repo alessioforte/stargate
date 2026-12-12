@@ -79,6 +79,7 @@ pub(super) struct ManagementApiDoc;
         crate::api::account::profile::get_profile,
         crate::api::account::refresh_token::put_refresh_token,
         crate::api::account::credentials::forgot::post_credentials,
+        crate::api::account::credentials::reset::get_credentials,
         crate::api::account::credentials::reset::put_credentials,
     ),
     info(

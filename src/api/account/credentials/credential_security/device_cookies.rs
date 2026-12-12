@@ -150,16 +150,8 @@ async fn password_reset_retires_device_cookies() {
             .is_ok()
     );
 
-    let sid = pwd::reset::issue_change_password_request(&user.email, None)
+    let token = pwd::reset::issue_change_password_request(&user.email, None)
         .await
-        .unwrap();
-    let token = jwt_config()
-        .generate_password_reset_token(
-            jwt::Claims::default()
-                .sub_id(user.id.clone())
-                .email(user.email.clone())
-                .sid(sid),
-        )
         .unwrap();
     let _ = put_credentials(request(
         "/account/credentials",

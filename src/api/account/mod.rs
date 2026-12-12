@@ -102,7 +102,9 @@ pub fn router() -> axum::Router {
         )
         .route(
             "/account/credentials",
-            post(credentials::forgot::post_credentials).put(credentials::reset::put_credentials),
+            get(credentials::reset::get_credentials)
+                .post(credentials::forgot::post_credentials)
+                .put(credentials::reset::put_credentials),
         )
         .layer(from_fn(crate::web::origin::trusted_origin_middleware));
 

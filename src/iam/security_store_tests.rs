@@ -243,9 +243,19 @@ async fn account_flows_stay_closed_on_store_errors() {
         .await
         .unwrap_err(),
     );
-    let reset = crate::iam::auth::jwt::jwt_config()
-        .generate_password_reset_token(claims.clone())
-        .unwrap();
+    let reset = super::user::link_token::generate();
+    assert_unavailable(
+        crate::api::account::credentials::reset::get_credentials(
+            Request::builder()
+                .method("GET")
+                .uri("/account/credentials")
+                .header("authorization", format!("Bearer {reset}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap_err(),
+    );
     assert_unavailable(
         crate::api::account::credentials::reset::put_credentials(
             Request::builder()
@@ -277,14 +287,7 @@ async fn account_flows_stay_closed_on_store_errors() {
         .await
         .unwrap_err(),
     );
-    let verification = crate::iam::auth::jwt::jwt_config()
-        .generate_signup_verification_token(
-            jwt::Claims::default()
-                .subject("signup_request".to_string())
-                .sid("01JZ000000000000000000000C".to_string())
-                .email("new@example.com".to_string()),
-        )
-        .unwrap();
+    let verification = super::user::link_token::generate();
     assert_unavailable(
         crate::api::signup::verification::get_signup(
             http::Request::builder()
@@ -320,11 +323,10 @@ async fn account_flows_stay_closed_on_store_errors() {
         .unwrap_err(),
     );
     assert_store_error_unavailable(
-        super::user::email_verification::create_email_verification_request(
-            &super::user::signup::PendingSignupProfile::self_service(
-                "new@example.com",
-                tools::Locale::En,
-            ),
+        super::user::email_verification::issue_email_verification_request(
+            "new@example.com",
+            None,
+            tools::Locale::En,
         )
         .await
         .unwrap_err(),
