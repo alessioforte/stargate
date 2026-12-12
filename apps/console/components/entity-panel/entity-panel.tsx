@@ -1,0 +1,431 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import {
+  ActionIcon,
+  Button,
+  CloseButton,
+  CopyButton,
+  Drawer,
+  Group,
+  Stack,
+  Tabs,
+  Text,
+  TextInput,
+  Title,
+  Tooltip,
+} from "@mantine/core";
+import { GoCheck, GoCopy } from "react-icons/go";
+import { useTranslations } from "@/i18n";
+import classes from "./entity-panel.module.css";
+
+export interface EntityPanelAction {
+  disabled?: boolean;
+  label: ReactNode;
+  loading?: boolean;
+  onClick: () => void | Promise<void>;
+}
+
+export interface EntityPanelConfirmation {
+  confirmLabel?: ReactNode;
+  message: ReactNode;
+  /** Word the user must type before confirming. */
+  word?: string;
+}
+
+export interface EntityPanelDestructiveAction extends EntityPanelAction {
+  confirmation: EntityPanelConfirmation;
+}
+
+export interface EntityPanelTab {
+  content: ReactNode;
+  /** Validation message shown beside the tab label. */
+  error?: ReactNode;
+  /** Lets the content fill the body edge to edge instead of scrolling. */
+  flush?: boolean;
+  label: ReactNode;
+  value: string;
+}
+
+export interface EntityPanelSecret {
+  label: ReactNode;
+  value: string;
+  warning?: ReactNode;
+}
+
+interface Props {
+  children?: ReactNode;
+  /** Closes the panel; callers clear their selection here. */
+  onClose: () => void;
+  opened: boolean;
+  primary: EntityPanelAction;
+  /** Marks the form as changed so closing asks for confirmation. */
+  dirty?: boolean;
+  destructive?: EntityPanelDestructiveAction;
+  position?: ComponentProps<typeof Drawer.Root>["position"];
+  /** Replaces the body and footer with a one-time secret. */
+  secret?: EntityPanelSecret | null;
+  size?: ComponentProps<typeof Drawer.Root>["size"];
+  tabs?: EntityPanelTab[];
+  title: ReactNode;
+}
+
+type View = "form" | "delete" | "discard";
+
+const FIRST_FIELD_SELECTOR = [
+  'input:not([type="hidden"]):not([disabled]):not([readonly])',
+  "textarea:not([disabled]):not([readonly])",
+  "select:not([disabled])",
+  '[contenteditable="true"]',
+].join(", ");
+
+const EntityPanel: React.FC<Props> = ({
+  children,
+  dirty = false,
+  destructive,
+  onClose,
+  opened,
+  position = "right",
+  primary,
+  secret = null,
+  size = "md",
+  tabs,
+  title,
+}) => {
+  const t = useTranslations();
+  const bodyRef = useRef<HTMLElement | null>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<View>("form");
+  const [word, setWord] = useState("");
+  const [pending, setPending] = useState(false);
+  const [activeTab, setActiveTab] = useState(tabs?.[0]?.value ?? "");
+  const setBody = useCallback((node: HTMLElement | null) => {
+    bodyRef.current = node;
+  }, []);
+  const firstTab = tabs?.[0]?.value ?? "";
+
+  useEffect(() => {
+    if (opened) return;
+    setView("form");
+    setWord("");
+    setPending(false);
+    setActiveTab(firstTab);
+  }, [firstTab, opened]);
+
+  // Keep the selected tab valid when the panel switches between entities.
+  useEffect(() => {
+    if (!tabs || tabs.some((tab) => tab.value === activeTab)) return;
+    setActiveTab(firstTab);
+  }, [activeTab, firstTab, tabs]);
+
+  const run = useCallback(
+    async (action: EntityPanelAction) => {
+      if (pending || action.disabled || action.loading) return false;
+      setPending(true);
+      try {
+        await action.onClick();
+        return true;
+      } catch {
+        return false;
+      } finally {
+        setPending(false);
+      }
+    },
+    [pending],
+  );
+
+  const requestClose = useCallback(() => {
+    if (view !== "form") {
+      setView("form");
+      setWord("");
+      return;
+    }
+    if (dirty) {
+      setWord("");
+      setView("discard");
+      return;
+    }
+    onClose();
+  }, [dirty, onClose, view]);
+
+  const backToForm = useCallback(() => {
+    setView("form");
+    setWord("");
+  }, []);
+
+  const confirmDestructive = useCallback(async () => {
+    if (!destructive) return;
+    if (destructive.confirmation.word && word !== destructive.confirmation.word)
+      return;
+    const confirmed = await run(destructive);
+    if (confirmed) onClose();
+  }, [destructive, onClose, run, word]);
+
+  const closeAfterDiscard = useCallback(() => {
+    setView("form");
+    setWord("");
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!opened || secret) return;
+    const handle = window.setTimeout(() => {
+      const field =
+        bodyRef.current?.querySelector<HTMLElement>(FIRST_FIELD_SELECTOR);
+      field?.focus();
+    }, 60);
+    return () => window.clearTimeout(handle);
+  }, [activeTab, opened, secret, view]);
+
+  // The panel owns Escape: its confirm views must not be closed by the drawer,
+  // and a dirty form asks before it closes.
+  useEffect(() => {
+    if (!opened || secret) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      // A nested modal owns the keyboard: only the topmost dialog handles it.
+      const dialogs = document.querySelectorAll('[role="dialog"]');
+      if (dialogs[dialogs.length - 1] !== drawerRef.current) return;
+      if (event.key === "Escape") {
+        const target = event.target;
+        if (
+          target instanceof Element &&
+          target.closest('[data-mantine-stop-propagation="true"]')
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (view === "form") requestClose();
+        else backToForm();
+        return;
+      }
+      if (
+        view === "form" &&
+        (event.metaKey || event.ctrlKey) &&
+        event.key === "Enter"
+      ) {
+        event.preventDefault();
+        void run(primary);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [backToForm, opened, primary, requestClose, run, secret, view]);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void run(primary);
+  };
+
+  let primaryLabel: ReactNode;
+  let primaryOnClick: (() => void) | undefined;
+  let primaryType: "button" | "submit" = "button";
+  let primaryDisabled = false;
+  let primaryLoading = pending;
+  if (secret) {
+    primaryLabel = t("close");
+    primaryOnClick = onClose;
+  } else if (view === "form") {
+    primaryLabel = primary.label;
+    primaryType = "submit";
+    primaryDisabled = primary.disabled === true;
+    primaryLoading = pending || primary.loading === true;
+  } else if (view === "delete") {
+    const confirmation = destructive?.confirmation;
+    primaryLabel =
+      confirmation?.confirmLabel ?? destructive?.label ?? t("confirm");
+    primaryDisabled =
+      confirmation?.word !== undefined && word !== confirmation.word;
+    primaryOnClick = () => void confirmDestructive();
+  } else {
+    primaryLabel = t("discardChanges");
+    primaryOnClick = closeAfterDiscard;
+  }
+
+  const primaryButton = (
+    <Button
+      type={primaryType}
+      disabled={primaryDisabled}
+      loading={primaryLoading}
+      onClick={primaryOnClick}
+      color={view === "delete" ? "red" : undefined}
+    >
+      {primaryLabel}
+    </Button>
+  );
+
+  return (
+    <Drawer.Root
+      size={size}
+      opened={opened}
+      onClose={requestClose}
+      position={position}
+      closeOnEscape={false}
+      closeOnClickOutside={!secret && view === "form"}
+    >
+      <Drawer.Overlay />
+      <Drawer.Content ref={drawerRef} p={0}>
+        <div className={classes.panel}>
+          <Group
+            justify="space-between"
+            wrap="nowrap"
+            className={classes.header}
+          >
+            <Title order={4} className={classes.title}>
+              {title}
+            </Title>
+            {!secret && view === "form" && (
+              <CloseButton aria-label={t("close")} onClick={requestClose} />
+            )}
+          </Group>
+
+          {secret ? (
+            <>
+              <div className={classes.body}>
+                <Stack>
+                  <Text size="sm" c="dimmed">
+                    {secret.warning ?? t("secretOneTimeWarning")}
+                  </Text>
+                  <Group align="flex-end" wrap="nowrap">
+                    <TextInput
+                      readOnly
+                      variant="filled"
+                      label={secret.label}
+                      value={secret.value}
+                      style={{ flex: 1 }}
+                    />
+                    <CopyButton value={secret.value} timeout={3000}>
+                      {({ copied, copy }) => (
+                        <Tooltip label={copied ? t("copied") : t("copy")}>
+                          <ActionIcon
+                            type="button"
+                            color={copied ? "green" : "blue"}
+                            aria-label={copied ? t("copied") : t("copy")}
+                            onClick={copy}
+                          >
+                            {copied ? <GoCheck /> : <GoCopy />}
+                          </ActionIcon>
+                        </Tooltip>
+                      )}
+                    </CopyButton>
+                  </Group>
+                </Stack>
+              </div>
+              <div className={classes.footer}>
+                <div />
+                <div className={classes.footerActions}>{primaryButton}</div>
+              </div>
+            </>
+          ) : view === "form" ? (
+            <form
+              ref={setBody}
+              className={classes.form}
+              onSubmit={handleSubmit}
+            >
+              {tabs ? (
+                <Tabs
+                  keepMounted={false}
+                  value={activeTab}
+                  onChange={(value) => setActiveTab(value ?? firstTab)}
+                  className={classes.tabs}
+                >
+                  <Tabs.List className={classes.tabsList}>
+                    {tabs.map((tab) => (
+                      <Tabs.Tab key={tab.value} value={tab.value}>
+                        {tab.label}
+                        {tab.error && (
+                          <Text span className={classes.tabError}>
+                            {" · "}
+                            {tab.error}
+                          </Text>
+                        )}
+                      </Tabs.Tab>
+                    ))}
+                  </Tabs.List>
+                  {tabs.map((tab) => (
+                    <Tabs.Panel
+                      key={tab.value}
+                      value={tab.value}
+                      className={`${classes.tabBody}${tab.flush ? ` ${classes.tabBodyFlush}` : ""}`}
+                    >
+                      {tab.content}
+                    </Tabs.Panel>
+                  ))}
+                </Tabs>
+              ) : (
+                <div ref={setBody} className={classes.body}>
+                  {children}
+                </div>
+              )}
+
+              <div className={classes.footer}>
+                {destructive && (
+                  <Button
+                    type="button"
+                    variant="light"
+                    color="red"
+                    onClick={() => {
+                      setWord("");
+                      setView("delete");
+                    }}
+                  >
+                    {destructive.label}
+                  </Button>
+                )}
+                {!destructive && <div />}
+                <div className={classes.footerActions}>
+                  <Button
+                    type="button"
+                    variant="default"
+                    onClick={requestClose}
+                  >
+                    {t("cancel")}
+                  </Button>
+                  {primaryButton}
+                </div>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div ref={setBody} className={classes.body}>
+                <Stack>
+                  <Text size="sm">
+                    {view === "delete"
+                      ? destructive?.confirmation.message
+                      : t("confirmDiscardChanges")}
+                  </Text>
+                  {view === "delete" && destructive?.confirmation.word && (
+                    <TextInput
+                      data-autofocus
+                      variant="filled"
+                      label={t("typeDeleteToConfirm")}
+                      placeholder={destructive.confirmation.word}
+                      value={word}
+                      onChange={(event) => setWord(event.currentTarget.value)}
+                    />
+                  )}
+                </Stack>
+              </div>
+              <div className={classes.footer}>
+                <div />
+                <div className={classes.footerActions}>
+                  <Button type="button" variant="default" onClick={backToForm}>
+                    {t("cancel")}
+                  </Button>
+                  {primaryButton}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </Drawer.Content>
+    </Drawer.Root>
+  );
+};
+
+export default EntityPanel;

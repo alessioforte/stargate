@@ -54,13 +54,14 @@ export default function useConfirmModal() {
   const confirmModal = (
     <Modal
       centered
+      size="sm"
       opened={Boolean(options)}
       onClose={() => close(false)}
       title={options?.title}
     >
-      <Stack>
+      <Stack gap="md">
         {renderMessage(options?.message)}
-        <Group justify="flex-end">
+        <Group justify="flex-end" gap="sm">
           <Button type="button" variant="default" onClick={() => close(false)}>
             {options?.cancelLabel ?? t("cancel")}
           </Button>

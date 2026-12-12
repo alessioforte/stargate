@@ -1,0 +1,85 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--app-panel-header-padding);
+  border-bottom: 1px solid var(--app-border);
+}
+
+.title {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.form,
+.tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tabsList {
+  flex: 0 0 auto;
+  padding: 0 var(--app-panel-padding);
+  border-bottom: 1px solid var(--app-border);
+}
+
+.tabBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--app-panel-padding);
+  overflow-y: auto;
+}
+
+.tabBodyFlush {
+  padding: 0;
+  overflow: hidden;
+}
+
+.tabBodyFlush > * {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--app-panel-padding);
+  overflow-y: auto;
+}
+
+.footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-sm) var(--app-panel-padding);
+  border-top: 1px solid var(--app-border);
+}
+
+.footerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+}
+
+.tabError {
+  color: var(--mantine-color-error);
+  font-size: var(--mantine-font-size-xs);
+}
