@@ -438,6 +438,8 @@ reset and change, organization choice) and prefills `login_hint`. After
 sign-in it follows `return_to`, and `/oauth/authorize` resumes the parked
 request. A session issued after the request was parked satisfies `prompt=login`
 and `max_age`, so the user is not asked again.
+If the parked request expired or was already completed, `/oauth/authorize`
+redirects with `303 See Other` to `/auth/login?error=interaction_expired`.
 
 The login page is prerendered at build time (`apps/auth/scripts/prerender.mjs`)
 and hydrated in the browser, so it also works without JavaScript: its form then
