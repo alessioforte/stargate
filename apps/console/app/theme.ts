@@ -182,7 +182,15 @@ export const theme = createTheme({
         horizontalSpacing: "sm",
       },
     }),
-    Pagination: Pagination.extend({ defaultProps: { size: "sm" } }),
+    Pagination: Pagination.extend({
+      defaultProps: { size: "sm" },
+      vars: () => ({
+        root: {
+          "--pagination-control-size": "var(--app-control-height)",
+          "--pagination-control-fz": "var(--mantine-font-size-md)",
+        },
+      }),
+    }),
     Card: Card.extend({
       defaultProps: { radius: "lg", withBorder: true },
     }),

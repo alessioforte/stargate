@@ -29,7 +29,7 @@ interface AsyncSearchSelectProps {
 }
 
 export default function AsyncSearchSelect({
-  size = "sm",
+  size,
   label,
   placeholder,
   fetchFn,
