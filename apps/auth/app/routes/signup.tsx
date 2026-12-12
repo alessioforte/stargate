@@ -213,9 +213,9 @@ function SignupCompletion() {
   }
 
   return (
-    <Stack gap="lg">
+    <Stack gap="md">
       <Box>
-        <Center mb="lg">
+        <Center mb="sm">
           <Title order={1} size="h2">
             {t("signupTitle")}
           </Title>
@@ -225,7 +225,7 @@ function SignupCompletion() {
         </Text>
       </Box>
       <form onSubmit={form.onSubmit(handleSubmit)}>
-        <Stack gap="md">
+        <Stack gap="sm">
           {message && (
             <Alert
               color={message.type === "error" ? "red" : "green"}

@@ -3,10 +3,10 @@ import { useSearchParams } from "react-router";
 import {
   Alert,
   Box,
-  Center,
   Button,
   PinInput,
   Stack,
+  Text,
   TextInput,
   Title,
 } from "@mantine/core";
@@ -103,14 +103,14 @@ export default function PasswordlessLoginPage() {
 
   return (
     <Stack gap="lg">
-      <Center>
+      <Stack gap="xs" align="center">
         <Title order={1} size="h2">
           {t("passwordlessLogin")}
         </Title>
-        {/*<Text c="dimmed" size="sm">
+        <Text c="dimmed" size="sm">
           {challenge ? challenge.email : t("email")}
-        </Text>*/}
-      </Center>
+        </Text>
+      </Stack>
       {(message || localError) && (
         <Alert
           color={message?.type === "error" || localError ? "red" : "yellow"}

@@ -107,6 +107,7 @@ export default function SelectOrganization() {
               className={classes.orgButton}
               disabled={Boolean(switching)}
               data-active={org.active || undefined}
+              title={org.name}
               onClick={() => handleSelect(org)}
             >
               <Group
@@ -115,7 +116,7 @@ export default function SelectOrganization() {
                 style={{ minWidth: 0 }}
               >
                 <Stack gap={0} style={{ minWidth: 0 }}>
-                  <Text fw={600} truncate>
+                  <Text fw={600} style={{ overflowWrap: "anywhere" }}>
                     {org.name}
                   </Text>
                   <Text size="xs" c="dimmed" tt="capitalize">

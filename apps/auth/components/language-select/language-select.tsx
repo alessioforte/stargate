@@ -74,8 +74,9 @@ const LanguageSelect: React.FC<Props> = ({
           offset={20}
         >
           <ActionIcon
-            size="xl"
+            size="sm"
             aria-label={tooltipLabel}
+            className="auth-language"
             variant="transparent"
             style={{ "&:hover": { background: "transparent" } }}
           >
