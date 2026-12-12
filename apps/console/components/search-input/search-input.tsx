@@ -20,7 +20,6 @@ const SearchInput = (props: SearchInputProps) => {
 
   return (
     <TextInput
-      size="sm"
       w={280}
       maw="100%"
       type="search"

@@ -9,6 +9,32 @@
   --app-accent-text: var(--mantine-color-brand-7);
   --app-brand-mark: #e3a008;
 
+  --app-control-height: 30px;
+  --app-font-size-caption: 11px;
+  --app-page-padding: 16px 20px 24px;
+  --app-page-width: 1440px;
+  --app-page-header-gap: var(--mantine-spacing-md);
+  --app-panel-padding: var(--mantine-spacing-md);
+  --app-panel-header-padding: var(--mantine-spacing-sm) var(--app-panel-padding);
+  --app-table-row-height: 32px;
+  --app-table-row-padding: 1px;
+  --app-table-header-padding: var(--mantine-spacing-xs);
+  --app-table-edge-padding: var(--app-panel-padding);
+  --app-table-empty-height: 180px;
+  --app-shell-header-height: 46px;
+  --app-sidebar-width: 224px;
+  --app-sidebar-collapsed-width: 52px;
+  --app-nav-height: var(--app-control-height);
+  --app-user-menu-width: 260px;
+  --app-user-name-width: 160px;
+  --app-user-avatar-size: 24px;
+  --app-user-identity-avatar-size: 30px;
+  --app-stat-size: 24px;
+
+  @media (max-width: $mantine-breakpoint-sm) {
+    --app-page-padding: 12px 12px 20px;
+  }
+
   --mantine-color-body: var(--app-bg);
   --mantine-color-default-border: var(--app-border);
   --mantine-color-dimmed: var(--app-text-muted);
@@ -36,7 +62,7 @@ body,
 
 body {
   font-feature-settings: "cv11", "ss01";
-  font-size: 14px;
+  font-size: var(--mantine-font-size-md);
   line-height: 1.5;
   overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
@@ -86,8 +112,8 @@ a {
 }
 
 .mantine-InputWrapper-label {
-  margin-bottom: 4px;
-  font-size: 13px;
+  margin-bottom: calc(var(--mantine-spacing-sm) / 2);
+  font-size: var(--mantine-font-size-md);
   font-weight: 500;
 }
 

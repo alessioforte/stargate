@@ -1,16 +1,30 @@
 import {
   ActionIcon,
   Alert,
+  Autocomplete,
   Badge,
   Button,
   Card,
+  Checkbox,
   Code,
   createTheme,
   Drawer,
+  Input,
   Menu,
   Modal,
+  MultiSelect,
+  NumberInput,
+  Pagination,
+  PasswordInput,
+  SegmentedControl,
+  Select,
   Skeleton,
+  Switch,
+  Table,
   Tabs,
+  TagsInput,
+  Textarea,
+  TextInput,
   Tooltip,
   type MantineColorsTuple,
 } from "@mantine/core";
@@ -53,6 +67,8 @@ export const theme = createTheme({
   colors: { brand, dark },
   fontFamily: sans,
   fontFamilyMonospace: mono,
+  fontSizes: { xs: "12px", sm: "13px", md: "13px", lg: "15px", xl: "17px" },
+  spacing: { xs: "6px", sm: "8px", md: "12px", lg: "16px", xl: "20px" },
   defaultRadius: "md",
   radius: { xs: "3px", sm: "4px", md: "6px", lg: "10px", xl: "16px" },
   cursorType: "pointer",
@@ -60,29 +76,120 @@ export const theme = createTheme({
     fontFamily: sans,
     fontWeight: "600",
     sizes: {
-      h1: { fontSize: "26px", lineHeight: "1.25" },
-      h2: { fontSize: "22px", lineHeight: "1.3" },
-      h3: { fontSize: "18px", lineHeight: "1.35" },
-      h4: { fontSize: "16px", lineHeight: "1.4" },
+      h1: { fontSize: "22px", lineHeight: "1.25" },
+      h2: { fontSize: "20px", lineHeight: "1.3" },
+      h3: { fontSize: "17px", lineHeight: "1.35" },
+      h4: { fontSize: "15px", lineHeight: "1.4" },
       h5: { fontSize: "14px", lineHeight: "1.45" },
       h6: { fontSize: "13px", lineHeight: "1.45" },
     },
   },
   components: {
     ActionIcon: ActionIcon.extend({
-      defaultProps: { variant: "subtle" },
+      defaultProps: { variant: "subtle", size: "var(--app-control-height)" },
     }),
     Alert: Alert.extend({
       defaultProps: { variant: "light" },
     }),
     Badge: Badge.extend({
-      defaultProps: { radius: "sm", variant: "light" },
+      defaultProps: { radius: "sm", variant: "light", size: "sm" },
+      vars: (_, { size }) => ({
+        root: {
+          "--badge-fz":
+            size === "sm" ? "var(--app-font-size-caption)" : undefined,
+        },
+      }),
       styles: {
         label: { textTransform: "none", fontWeight: 500, letterSpacing: 0 },
       },
     }),
     Button: Button.extend({
+      defaultProps: { size: "xs" },
+      vars: (_, { size }) => ({
+        root: {
+          "--button-height":
+            size === "xs" ? "var(--app-control-height)" : undefined,
+          "--button-fz":
+            size === "xs" ? "var(--mantine-font-size-md)" : undefined,
+        },
+      }),
       styles: { label: { fontWeight: 500 } },
+    }),
+    Input: Input.extend({
+      defaultProps: { size: "xs" },
+      vars: (_, { size }) => ({
+        wrapper: {
+          "--input-height":
+            size === "xs" ? "var(--app-control-height)" : undefined,
+          "--input-fz":
+            size === "xs" ? "var(--mantine-font-size-md)" : undefined,
+        },
+      }),
+    }),
+    TextInput: TextInput.extend({ defaultProps: { size: "xs" } }),
+    Select: Select.extend({ defaultProps: { size: "xs" } }),
+    Autocomplete: Autocomplete.extend({ defaultProps: { size: "xs" } }),
+    PasswordInput: PasswordInput.extend({ defaultProps: { size: "xs" } }),
+    Textarea: Textarea.extend({ defaultProps: { size: "xs" } }),
+    NumberInput: NumberInput.extend({ defaultProps: { size: "xs" } }),
+    MultiSelect: MultiSelect.extend({
+      defaultProps: { size: "xs" },
+      // Leave room for the typing line at 13px without growing a single row.
+      styles: (_, { size }) => ({
+        input: {
+          paddingBlock:
+            size === "xs" ? "calc(var(--mantine-spacing-xs) / 2)" : undefined,
+        },
+      }),
+    }),
+    TagsInput: TagsInput.extend({
+      defaultProps: { size: "xs" },
+      // Leave room for the typing line at 13px without growing a single row.
+      styles: (_, { size }) => ({
+        input: {
+          paddingBlock:
+            size === "xs" ? "calc(var(--mantine-spacing-xs) / 2)" : undefined,
+        },
+      }),
+    }),
+    SegmentedControl: SegmentedControl.extend({
+      defaultProps: { size: "xs" },
+      vars: () => ({
+        root: { "--sc-font-size": "var(--mantine-font-size-md)" },
+      }),
+      styles: {
+        root: { padding: "2px" },
+        label: {
+          minHeight: "calc(var(--app-control-height) - 4px)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "0 var(--mantine-spacing-sm)",
+        },
+      },
+    }),
+    Switch: Switch.extend({
+      defaultProps: { size: "xs" },
+      styles: { label: { fontSize: "var(--mantine-font-size-md)" } },
+    }),
+    Checkbox: Checkbox.extend({
+      defaultProps: { size: "xs" },
+      styles: { label: { fontSize: "var(--mantine-font-size-md)" } },
+    }),
+    Table: Table.extend({
+      defaultProps: {
+        verticalSpacing: "var(--app-table-row-padding)",
+        horizontalSpacing: "sm",
+      },
+    }),
+    Pagination: Pagination.extend({
+      defaultProps: { size: "sm" },
+      vars: () => ({
+        root: {
+          "--pagination-control-size": "var(--app-control-height)",
+          "--pagination-control-fz": "var(--mantine-font-size-md)",
+        },
+      }),
     }),
     Card: Card.extend({
       defaultProps: { radius: "lg", withBorder: true },
@@ -97,6 +204,13 @@ export const theme = createTheme({
     }),
     Menu: Menu.extend({
       defaultProps: { shadow: "md", radius: "md" },
+      styles: {
+        item: {
+          minHeight: "var(--app-control-height)",
+          padding:
+            "calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-sm)",
+        },
+      },
     }),
     Modal: Modal.extend({
       defaultProps: {
@@ -109,7 +223,13 @@ export const theme = createTheme({
       defaultProps: { radius: "sm" },
     }),
     Tabs: Tabs.extend({
-      styles: { tab: { fontWeight: 500 } },
+      styles: {
+        tab: {
+          fontWeight: 500,
+          minHeight: "var(--app-control-height)",
+          padding: "var(--mantine-spacing-xs) var(--mantine-spacing-sm)",
+        },
+      },
     }),
     Tooltip: Tooltip.extend({
       defaultProps: { withArrow: true, openDelay: 250 },

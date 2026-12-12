@@ -145,7 +145,7 @@ export default function AdminHomePage() {
       <Panel
         title={t("gatewayRuntime")}
         actions={
-          <Anchor component={Link} to="/gateway" size="sm">
+          <Anchor component={Link} to="/gateway">
             {t("gatewayConfiguration")}
           </Anchor>
         }
@@ -169,7 +169,7 @@ export default function AdminHomePage() {
             </div>
           </>
         ) : (
-          <Skeleton h={90} m="md" />
+          <Skeleton h={90} m="var(--app-panel-padding)" />
         )}
       </Panel>
 
@@ -185,7 +185,7 @@ export default function AdminHomePage() {
           }
         >
           {adminHealth.isError() && !health ? (
-            <Alert color="red" m="md">
+            <Alert color="red" m="var(--app-panel-padding)">
               {adminHealth.message}
             </Alert>
           ) : health ? (
@@ -206,7 +206,7 @@ export default function AdminHomePage() {
               </div>
             </div>
           ) : (
-            <Stack m="md">
+            <Stack m="var(--app-panel-padding)">
               <Skeleton h={38} />
               <Skeleton h={38} />
             </Stack>
@@ -270,7 +270,7 @@ export default function AdminHomePage() {
               )}
             </div>
           ) : (
-            <Skeleton h={90} m="md" />
+            <Skeleton h={90} m="var(--app-panel-padding)" />
           )}
         </Panel>
 
@@ -352,30 +352,30 @@ export default function AdminHomePage() {
                   : "—"}
               </DetailRow>
               <div className={classes.footnote}>
-                <Anchor component={Link} to="/sessions" size="xs">
+                <Anchor component={Link} to="/sessions">
                   {t("viewAllSessions")}
                 </Anchor>
               </div>
             </div>
           ) : (
-            <Skeleton h={120} m="md" />
+            <Skeleton h={120} m="var(--app-panel-padding)" />
           )}
         </Panel>
 
         <Panel
           title={t("recentActivity")}
           actions={
-            <Anchor component={Link} to="/audits" size="sm">
+            <Anchor component={Link} to="/audits">
               {t("viewAllAudits")}
             </Anchor>
           }
         >
           {outboxEvents.isError() && recentActivity.length === 0 ? (
-            <Alert color="red" m="md">
+            <Alert color="red" m="var(--app-panel-padding)">
               {outboxEvents.message}
             </Alert>
           ) : loadingActivity ? (
-            <Stack m="md">
+            <Stack m="var(--app-panel-padding)">
               <Skeleton h={28} />
               <Skeleton h={28} />
               <Skeleton h={28} />
@@ -387,7 +387,11 @@ export default function AdminHomePage() {
                   <div className={classes.rowLabel}>
                     {activityDescription(event, t("auditChange"))}
                     <div className={classes.rowDetail}>
-                      <Text span ff="monospace" fz={11}>
+                      <Text
+                        span
+                        ff="monospace"
+                        fz="var(--app-font-size-caption)"
+                      >
                         {event.eventId}
                       </Text>
                     </div>
@@ -399,7 +403,7 @@ export default function AdminHomePage() {
               ))}
             </div>
           ) : (
-            <Text size="sm" c="dimmed" p="md">
+            <Text c="dimmed" p="var(--app-panel-padding)">
               {t("noRecentActivity")}
             </Text>
           )}

@@ -36,7 +36,11 @@
 
   table-layout: fixed;
   width: 100%;
-  font-size: 13px;
+  font-size: var(--mantine-font-size-md);
+}
+
+.table tbody tr {
+  height: var(--app-table-row-height);
 }
 
 .table thead tr {
@@ -44,9 +48,9 @@
 }
 
 .table th {
-  padding-top: 9px;
-  padding-bottom: 9px;
-  font-size: 12px;
+  padding-top: var(--app-table-header-padding);
+  padding-bottom: var(--app-table-header-padding);
+  font-size: var(--mantine-font-size-xs);
   font-weight: 600;
   color: var(--app-text-muted);
   white-space: nowrap;
@@ -60,12 +64,12 @@
 
 .table th:first-child,
 .table td:first-child {
-  padding-left: 16px;
+  padding-left: var(--app-table-edge-padding);
 }
 
 .table th:last-child,
 .table td:last-child {
-  padding-right: 16px;
+  padding-right: var(--app-table-edge-padding);
 }
 
 /* Long plain values are cut with an ellipsis; the title keeps them readable. */
@@ -83,8 +87,8 @@
   flex: 0 0 auto;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
+  gap: var(--mantine-spacing-md);
+  padding: var(--app-panel-header-padding);
   border-top: 1px solid var(--app-border);
 }
 
@@ -93,7 +97,7 @@
 }
 
 .emptyState {
-  min-height: 220px;
+  min-height: var(--app-table-empty-height);
   display: flex;
   align-items: center;
   justify-content: center;
