@@ -1041,6 +1041,13 @@ impl DbStore for Service {
                 profile.email
             );
 
+            self.revoke_invitation_for_user_creation(
+                &mut tx,
+                &profile.email,
+                &context,
+                "cli_bootstrap",
+            )
+            .await?;
             let user = User::new(profile.email, profile.nickname)
                 .given_name(profile.given_name)
                 .family_name(profile.family_name)
@@ -1114,6 +1121,11 @@ impl DbStore for Service {
     ) -> Result<User> {
         let source = user_event_source(&context)?;
         let mut tx = self.pool.begin().await?;
+
+        // Invitation completion also takes the invitation row before the
+        // organization and user rows.
+        self.revoke_invitation_for_user_creation(&mut tx, &profile.email, &context, source)
+            .await?;
 
         if let Some(membership) = &membership {
             self.organization
@@ -1203,6 +1215,13 @@ impl DbStore for Service {
         ensure_super_admin_bootstrap_context(&context)?;
         let mut tx = self.pool.begin().await?;
 
+        self.revoke_invitation_for_user_creation(
+            &mut tx,
+            &profile.email,
+            &context,
+            "cli_bootstrap",
+        )
+        .await?;
         let user = User::new(profile.email, profile.nickname)
             .given_name(profile.given_name)
             .family_name(profile.family_name)

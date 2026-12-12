@@ -1203,6 +1203,10 @@ Account creation (`SIGNUP_MODE`, `src/conf/features.rs`; administrators can alwa
   with `user_invitation.revoked` (`reason: delivery_failed`). Completion creates the
   user, its credential and membership, deletes the row, and appends `user.created`,
   the membership event and `user_invitation.completed` in one transaction.
+  Creating an account through another flow removes any pending or expired invitation
+  for its canonical email and appends `user_invitation.revoked` (`reason: user_created`)
+  with the creation's actor and scope in the same transaction. `GET /signup` checks
+  SQL first so an invitation can be opened while the state store is unavailable.
 - Self-service signups stay in the state store (`{v:<token hash>}:verification`,
   plus the address's current token hash under
   `{em:<email hash>}:verification-lookup`): they complete only while the mode is
