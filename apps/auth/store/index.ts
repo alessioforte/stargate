@@ -22,7 +22,7 @@ import type {
   ChallengeActionResult,
   MessageActionResult,
   OrganizationsLoadResult,
-  SignupLoadResult,
+  LinkError,
 } from "./types";
 import {
   registerApiMessageCatalog,
@@ -78,18 +78,28 @@ function challengeFailure(message: string): ChallengeActionResult {
   };
 }
 
-function messageFailure(message: string): MessageActionResult {
+function messageFailure(
+  message: string,
+  linkError?: LinkError,
+): MessageActionResult {
   return {
     status: "error",
     message,
+    linkError,
   };
 }
 
-function signupFailure(message: string): SignupLoadResult {
-  return {
-    status: "error",
-    message,
-  };
+function signupLinkError(code?: string): LinkError {
+  switch (code) {
+    case "signup.invitation_expired":
+      return "expired_invitation";
+    case "signup.request_not_found":
+    case "signup.invitation_not_found":
+    case "signup.token_invalid":
+      return "invalid_signup";
+    default:
+      return "unavailable";
+  }
 }
 
 function organizationsFailure(message: string): OrganizationsLoadResult {
@@ -425,6 +435,22 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
       message,
     };
   },
+  verifyPasswordReset: async (token) => {
+    set({ message: null, error: null });
+    if (!token) return { status: "error", reason: "invalid_reset" };
+
+    const response = await services.auth.verifyPasswordReset(token);
+    if (response.error) {
+      return {
+        status: "error",
+        reason:
+          response.code === "password.reset_request_invalid"
+            ? "invalid_reset"
+            : "unavailable",
+      };
+    }
+    return { status: "success" };
+  },
   changePassword: async (password, token) => {
     set({
       loading: true,
@@ -446,7 +472,12 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
         error: message,
         message: { type: "error", text: message },
       });
-      return messageFailure(message);
+      return messageFailure(
+        message,
+        response.code === "password.reset_request_invalid"
+          ? "invalid_reset"
+          : undefined,
+      );
     }
 
     const message = resolveApiMessage(
@@ -490,7 +521,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
         message: { type: "error", text: message },
         signup: null,
       });
-      return signupFailure(message);
+      return { status: "error", reason: signupLinkError(response.code) };
     }
 
     set({
@@ -526,7 +557,11 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
         error: message,
         message: { type: "error", text: message },
       });
-      return messageFailure(message);
+      const linkError = signupLinkError(response.code);
+      return messageFailure(
+        message,
+        linkError === "unavailable" ? undefined : linkError,
+      );
     }
 
     const message = resolveApiMessage(

@@ -79,6 +79,14 @@ export default class AuthService {
     return response;
   }
 
+  async verifyPasswordReset(token: string) {
+    return this.http.request<void>({
+      method: "GET",
+      url: `${this.baseURL}/account/credentials`,
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  }
+
   async changePassword(password: string, token: string) {
     const response = await this.http.request<MessageWithContinuation>({
       method: "PUT",

@@ -48,6 +48,16 @@ export type ChallengeActionResult =
       message: string;
     };
 
+export type LinkError =
+  | "expired_invitation"
+  | "invalid_signup"
+  | "invalid_reset"
+  | "unavailable";
+
+export type LinkVerificationResult =
+  | { status: "success" }
+  | { status: "error"; reason: LinkError };
+
 export type MessageActionResult =
   | {
       status: "success";
@@ -58,6 +68,7 @@ export type MessageActionResult =
   | {
       status: "error";
       message: string;
+      linkError?: LinkError;
     };
 
 export type SignupLoadResult =
@@ -67,7 +78,7 @@ export type SignupLoadResult =
     }
   | {
       status: "error";
-      message: string;
+      reason: LinkError;
     };
 
 export type OrganizationsLoadResult =
@@ -165,6 +176,7 @@ export interface Actions {
     email: string,
     interactionId?: string | null,
   ) => Promise<MessageActionResult>;
+  verifyPasswordReset: (token: string) => Promise<LinkVerificationResult>;
   changePassword: (
     password: string,
     token: string,
