@@ -93,10 +93,14 @@ pub async fn issue_change_password_request(
                 .await;
             continue;
         }
-        if let Some(previous) = previous {
-            store
+        if let Some(previous) = previous
+            && let Err(error) = store
                 .delete(store::keys::account::password_reset(&previous).as_str())
-                .await?;
+                .await
+        {
+            // The index already names the new token, so the leftover record is
+            // unusable; losing the new link over its cleanup would be worse.
+            tracing::warn!(%error, "failed to remove the replaced password-reset record");
         }
         return Ok(token);
     }
