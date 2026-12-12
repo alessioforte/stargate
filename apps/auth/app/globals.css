@@ -31,6 +31,14 @@
   overflow-wrap: anywhere;
 }
 
+/* The signup form is taller than the viewport: reserve room for the fixed
+   toolbar on wider screens too, where the page has no phone top padding. */
+@media (min-width: 415px) {
+  .auth-panel .auth-signup-completion {
+    padding-top: 64px;
+  }
+}
+
 @media (max-width: 414px) {
   .auth-toolbar {
     top: 8px;

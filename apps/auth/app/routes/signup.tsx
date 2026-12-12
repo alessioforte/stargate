@@ -213,7 +213,7 @@ function SignupCompletion() {
   }
 
   return (
-    <Stack gap="md">
+    <Stack gap="md" className="auth-signup-completion">
       <Box>
         <Center mb="sm">
           <Title order={1} size="h2">
