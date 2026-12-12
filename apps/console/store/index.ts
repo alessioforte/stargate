@@ -1344,7 +1344,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     const organizations = get().organizations;
     set({ organizations: organizations.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.createOrganization(organization),
     );
@@ -1357,7 +1357,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "organizationCreateFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -1366,6 +1366,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       notificationText(get().language, "organizationCreated"),
     );
     get().getOrganizations();
+    return data ?? null;
   },
 
   updateOrganization: async (
@@ -1375,7 +1376,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     const organizations = get().organizations;
     set({ organizations: organizations.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.updateOrganization(id, organization),
     );
@@ -1388,13 +1389,45 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "organizationUpdateFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
       get().language,
       "success",
       notificationText(get().language, "organizationUpdated"),
+    );
+
+    get().getOrganizations();
+    return data ?? null;
+  },
+
+  deleteOrganization: async (id: string) => {
+    const organizations = get().organizations;
+    set({ organizations: organizations.setLoading() });
+
+    const { data, error, message } = await localizedApiResponse(
+      get().language,
+      services.admin.deleteOrganization(id),
+    );
+
+    if (error) {
+      set({ organizations: organizations.setError(message) });
+
+      showStoreNotification(
+        get().language,
+        "error",
+        message ?? notificationText(get().language, "organizationDeleteFailed"),
+      );
+      return;
+    }
+
+    showStoreNotification(
+      get().language,
+      "success",
+      data?.message ??
+        message ??
+        notificationText(get().language, "organizationDeleted"),
     );
 
     get().getOrganizations();

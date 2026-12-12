@@ -1,12 +1,17 @@
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { useState, useEffect } from "react";
+import { Button } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
+import { LuPlus } from "react-icons/lu";
 import useStore from "@/store";
 import { Page, Panel, Table, SearchInput } from "@/components";
-import type { Organization } from "@/services/types";
+import type {
+  CreateOrganizationRequest,
+  Organization,
+  UpdateOrganizationRequest,
+} from "@/services/types";
 import { useTranslations } from "@/i18n";
-import CreateOrganization from "./create-organization";
-import EditOrganization from "./edit-organization";
+import OrganizationPanel from "./organization-panel";
 import { columns } from "./columns";
 
 const OrganizationsPage = () => {
@@ -15,6 +20,7 @@ const OrganizationsPage = () => {
     getOrganizations,
     createOrganization,
     updateOrganization,
+    deleteOrganization,
   } = useStore();
   const t = useTranslations();
 
@@ -39,11 +45,35 @@ const OrganizationsPage = () => {
     reset();
   };
 
+  const handleNew = () => {
+    setSelectedOrganization(null);
+    open();
+  };
+
+  const handleCreate = async (organization: CreateOrganizationRequest) => {
+    const created = await createOrganization(organization);
+    if (created) setSelectedOrganization(created);
+    return created;
+  };
+
+  const handleUpdate = async (
+    id: string,
+    organization: UpdateOrganizationRequest,
+  ) => {
+    const updated = await updateOrganization(id, organization);
+    if (updated) setSelectedOrganization(updated);
+    return updated;
+  };
+
   return (
     <Page
       title={t("organizations")}
       description={t("pages.organizations")}
-      actions={<CreateOrganization onSave={createOrganization} />}
+      actions={
+        <Button leftSection={<LuPlus size={16} />} onClick={handleNew}>
+          {t("newOrganization")}
+        </Button>
+      }
     >
       <Panel
         toolbar={
@@ -64,14 +94,16 @@ const OrganizationsPage = () => {
           }}
         />
       </Panel>
-      <EditOrganization
+      <OrganizationPanel
         opened={opened}
         organization={selectedOrganization}
         onClose={() => {
           setSelectedOrganization(null);
           close();
         }}
-        onSave={updateOrganization}
+        onCreate={handleCreate}
+        onUpdate={handleUpdate}
+        onDelete={deleteOrganization}
       />
     </Page>
   );
