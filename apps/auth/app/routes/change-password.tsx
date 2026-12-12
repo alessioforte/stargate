@@ -152,7 +152,6 @@ function ChangePasswordForm({ token }: { token: string }) {
           )}
           <PasswordInput
             withAsterisk
-            style={{ minHeight: 90 }}
             variant="filled"
             label={t("newPassword")}
             placeholder={t("newPassword")}
@@ -161,7 +160,6 @@ function ChangePasswordForm({ token }: { token: string }) {
           />
           <PasswordInput
             withAsterisk
-            style={{ minHeight: 90 }}
             variant="filled"
             label={t("confirmPassword")}
             placeholder={t("confirmPassword")}

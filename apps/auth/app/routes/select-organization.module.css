@@ -1,8 +1,13 @@
 .orgButton {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-md);
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
 }
 
 .orgButton:hover:not(:disabled) {
