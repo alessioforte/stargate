@@ -275,7 +275,7 @@ async fn account_flows_stay_closed_on_store_errors() {
         .unwrap_err(),
     );
 
-    // Signup: starting, opening the link and completing it.
+    // Self-service signup: starting and completing it.
     assert_unavailable(
         crate::api::signup::request::post_signup(
             http::HeaderMap::new(),
@@ -283,18 +283,6 @@ async fn account_flows_stay_closed_on_store_errors() {
                 email: "new@example.com".to_string(),
                 interaction_id: None,
             }),
-        )
-        .await
-        .unwrap_err(),
-    );
-    let verification = super::user::link_token::generate();
-    assert_unavailable(
-        crate::api::signup::verification::get_signup(
-            http::Request::builder()
-                .uri("/signup")
-                .header("authorization", format!("Bearer {}", verification))
-                .body(axum::body::Body::empty())
-                .unwrap(),
         )
         .await
         .unwrap_err(),
@@ -331,4 +319,91 @@ async fn account_flows_stay_closed_on_store_errors() {
         .await
         .unwrap_err(),
     );
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a disposable PostgreSQL database"]
+async fn invitation_links_open_while_self_service_links_require_the_store() {
+    if std::env::var_os(CHILD).is_none() {
+        let output = run_with_unavailable_store(
+            "iam::security_store_tests::invitation_links_open_while_self_service_links_require_the_store",
+        )
+        .await;
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    use crate::api::signup::verification::get_signup;
+    use crate::iam::user::{invitation, link_token};
+    use db::ent::{NewUserInvitation, TrustedAdminActor, TrustedAuditContext, TrustedAuditRequest};
+
+    crate::data::store::init().await.unwrap();
+    let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL URL");
+    let service = db::service::init(&url).await.unwrap();
+    service.migrate().await.unwrap();
+    crate::data::db::with_test_service(service, async {
+        let email = format!(
+            "invited-{}@example.com",
+            ulid::Ulid::generate().to_string().to_lowercase()
+        );
+        let token = link_token::generate();
+        let invitation = crate::data::db::create_user_invitation(
+            NewUserInvitation {
+                email: email.clone(),
+                token_hash: link_token::hash(&token),
+                locale: "en".to_string(),
+                given_name: Some("Ada".to_string()),
+                family_name: None,
+                nickname: None,
+                picture: None,
+                phone_number: None,
+                attrs: serde_json::json!({}),
+                organization_id: None,
+                role: None,
+                client_id: None,
+                target_link_uri: None,
+                expires_at: invitation::expires_at(db::Timestamp::now()),
+            },
+            TrustedAuditContext::admin_control_plane(
+                TrustedAdminActor::admin("01JZ000000000000000000000A"),
+                TrustedAuditRequest::from_http(
+                    ulid::Ulid::generate().to_string(),
+                    None,
+                    None,
+                    None,
+                ),
+            ),
+        )
+        .await
+        .expect("seed invitation");
+
+        let opened = get_signup(bearer_request("/signup", &token))
+            .await
+            .expect("invitation opens with the store unavailable");
+        assert_eq!(opened.email, email);
+        assert_eq!(opened.given_name.as_deref(), Some("Ada"));
+        let completion = crate::iam::auth::jwt::jwt_config()
+            .validate_signup_token(&opened.token)
+            .expect("valid signup token");
+        assert_eq!(completion.sub, "signup_invitation");
+        assert_eq!(completion.sub_id.as_deref(), Some(invitation.id.as_str()));
+        assert_eq!(
+            completion.sid.as_deref(),
+            Some(invitation.token_hash.as_str())
+        );
+
+        let self_service = link_token::generate();
+        assert_unavailable(
+            get_signup(bearer_request("/signup", &self_service))
+                .await
+                .unwrap_err(),
+        );
+    })
+    .await;
 }

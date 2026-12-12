@@ -336,7 +336,7 @@ mod tests {
     use crate::iam::user::{email_verification, invitation as user_invitation, link_token};
     use crate::web::messages::MessageWithContinuation;
     use axum::body::Body;
-    use db::ent::{OAuthClient, TrustedAuditContext, UserInvitation};
+    use db::ent::{OAuthClient, OutboxEventFilter, TrustedAuditContext, UserInvitation};
     use http::{Method, Request, header::CONTENT_TYPE};
     use tools::Locale;
 
@@ -888,6 +888,7 @@ mod tests {
         if std::env::var_os(NEW_SELF_SERVICE_CHILD).is_some() {
             with_test_database(async {
                 let email = "new-self-service@example.com";
+                let (invitation, _) = pending_invitation(email, None, future()).await;
                 let (first, _) =
                     email_verification::issue_email_verification_request(email, None, Locale::En)
                         .await
@@ -918,6 +919,26 @@ mod tests {
 
                 let used = open_invitation(&second).await.unwrap_err();
                 assert_eq!(used.code, ErrorCode::SignupRequestNotFound);
+                assert!(
+                    crate::data::db::get_user_invitation(&invitation.id)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
+                let revoked =
+                    crate::data::db::query_outbox_events(&OutboxEventFilter::default(), 10, 0)
+                        .await
+                        .unwrap()
+                        .into_iter()
+                        .map(|row| serde_json::from_str::<serde_json::Value>(&row.payload).unwrap())
+                        .find(|event| {
+                            event["action"] == "user_invitation.revoked"
+                                && event["resource"]["id"] == invitation.id
+                        })
+                        .expect("self-service signup revokes the invitation");
+                assert_eq!(revoked["metadata"]["reason"], "user_created");
+                assert_eq!(revoked["actor"]["type"], "anonymous");
+                assert_eq!(revoked["scope"]["kind"], "application");
             })
             .await;
             return;

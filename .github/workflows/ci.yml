@@ -139,6 +139,10 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/stargate_test
           TEST_REDIS_URL: redis://localhost:6379
         run: cargo test --no-default-features --features cluster postgres_durable_quota_activation -- --ignored
+      - name: Signup links during a state store outage
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/stargate_test
+        run: cargo test --no-default-features --features cluster invitation_links_open_while_self_service_links_require_the_store -- --ignored
 
   apps:
     name: app ${{ matrix.app }}

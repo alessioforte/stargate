@@ -161,6 +161,22 @@ impl UserInvitationRepository {
         Ok(())
     }
 
+    pub async fn delete_for_email(
+        &self,
+        tx: &mut crate::backend::Tx<'_>,
+        email: &str,
+    ) -> Result<Option<UserInvitation>> {
+        let row = sqlx::query_as::<_, UserInvitation>(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {tbl} WHERE email = $1 RETURNING *",
+            tbl = USER_INVITATION
+        )))
+        .bind(canonical_email(email))
+        .fetch_optional(&mut **tx)
+        .await?;
+
+        Ok(row)
+    }
+
     /// Rotate the link token and renew both deadlines in one write.
     pub async fn resend(
         &self,

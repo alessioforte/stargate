@@ -244,6 +244,92 @@ async fn revoking_removes_the_row_and_records_its_event() {
     feature = "postgres",
     ignore = "requires a disposable PostgreSQL database"
 )]
+async fn social_account_creation_revokes_the_invitation_with_its_own_audit_context() {
+    let service = database().await;
+    for provider in ["google", "github"] {
+        let account_id = ulid::Ulid::generate().to_string().to_lowercase();
+        let actor_id = format!("{provider}:{account_id}");
+        let email = format!("{provider}-{account_id}@example.com");
+        let request_id = ulid::Ulid::generate().to_string();
+        let invited = invitation(&service, &email, &account_id, future(60), &request_id).await;
+        let context = TrustedAuditContext::application(
+            crate::ent::TrustedAuditActor::external_identity(&actor_id),
+            TrustedAuditRequest::from_http(&request_id, None, None, None),
+        );
+
+        service
+            .create_user(
+                Profile::new(email.clone(), email),
+                CredentialType::Oauth,
+                &actor_id,
+                None,
+                context,
+            )
+            .await
+            .expect("create social user");
+
+        assert!(
+            service
+                .get_user_invitation(&invited.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let rows = events(&service, &request_id).await;
+        let revoked = rows
+            .iter()
+            .find(|event| event["action"] == "user_invitation.revoked")
+            .expect("social account creation revokes the invitation");
+        assert_eq!(revoked["resource"]["id"], invited.id);
+        assert_eq!(revoked["metadata"]["reason"], "user_created");
+        assert_eq!(revoked["metadata"]["source"], provider);
+        assert_eq!(revoked["scope"]["kind"], "application");
+        assert_eq!(revoked["actor"]["type"], "external_identity");
+        assert_eq!(revoked["actor"]["id"], actor_id);
+    }
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn failed_account_creation_rolls_back_the_invitation_revocation() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let email = format!("rollback-{suffix}@example.com");
+    let request_id = ulid::Ulid::generate().to_string();
+    let invited = invitation(&service, &email, &suffix, future(60), &request_id).await;
+
+    let result = service
+        .create_user(
+            Profile::new(email.clone(), "another@example.com".to_string()),
+            CredentialType::Password,
+            "unused-password-hash",
+            None,
+            admin_context(&request_id),
+        )
+        .await;
+
+    assert!(result.is_err());
+    assert!(service.get_user_by_email(&email).await.unwrap().is_none());
+    assert!(
+        service
+            .get_user_invitation(&invited.id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let rows = events(&service, &request_id).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["action"], "user_invitation.created");
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
 async fn completing_creates_the_user_and_removes_the_invitation_in_one_transaction() {
     let service = database().await;
     let suffix = ulid::Ulid::generate().to_string().to_lowercase();

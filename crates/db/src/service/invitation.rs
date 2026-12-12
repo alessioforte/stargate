@@ -35,6 +35,29 @@ impl<'a> From<&'a UserInvitation> for UserInvitationAuditSnapshot<'a> {
 }
 
 impl Service {
+    pub(super) async fn revoke_invitation_for_user_creation(
+        &self,
+        tx: &mut crate::backend::Tx<'_>,
+        email: &str,
+        context: &TrustedAuditContext,
+        source: &str,
+    ) -> Result<()> {
+        if let Some(invitation) = self.invitation.delete_for_email(tx, email).await? {
+            let event = build_outbox_event(
+                context,
+                Timestamp::now(),
+                AuditResource::new("user_invitation", &invitation.id),
+                "user_invitation.revoked",
+                AuditOperation::Delete,
+                Some(snapshot(UserInvitationAuditSnapshot::from(&invitation))?),
+                None,
+                serde_json::json!({ "source": source, "reason": "user_created" }),
+            )?;
+            self.outbox.insert(tx, &event).await?;
+        }
+        Ok(())
+    }
+
     /// Insert an invitation and its `user_invitation.created` event in one
     /// transaction. An expired invitation for the same address is replaced.
     pub async fn create_user_invitation(

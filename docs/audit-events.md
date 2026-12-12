@@ -46,6 +46,13 @@ anonymous invited person. Invitation events are `user_invitation.created`,
 its hash. When the invitation email cannot be delivered, the new row is removed
 with `user_invitation.revoked` and metadata `reason: delivery_failed`, which
 closes the `created` event of that attempt.
+
+Creating an account through another flow removes any pending or expired
+invitation for the same canonical email and emits `user_invitation.revoked`
+with metadata `reason: user_created` in the same transaction. The revocation
+uses the actor and scope of `user.created`. Deleting an organization removes
+its invitations through the SQL cascade without individual invitation events.
+
 Login/logout do not produce audit events. Secrets and full configuration
 contents are excluded from producer snapshots. Saving a user's own language emits
 `user.updated` in application scope with `source: account`, `changed_fields:
