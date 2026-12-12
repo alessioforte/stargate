@@ -72,7 +72,6 @@ export default function ResetPasswordPage() {
           )}
           <TextInput
             withAsterisk
-            style={{ minHeight: 90 }}
             type="email"
             variant="filled"
             label={t("email")}

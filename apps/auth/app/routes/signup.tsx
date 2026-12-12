@@ -213,7 +213,7 @@ function SignupCompletion() {
   }
 
   return (
-    <Stack my={60} gap="lg">
+    <Stack gap="lg">
       <Box>
         <Center mb="lg">
           <Title order={1} size="h2">
@@ -225,10 +225,9 @@ function SignupCompletion() {
         </Text>
       </Box>
       <form onSubmit={form.onSubmit(handleSubmit)}>
-        <Stack gap={0}>
+        <Stack gap="md">
           {message && (
             <Alert
-              mb="lg"
               color={message.type === "error" ? "red" : "green"}
               title={message.type === "error" ? t("error") : undefined}
             >
@@ -236,7 +235,6 @@ function SignupCompletion() {
             </Alert>
           )}
           <TextInput
-            mb="lg"
             type="email"
             variant="default"
             label={t("email")}
@@ -253,7 +251,6 @@ function SignupCompletion() {
             {...form.getInputProps("email")}
           />
           <TextInput
-            style={{ minHeight: 90 }}
             variant="filled"
             label={t("firstName")}
             placeholder={t("firstName")}
@@ -261,7 +258,6 @@ function SignupCompletion() {
             {...form.getInputProps("givenName")}
           />
           <TextInput
-            style={{ minHeight: 90 }}
             variant="filled"
             label={t("lastName")}
             placeholder={t("lastName")}
@@ -269,7 +265,6 @@ function SignupCompletion() {
             {...form.getInputProps("familyName")}
           />
           <TextInput
-            style={{ minHeight: 90 }}
             variant="filled"
             label={t("username")}
             placeholder={t("username")}
@@ -277,7 +272,6 @@ function SignupCompletion() {
             {...form.getInputProps("nickname")}
           />
           <TextInput
-            style={{ minHeight: 90 }}
             variant="filled"
             label={t("phoneNumber")}
             placeholder={t("phoneNumber")}
@@ -286,7 +280,6 @@ function SignupCompletion() {
           />
           <PasswordInput
             withAsterisk
-            style={{ minHeight: 90 }}
             variant="filled"
             label={t("newPassword")}
             placeholder={t("newPassword")}
@@ -295,18 +288,17 @@ function SignupCompletion() {
           />
           <PasswordInput
             withAsterisk
-            style={{ minHeight: 90 }}
             variant="filled"
             label={t("confirmPassword")}
             placeholder={t("confirmPassword")}
             autoComplete="new-password"
             {...form.getInputProps("confirmPassword")}
           />
-          <Button mt="md" fullWidth type="submit" loading={loading}>
+          <Button mt="sm" fullWidth type="submit" loading={loading}>
             {t("createAccount")}
           </Button>
           <Anchor
-            mt="lg"
+            mt="sm"
             component={Link}
             to={hrefWithReturnTo("/login", returnTo)}
             ta="center"

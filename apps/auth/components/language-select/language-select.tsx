@@ -74,7 +74,8 @@ const LanguageSelect: React.FC<Props> = ({
           offset={20}
         >
           <ActionIcon
-            size="sm"
+            size="xl"
+            aria-label={tooltipLabel}
             variant="transparent"
             style={{ "&:hover": { background: "transparent" } }}
           >

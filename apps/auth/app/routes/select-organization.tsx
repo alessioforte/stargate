@@ -109,7 +109,11 @@ export default function SelectOrganization() {
               data-active={org.active || undefined}
               onClick={() => handleSelect(org)}
             >
-              <Group justify="space-between" wrap="nowrap">
+              <Group
+                justify="space-between"
+                wrap="nowrap"
+                style={{ minWidth: 0 }}
+              >
                 <Stack gap={0} style={{ minWidth: 0 }}>
                   <Text fw={600} truncate>
                     {org.name}
@@ -122,7 +126,7 @@ export default function SelectOrganization() {
                   <Loader size="xs" />
                 ) : (
                   org.active && (
-                    <Badge variant="light" size="sm">
+                    <Badge variant="light" size="sm" style={{ flexShrink: 0 }}>
                       {t("currentOrganization")}
                     </Badge>
                   )

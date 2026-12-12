@@ -126,7 +126,6 @@ export default function PasswordlessLoginPage() {
           <Stack gap="md">
             <TextInput
               withAsterisk
-              style={{ minHeight: 90 }}
               type="email"
               variant="filled"
               label={t("email")}
