@@ -47,6 +47,7 @@ const report = {
   captures: [],
 };
 await mkdir(config.output, { recursive: true });
+await mkdir(config.images, { recursive: true });
 let runtime;
 let browser;
 const controller = new AbortController();
@@ -133,12 +134,13 @@ try {
             const filename = config.readme
               ? `${view.name}-${theme}.png`
               : `${view.name}-${theme}-${width}.png`;
+            const imagePath = path.join(config.images, filename);
             await target.screenshot({
-              path: path.join(config.output, filename),
+              path: imagePath,
               fullPage: true,
               animations: "disabled",
             });
-            entry.file = filename;
+            entry.file = path.relative(config.output, imagePath);
             console.log(
               `${view.name} ${theme} ${width}: ${entry.overflow.pixels}px overflow, ${entry.browserErrors.length} browser errors, ${entry.failedRequests.length} failed requests`,
             );

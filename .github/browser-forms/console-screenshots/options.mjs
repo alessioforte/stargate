@@ -43,13 +43,13 @@ export function options(root) {
     }
     return selected;
   }
+  const output = path.resolve(
+    root,
+    values.output ?? "target/console-screenshots",
+  );
   return {
-    output: path.resolve(
-      root,
-      values.readme
-        ? "docs/assets/screenshots"
-        : (values.output ?? ".reports/console-screenshots"),
-    ),
+    output,
+    images: values.readme ? path.join(root, "docs/assets/screenshots") : output,
     views: values.view?.split(","),
     themes: select(values.themes, ["light", "dark"], "theme"),
     widths: values.readme

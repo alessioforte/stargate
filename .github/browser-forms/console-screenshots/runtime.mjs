@@ -10,6 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import net from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { startSmtp } from "./smtp.mjs";
 import { gateway, policies, seed } from "./seed.mjs";
@@ -80,9 +81,9 @@ export async function startRuntime(root, signal) {
       );
     });
   }
-  const reports = path.join(root, ".reports");
-  await mkdir(reports, { recursive: true });
-  const workDir = await mkdtemp(path.join(reports, "console-screenshots-"));
+  const workDir = await mkdtemp(
+    path.join(tmpdir(), "stargate-console-screenshots-"),
+  );
   let smtp;
   let server;
   let bootstrap;
