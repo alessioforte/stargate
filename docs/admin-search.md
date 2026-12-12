@@ -30,12 +30,18 @@ keys. `%`, `_`, quotes and backslashes are literal input. Whitespace-only
 queries select the unfiltered collection. Case handling follows the backend's
 existing `ILIKE` (PostgreSQL) or `LIKE` (SQLite) behavior. The API-key
 `ownerType`, `userId` and `serviceAccountId` filters all combine with `q` and
-the cursor; contradictory owner filters yield an empty result.
+the cursor; contradictory owner filters yield an empty result. The users
+listing's `organizationId` filter keeps only the members of that organization,
+combines with `q` and the cursor, and yields an empty page for an organization
+that does not exist. An empty or NUL `organizationId` returns
+`400 request.invalid`.
 
 The SQL query returns at most the requested number of rows plus one to detect
 the next page, without running a count query. Finding and ordering matching
 rows may still require more database work. Composite indexes support ordered
-seeks at any page depth. PostgreSQL uses per-column GIN trigram indexes. Its
+seeks at any page depth; the users' membership filter probes
+`user_organizations` by its (`org_id`, `user_id`) index instead of reading the
+whole memberships table. PostgreSQL uses per-column GIN trigram indexes. Its
 migration installs the trusted `pg_trgm` extension in `public`; the migration
 role needs the database's `CREATE` privilege and permission to create in that
 schema. If an operator preinstalls the extension, it must be in `public`.

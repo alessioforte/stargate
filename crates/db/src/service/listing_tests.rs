@@ -1,6 +1,6 @@
 use super::*;
 use crate::Timestamp;
-use crate::ent::{ApiKeyFilter, ApiKeyOwner, ListCursor, SearchPage};
+use crate::ent::{ApiKeyFilter, ApiKeyOwner, ListCursor, SearchPage, UserFilter};
 
 async fn database() -> Service {
     #[cfg(feature = "sqlite")]
@@ -18,7 +18,7 @@ async fn database() -> Service {
 async fn ids(service: &Service, table: &str, page: &SearchPage<'_>) -> Vec<String> {
     match table {
         "users" => service
-            .page_users(page)
+            .page_users(page, &UserFilter::default())
             .await
             .unwrap()
             .into_iter()
@@ -393,6 +393,222 @@ async fn postgres_search_and_keyset_indexes_are_eligible() {
     ).bind(Timestamp::now()).bind("position").fetch_all(&mut *tx).await.unwrap();
     assert!(
         plan.iter().any(|r| r.0.contains("idx_organizations_page")),
+        "{plan:?}"
+    );
+}
+
+#[tokio::test]
+#[cfg_attr(feature = "postgres", ignore = "requires disposable PostgreSQL")]
+async fn user_organization_filter_composes_with_search_and_cursor() {
+    let service = database().await;
+    let prefix = ulid::Ulid::generate().to_string().to_lowercase();
+    let ctx = TrustedAuditContext::admin_control_plane(
+        crate::ent::TrustedAdminActor::admin("01JZ000000000000000000000A"),
+        crate::ent::TrustedAuditRequest::from_http(
+            ulid::Ulid::generate().to_string(),
+            None,
+            None,
+            None,
+        ),
+    );
+    let org = service
+        .create_organization(&format!("{prefix}-org"), None, None, ctx.clone())
+        .await
+        .unwrap();
+    let other = service
+        .create_organization(&format!("{prefix}-other"), None, None, ctx.clone())
+        .await
+        .unwrap();
+
+    // Six users: the first three belong to `org`, the next two to `other`, the
+    // last to none. Every other user carries the search text.
+    let mut users = Vec::new();
+    for index in 0..6 {
+        let term = if index % 2 == 0 { "needle" } else { "other" };
+        let user = service
+            .create_user(
+                Profile::new(
+                    format!("{prefix}-{index}@example.test"),
+                    format!("{prefix}-{index}"),
+                )
+                .given_name(Some(format!("{prefix} {term} {index}"))),
+                CredentialType::Password,
+                "hash",
+                None,
+                ctx.clone(),
+            )
+            .await
+            .unwrap();
+        users.push(user);
+    }
+    for (user, organization) in users.iter().zip([
+        Some(&org),
+        Some(&org),
+        Some(&org),
+        Some(&other),
+        Some(&other),
+        None,
+    ]) {
+        if let Some(organization) = organization {
+            service
+                .add_user_to_organization(
+                    &user.id,
+                    &organization.id,
+                    "member",
+                    OrganizationMembershipMutation::Create,
+                    ctx.clone(),
+                )
+                .await
+                .unwrap();
+        }
+    }
+
+    let org_filter = UserFilter {
+        organization_id: Some(&org.id),
+    };
+    let all = service
+        .page_users(
+            &SearchPage {
+                limit: 1000,
+                ..Default::default()
+            },
+            &UserFilter::default(),
+        )
+        .await
+        .unwrap();
+    let all: Vec<_> = all
+        .into_iter()
+        .filter(|user| user.email.starts_with(&prefix))
+        .map(|user| user.id)
+        .collect();
+    let member_ids = [
+        users[0].id.clone(),
+        users[1].id.clone(),
+        users[2].id.clone(),
+    ];
+    let needle_ids = [users[0].id.clone(), users[2].id.clone()];
+    // The filter keeps the listing's descending (created_at, id) order.
+    let members: Vec<_> = all
+        .iter()
+        .filter(|id| member_ids.contains(id))
+        .cloned()
+        .collect();
+    let filtered: Vec<_> = service
+        .page_users(
+            &SearchPage {
+                limit: 100,
+                ..Default::default()
+            },
+            &org_filter,
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|user| user.id)
+        .collect();
+    assert_eq!(filtered, members);
+
+    let searched: Vec<_> = service
+        .page_users(
+            &SearchPage {
+                query: Some("needle"),
+                limit: 100,
+                ..Default::default()
+            },
+            &org_filter,
+        )
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|user| user.email.starts_with(&prefix))
+        .map(|user| user.id)
+        .collect();
+    let expected_search: Vec<_> = members
+        .iter()
+        .filter(|id| needle_ids.contains(id))
+        .cloned()
+        .collect();
+    assert_eq!(searched, expected_search);
+
+    // The cursor pages through the filter's result, not the whole collection.
+    let mut paged = Vec::new();
+    let mut before: Option<ListCursor> = None;
+    loop {
+        let rows = service
+            .page_users(
+                &SearchPage {
+                    before: before.as_ref(),
+                    limit: 2,
+                    ..Default::default()
+                },
+                &org_filter,
+            )
+            .await
+            .unwrap();
+        let Some(last) = rows.last() else { break };
+        before = Some(ListCursor {
+            created_at: last.created_at,
+            id: last.id.clone(),
+        });
+        paged.extend(rows.into_iter().map(|user| user.id));
+        assert!(
+            paged.len() <= members.len(),
+            "the cursor restarted the page"
+        );
+    }
+    assert_eq!(paged, members);
+
+    let orphan_filter = UserFilter {
+        organization_id: Some(&format!("{prefix}-missing")),
+    };
+    assert!(
+        service
+            .page_users(
+                &SearchPage {
+                    limit: 100,
+                    ..Default::default()
+                },
+                &orphan_filter
+            )
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn sqlite_user_organization_filter_seeks_the_membership_index() {
+    let service = init("sqlite::memory:").await.unwrap();
+    service.migrate().await.unwrap();
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN SELECT e.id FROM users e WHERE e.id IN (SELECT user_id FROM user_organizations WHERE org_id = $1) ORDER BY e.created_at DESC, e.id DESC LIMIT 20"
+    ).bind("org").fetch_all(&service.pool).await.unwrap();
+    assert!(
+        plan.iter()
+            .any(|row| row.3.contains("idx_user_organizations_org_user")),
+        "{plan:?}"
+    );
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn postgres_user_organization_filter_seeks_the_membership_index() {
+    let service = database().await;
+    let mut tx = service.pool.begin().await.unwrap();
+    // Tiny fixtures favor scans. This checks index eligibility, without
+    // pretending that a forced plan is a latency measurement.
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let plan: Vec<(String,)> = sqlx::query_as(
+        "EXPLAIN SELECT e.id FROM users e WHERE e.id IN (SELECT user_id FROM user_organizations WHERE org_id = $1) ORDER BY e.created_at DESC, e.id DESC LIMIT 20"
+    ).bind("org").fetch_all(&mut *tx).await.unwrap();
+    assert!(
+        plan.iter()
+            .any(|row| row.0.contains("idx_user_organizations_org_user")),
         "{plan:?}"
     );
 }

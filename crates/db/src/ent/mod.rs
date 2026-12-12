@@ -1,5 +1,5 @@
 mod listing;
-pub use listing::{ApiKeyFilter, ApiKeyOwner, ListCursor, SearchPage};
+pub use listing::{ApiKeyFilter, ApiKeyOwner, ListCursor, SearchPage, UserFilter};
 mod store_cleanup;
 pub use store_cleanup::{StoreCleanupAction, StoreCleanupBacklog, StoreCleanupRow};
 mod admin_key;

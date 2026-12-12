@@ -1559,7 +1559,8 @@ Console edits. Edge imports use `kubectl exec` in the existing pod. Docs: `docs/
   The searchable users, organizations, service accounts, OAuth clients and API keys
   collections accept `limit`, `q` and an opaque `cursor`, returning `data`, `limit`
   and `nextCursor`. They seek in descending `(created_at, primary key)` order,
-  without offsets or a total-count query. API-key owner filters combine with `q`.
+  without offsets or a total-count query. API-key owner filters and the users'
+  `organizationId` filter combine with `q`.
   PostgreSQL uses `pg_trgm` in the `public` schema and per-column GIN indexes;
   SQLite uses trigger-maintained FTS5 trigram indexes as candidates for the
   authoritative literal LIKE filter. Searches shorter than three characters

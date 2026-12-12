@@ -37,6 +37,16 @@ pub(super) fn validate_text(value: Option<&str>, field: &str) -> Result<(), Erro
     Ok(())
 }
 
+/// A present identifier filter must name something: an empty value can never
+/// match a row, so it is rejected like a NUL character instead of returning an
+/// empty page.
+pub(super) fn validate_id(value: Option<&str>, field: &str) -> Result<(), ErrorResponse> {
+    if value.is_some_and(|value| value.is_empty()) {
+        return Err(ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", field));
+    }
+    validate_text(value, field)
+}
+
 fn decode(value: &str) -> Result<ListCursor, ErrorResponse> {
     let invalid = || ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", "cursor");
     if value.len() > 1024 {
@@ -116,6 +126,10 @@ mod tests {
             assert!(validate_text(Some("nul\0id"), field).is_err());
         }
         assert!(validate_text(Some("literal_%\\\"Ω"), "q").is_ok());
+        assert!(validate_id(Some(""), "organizationId").is_err());
+        assert!(validate_id(Some("nul\0id"), "organizationId").is_err());
+        assert!(validate_id(Some("01JZ0000000000000000000001"), "organizationId").is_ok());
+        assert!(validate_id(None, "organizationId").is_ok());
     }
 
     #[test]

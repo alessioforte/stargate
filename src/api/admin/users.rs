@@ -376,11 +376,20 @@ pub struct UserAttrsRequest {
     pub attrs: Value,
 }
 
+#[derive(Deserialize, Debug, utoipa::IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ListUsersQuery {
+    pub limit: Option<i64>,
+    pub cursor: Option<String>,
+    pub q: Option<String>,
+    pub organization_id: Option<String>,
+}
+
 #[utoipa::path(
     get,
     path = "/admin/users",
     tags = ["Admin", "Users"],
-    params(SearchQuery),
+    params(ListUsersQuery),
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
         (status = 200, description = "List of users retrieved successfully", body = CursorResponse<UserSchema>),
@@ -391,9 +400,19 @@ pub struct UserAttrsRequest {
 )]
 pub async fn get_users(req: Request) -> Result<Response, ErrorResponse> {
     authorization::require(&req, Permission::UsersRead)?;
-    let query: SearchQuery = extract_query(&req)?;
+    let ListUsersQuery {
+        limit,
+        cursor,
+        q,
+        organization_id,
+    } = extract_query(&req)?;
+    super::paging::validate_id(organization_id.as_deref(), "organizationId")?;
+    let filter = db::ent::UserFilter {
+        organization_id: organization_id.as_deref(),
+    };
+    let query = SearchQuery { limit, cursor, q };
     let before = query.position()?;
-    let rows = crate::data::db::page_users(&query.page(before.as_ref()))
+    let rows = crate::data::db::page_users(&query.page(before.as_ref()), &filter)
         .await
         .map_err(ErrorResponse::internal)?;
     Ok(Json(CursorResponse::new(rows, query.limit(), |row| {
@@ -1565,10 +1584,13 @@ mod validation_tests {
                 .await;
             }
             assert!(
-                crate::data::db::page_users(&db::ent::SearchPage { limit: 100, ..Default::default() })
-                    .await
-                    .unwrap()
-                    .is_empty()
+                crate::data::db::page_users(
+                    &db::ent::SearchPage { limit: 100, ..Default::default() },
+                    &db::ent::UserFilter::default(),
+                )
+                .await
+                .unwrap()
+                .is_empty()
             );
 
             let user = target_user().await;
@@ -2067,5 +2089,191 @@ mod invitation_tests {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+}
+
+#[cfg(all(test, feature = "memory", feature = "sqlite"))]
+mod list_tests {
+    use super::get_users;
+    use crate::api::admin::AdminAuthenticationKind;
+    use crate::api::admin::authorization::AdminAuthorization;
+    use crate::data::db::with_test_database;
+    use axum::Router;
+    use axum::body::Body;
+    use axum::extract::Request;
+    use axum::routing::get;
+    use db::ent::{
+        CredentialType, OrganizationMembershipMutation, Profile, TrustedAdminActor,
+        TrustedAuditContext, TrustedAuditRequest, User,
+    };
+    use http::StatusCode;
+    use http_body_util::BodyExt;
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    const SUPER_ADMIN_ID: &str = "01JZ000000000000000000000A";
+
+    fn context() -> TrustedAuditContext {
+        TrustedAuditContext::admin_control_plane(
+            TrustedAdminActor::admin(SUPER_ADMIN_ID),
+            TrustedAuditRequest::from_http(ulid::Ulid::generate().to_string(), None, None, None),
+        )
+    }
+
+    async fn fetch(uri: &str) -> (StatusCode, Value) {
+        let authorization = AdminAuthorization::super_admin_user(
+            SUPER_ADMIN_ID.to_string(),
+            AdminAuthenticationKind::OAuth,
+            Box::default(),
+        );
+        let mut request = Request::builder()
+            .uri(uri)
+            .body(Body::empty())
+            .expect("request");
+        request.extensions_mut().insert(authorization);
+        let response = Router::new()
+            .route("/admin/users", get(get_users))
+            .oneshot(request)
+            .await
+            .expect("response");
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    fn ids(body: &Value) -> Vec<String> {
+        body["data"]
+            .as_array()
+            .expect("data array")
+            .iter()
+            .map(|user| user["id"].as_str().expect("user id").to_string())
+            .collect()
+    }
+
+    async fn user(prefix: &str, index: usize, needle: bool) -> User {
+        crate::data::db::create_user(
+            Profile::new(
+                format!("{prefix}-{index}@example.test"),
+                format!("{prefix}-{index}"),
+            )
+            .given_name(Some(format!(
+                "{prefix} {}",
+                if needle { "needle" } else { "other" }
+            ))),
+            CredentialType::Password,
+            "hash",
+            None,
+            context(),
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn organization_filter_rejects_empty_and_nul_values() {
+        with_test_database(async {
+            for uri in [
+                "/admin/users?organizationId=",
+                "/admin/users?organizationId=nul%00id",
+            ] {
+                let (status, body) = fetch(uri).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");
+                assert_eq!(body["code"], "request.invalid", "{uri}");
+                assert_eq!(body["params"]["field"], "organizationId", "{uri}");
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn organization_filter_combines_with_search_and_cursor() {
+        with_test_database(async {
+            let prefix = ulid::Ulid::generate().to_string().to_lowercase();
+            let org = crate::data::db::create_organization(&prefix, None, None, context())
+                .await
+                .unwrap();
+            let other = crate::data::db::create_organization(
+                &format!("{prefix}-other"),
+                None,
+                None,
+                context(),
+            )
+            .await
+            .unwrap();
+            let mut member_ids = Vec::new();
+            let mut needle_ids = Vec::new();
+            for index in 0..4 {
+                let user = user(&prefix, index, index % 2 == 0).await;
+                let organization = if index < 3 { &org } else { &other };
+                crate::data::db::add_user_to_organization(
+                    &user.id,
+                    &organization.id,
+                    "member",
+                    OrganizationMembershipMutation::Create,
+                    context(),
+                )
+                .await
+                .unwrap();
+                if index < 3 {
+                    member_ids.push(user.id.clone());
+                    if index % 2 == 0 {
+                        needle_ids.push(user.id);
+                    }
+                }
+            }
+
+            let (status, body) = fetch("/admin/users?limit=100").await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let ordered: Vec<_> = ids(&body)
+                .into_iter()
+                .filter(|id| member_ids.contains(id))
+                .collect();
+            assert_eq!(ordered.len(), member_ids.len());
+
+            let (status, body) =
+                fetch(&format!("/admin/users?organizationId={}&limit=100", org.id)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(ids(&body), ordered);
+            assert_eq!(body["limit"], 100);
+
+            let (status, body) = fetch(&format!(
+                "/admin/users?organizationId={}&q=needle&limit=100",
+                org.id
+            ))
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let expected_search: Vec<_> = ordered
+                .iter()
+                .filter(|id| needle_ids.contains(id))
+                .cloned()
+                .collect();
+            assert_eq!(
+                ids(&body),
+                expected_search,
+                "the organization filter must combine with the search"
+            );
+
+            let mut paged = Vec::new();
+            let mut uri = format!("/admin/users?organizationId={}&limit=1", org.id);
+            loop {
+                let (status, body) = fetch(&uri).await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+                paged.extend(ids(&body));
+                let Some(cursor) = body["nextCursor"].as_str() else {
+                    break;
+                };
+                uri = format!(
+                    "/admin/users?organizationId={}&limit=1&cursor={cursor}",
+                    org.id
+                );
+            }
+            assert_eq!(paged, ordered, "the cursor follows the filtered pages");
+
+            let (status, body) = fetch("/admin/users?organizationId=missing").await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert!(ids(&body).is_empty());
+            assert!(body["nextCursor"].is_null());
+        })
+        .await;
     }
 }

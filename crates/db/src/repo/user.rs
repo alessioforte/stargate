@@ -281,7 +281,12 @@ fn ensure_display_names_are_valid(user: &User) -> Result<()> {
 }
 
 impl UserRepository {
-    pub async fn page<'c, E>(&self, ex: E, page: &crate::ent::SearchPage<'_>) -> Result<Vec<User>>
+    pub async fn page<'c, E>(
+        &self,
+        ex: E,
+        page: &crate::ent::SearchPage<'_>,
+        filter: &crate::ent::UserFilter<'_>,
+    ) -> Result<Vec<User>>
     where
         E: crate::backend::ReadExecutor<'c>,
     {
@@ -291,6 +296,7 @@ impl UserRepository {
             &["email", "given_name", "family_name", "nickname"],
             page,
         );
+        super::listing::user_filter(&mut sql, filter);
         super::listing::finish(&mut sql, "id", page.limit);
         Ok(sql.build_query_as::<User>().fetch_all(ex).await?)
     }
