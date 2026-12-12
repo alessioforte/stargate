@@ -43,7 +43,7 @@ const Table = <T, V>({
   data = [],
   pagination,
   meta,
-  verticalSpacing = 10,
+  verticalSpacing,
   paginationOptions,
   enableRowSelection = false,
   stickyHeader = false,
@@ -189,7 +189,6 @@ const Table = <T, V>({
               <MantineTable
                 className={classes.table}
                 verticalSpacing={verticalSpacing}
-                horizontalSpacing="sm"
                 layout="fixed"
               >
                 {renderColumnGroup()}
@@ -223,7 +222,6 @@ const Table = <T, V>({
                 <MantineTable
                   className={classes.table}
                   verticalSpacing={verticalSpacing}
-                  horizontalSpacing="sm"
                   layout="fixed"
                   highlightOnHover
                 >
@@ -278,7 +276,6 @@ const Table = <T, V>({
                 {t("table.rowsPerPage")}
               </Text>
               <Select
-                size="xs"
                 aria-label={t("table.rowsPerPage")}
                 value={String(table.getState().pagination.pageSize)}
                 autoComplete="off"
@@ -310,7 +307,6 @@ const Table = <T, V>({
             </Group>
             {pageCount !== null && (
               <Pagination
-                size="sm"
                 total={pageCount}
                 value={pageIndex + 1}
                 onChange={(value) => {
@@ -326,7 +322,6 @@ const Table = <T, V>({
             {pageCount === null && (
               <Group gap={6}>
                 <ActionIcon
-                  size={26}
                   variant="default"
                   disabled={pageIndex === 0}
                   onClick={() => {
@@ -340,7 +335,7 @@ const Table = <T, V>({
                 >
                   <GoChevronLeft size={11} />
                 </ActionIcon>
-                <ActionIcon size={26} variant="filled">
+                <ActionIcon variant="filled">
                   <Text size="xs" fw={500}>
                     {pageIndex + 1}
                   </Text>
@@ -352,7 +347,6 @@ const Table = <T, V>({
                         data.length < table.getState().pagination.pageSize
                       : !paginationOptions.hasNextPage
                   }
-                  size={26}
                   variant="default"
                   onClick={() => {
                     setPageIndex(pageIndex + 1);

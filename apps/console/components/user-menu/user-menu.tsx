@@ -33,11 +33,11 @@ const UserMenu: React.FC<Props> = ({
   const authentication = adminMe?.authentication;
 
   return (
-    <Menu position="bottom-end" offset={8} width={280}>
+    <Menu position="bottom-end" offset={8} width="var(--app-user-menu-width)">
       <Menu.Target>
         <UnstyledButton className={classes.trigger} aria-label={name}>
           <Avatar
-            size={28}
+            size="var(--app-user-avatar-size)"
             color="brand"
             src={adminMe?.user?.picture}
             name={name}
@@ -46,12 +46,12 @@ const UserMenu: React.FC<Props> = ({
           <LuChevronDown size={14} className={classes.chevron} />
         </UnstyledButton>
       </Menu.Target>
-      <Menu.Dropdown className={classes.dropdown}>
+      <Menu.Dropdown>
         {adminMe && (
           <>
             <div className={classes.identity}>
               <Avatar
-                size={36}
+                size="var(--app-user-identity-avatar-size)"
                 color="brand"
                 src={adminMe.user?.picture}
                 name={name}

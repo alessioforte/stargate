@@ -1,9 +1,9 @@
 .trigger {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 6px 0 4px;
+  gap: var(--mantine-spacing-sm);
+  height: var(--app-control-height);
+  padding: 0 var(--mantine-spacing-xs);
   border-radius: var(--mantine-radius-md);
   color: inherit;
   transition: background-color 100ms ease;
@@ -15,11 +15,11 @@
 }
 
 .name {
-  max-width: 180px;
+  max-width: var(--app-user-name-width);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--mantine-font-size-md);
   font-weight: 500;
 
   @media (max-width: $mantine-breakpoint-sm) {
@@ -31,15 +31,11 @@
   color: var(--app-text-muted);
 }
 
-.dropdown {
-  min-width: 260px;
-}
-
 .identity {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px 10px;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
   min-width: 0;
 }
 
@@ -51,9 +47,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 3px 10px;
-  font-size: 12px;
+  gap: var(--mantine-spacing-md);
+  padding: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-sm);
+  font-size: var(--mantine-font-size-xs);
 }
 
 .rowLabel {

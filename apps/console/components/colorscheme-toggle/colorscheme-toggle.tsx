@@ -20,7 +20,6 @@ const ColorSchemeToggle: React.FC<Props> = ({
 
   return (
     <ActionIcon
-      size="lg"
       color="gray"
       aria-label={label}
       className={className}

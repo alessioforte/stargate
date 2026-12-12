@@ -1,8 +1,8 @@
 .stat {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 16px 18px;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--app-panel-padding);
   background-color: var(--app-surface);
   border: 1px solid var(--app-border);
   border-radius: var(--mantine-radius-lg);
@@ -24,14 +24,14 @@ a.stat:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
+  gap: var(--mantine-spacing-sm);
+  font-size: var(--mantine-font-size-md);
   font-weight: 500;
   color: var(--app-text-muted);
 }
 
 .statValue {
-  font-size: 28px;
+  font-size: var(--app-stat-size);
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.02em;
@@ -39,7 +39,7 @@ a.stat:hover {
 }
 
 .statDetail {
-  font-size: 12px;
+  font-size: var(--mantine-font-size-xs);
   color: var(--app-text-muted);
 }
 
@@ -52,10 +52,10 @@ a.stat:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  min-height: 44px;
-  padding: 8px 16px;
-  font-size: 13px;
+  gap: var(--mantine-spacing-md);
+  min-height: var(--app-table-row-height);
+  padding: var(--app-panel-header-padding);
+  font-size: var(--mantine-font-size-md);
 
   & + & {
     border-top: 1px solid var(--app-border);
@@ -68,7 +68,7 @@ a.stat:hover {
 }
 
 .rowDetail {
-  font-size: 12px;
+  font-size: var(--mantine-font-size-xs);
   font-weight: 400;
   color: var(--app-text-muted);
 }
@@ -93,7 +93,7 @@ a.stat:hover {
 }
 
 .metric {
-  padding: 16px 18px;
+  padding: var(--app-panel-padding);
 
   & + & {
     border-left: 1px solid var(--app-border);
@@ -101,9 +101,9 @@ a.stat:hover {
 }
 
 .footnote {
-  padding: 10px 16px;
+  padding: var(--app-panel-header-padding);
   border-top: 1px solid var(--app-border);
-  font-size: 12px;
+  font-size: var(--mantine-font-size-xs);
   color: var(--app-text-muted);
 }
 
@@ -111,7 +111,7 @@ a.stat:hover {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
-  gap: 16px;
+  gap: var(--mantine-spacing-md);
 
   @media (max-width: $mantine-breakpoint-lg) {
     grid-template-columns: minmax(0, 1fr);
@@ -121,7 +121,7 @@ a.stat:hover {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--mantine-spacing-md);
 }
 
 .columns[data-wide] {
