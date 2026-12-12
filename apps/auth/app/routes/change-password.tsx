@@ -6,6 +6,7 @@ import {
   Box,
   Button,
   Center,
+  Loader,
   PasswordInput,
   Stack,
   Text,
@@ -16,6 +17,8 @@ import { getReturnTo, hrefWithReturnTo, storeReturnTo } from "@/lib/auth-flow";
 import { useTranslations } from "@/i18n";
 import type { FlowContinuation } from "@/services/types";
 import useStore from "@/store";
+import type { LinkVerificationResult } from "@/store/types";
+import LinkErrorState from "./link-error-state";
 
 interface ChangePasswordValues {
   password: string;
@@ -23,15 +26,22 @@ interface ChangePasswordValues {
 }
 
 export default function ChangePasswordPage() {
+  const [searchParams] = useSearchParams();
+  const token = searchParams.get("token") ?? "";
+  return <ChangePasswordForm key={token} token={token} />;
+}
+
+function ChangePasswordForm({ token }: { token: string }) {
   const t = useTranslations();
   const [searchParams] = useSearchParams();
+  const verifyPasswordReset = useStore((state) => state.verifyPasswordReset);
   const changePassword = useStore((state) => state.changePassword);
   const loading = useStore((state) => state.loading);
   const message = useStore((state) => state.message);
   const returnToParam = searchParams.get("return_to");
   const returnTo = getReturnTo(searchParams);
-  const token = searchParams.get("token") ?? "";
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [verification, setVerification] =
+    useState<LinkVerificationResult | null>(null);
   const [completed, setCompleted] = useState(false);
   const [continuation, setContinuation] = useState<FlowContinuation | null>(
     null,
@@ -40,6 +50,16 @@ export default function ChangePasswordPage() {
   useEffect(() => {
     storeReturnTo(returnToParam);
   }, [returnToParam]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void verifyPasswordReset(token).then((result) => {
+      if (!cancelled) setVerification(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, verifyPasswordReset]);
 
   const form = useForm<ChangePasswordValues>({
     initialValues: {
@@ -55,16 +75,12 @@ export default function ChangePasswordPage() {
   });
 
   const handleSubmit = async (values: ChangePasswordValues) => {
-    if (!token) {
-      setLocalError(t("errors.invalidToken"));
-      return;
-    }
-
-    setLocalError(null);
     const result = await changePassword(values.password, token);
     if (result.status === "success") {
       setContinuation(result.continuation ?? null);
       setCompleted(true);
+    } else if (result.linkError) {
+      setVerification({ status: "error", reason: result.linkError });
     }
   };
 
@@ -100,6 +116,21 @@ export default function ChangePasswordPage() {
     );
   }
 
+  if (!verification) {
+    return (
+      <Center p="xl" role="status">
+        <Stack align="center">
+          <Loader aria-hidden="true" />
+          <Text size="sm">{t("checkingLink")}</Text>
+        </Stack>
+      </Center>
+    );
+  }
+
+  if (verification.status === "error") {
+    return <LinkErrorState error={verification.reason} returnTo={returnTo} />;
+  }
+
   return (
     <Stack gap="lg">
       <Box>
@@ -111,14 +142,12 @@ export default function ChangePasswordPage() {
       </Box>
       <form onSubmit={form.onSubmit(handleSubmit)}>
         <Stack gap="md">
-          {(message || localError) && (
+          {message && (
             <Alert
-              color={message?.type === "error" || localError ? "red" : "green"}
-              title={
-                message?.type === "error" || localError ? t("error") : undefined
-              }
+              color={message.type === "error" ? "red" : "green"}
+              title={message.type === "error" ? t("error") : undefined}
             >
-              {localError ?? message?.text}
+              {message.text}
             </Alert>
           )}
           <PasswordInput

@@ -6,6 +6,7 @@ import {
   Box,
   Button,
   Center,
+  Loader,
   PasswordInput,
   Stack,
   Text,
@@ -15,10 +16,10 @@ import {
 import { useForm } from "@mantine/form";
 import { getReturnTo, hrefWithReturnTo, storeReturnTo } from "@/lib/auth-flow";
 import { useTranslations } from "@/i18n";
-import type {
-  FlowContinuation,
-  SignupVerificationResponse,
-} from "@/services/types";
+import type { FlowContinuation } from "@/services/types";
+import type { LinkError } from "@/store/types";
+import { LuLockKeyhole } from "react-icons/lu";
+import LinkErrorState from "./link-error-state";
 import useStore from "@/store";
 import SignupRequest from "./signup-request";
 
@@ -42,40 +43,14 @@ const emptyValues: SignupValues = {
   confirmPassword: "",
 };
 
-function signupCacheKey(token: string) {
-  return `stargate.auth.signup.${token}`;
-}
-
-function readCachedSignup(token: string): SignupVerificationResponse | null {
-  const raw = window.sessionStorage.getItem(signupCacheKey(token));
-  if (!raw) return null;
-
-  try {
-    return JSON.parse(raw) as SignupVerificationResponse;
-  } catch {
-    window.sessionStorage.removeItem(signupCacheKey(token));
-    return null;
-  }
-}
-
-function cacheSignup(sourceToken: string, signup: SignupVerificationResponse) {
-  window.sessionStorage.setItem(
-    signupCacheKey(sourceToken),
-    JSON.stringify(signup),
-  );
-}
-
-function clearCachedSignup(sourceToken: string) {
-  window.sessionStorage.removeItem(signupCacheKey(sourceToken));
-}
-
 /**
  * `/signup` without a token starts a self-registration (when the server
  * allows one); with the emailed token it completes the account.
  */
 export default function SignupPage() {
   const [searchParams] = useSearchParams();
-  return searchParams.get("token") ? <SignupCompletion /> : <SignupRequest />;
+  const token = searchParams.get("token");
+  return token ? <SignupCompletion key={token} /> : <SignupRequest />;
 }
 
 function SignupCompletion() {
@@ -85,6 +60,7 @@ function SignupCompletion() {
   const loadSignup = useStore((state) => state.loadSignup);
   const completeSignup = useStore((state) => state.completeSignup);
   const clearAuthError = useStore((state) => state.clearAuthError);
+  const features = useStore((state) => state.features);
   const loading = useStore((state) => state.loading);
   const message = useStore((state) => state.message);
 
@@ -93,7 +69,7 @@ function SignupCompletion() {
   const sourceToken = searchParams.get("token") ?? "";
 
   const [completionToken, setCompletionToken] = useState("");
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<LinkError | null>(null);
   const [completed, setCompleted] = useState(false);
   const [continuation, setContinuation] = useState<FlowContinuation | null>(
     null,
@@ -117,12 +93,17 @@ function SignupCompletion() {
   }, [returnToParam]);
 
   useEffect(() => {
-    if (!sourceToken) {
-      setLocalError(t("errors.invalidSignupToken"));
-      return;
-    }
+    let cancelled = false;
 
-    const applySignup = (signup: SignupVerificationResponse) => {
+    void loadSignup(sourceToken).then((result) => {
+      if (cancelled) return;
+
+      if (result.status === "error") {
+        setLinkError(result.reason);
+        return;
+      }
+
+      const { signup } = result;
       setCompletionToken(signup.token);
       formRef.current.setValues({
         email: signup.email,
@@ -133,54 +114,49 @@ function SignupCompletion() {
         password: "",
         confirmPassword: "",
       });
-      setLocalError(null);
-    };
-
-    const cachedSignup = readCachedSignup(sourceToken);
-    if (cachedSignup) {
-      applySignup(cachedSignup);
-      return;
-    }
-
-    let cancelled = false;
-
-    void loadSignup(sourceToken).then((result) => {
-      if (cancelled) return;
-
-      if (result.status === "error") {
-        setLocalError(result.message);
-        return;
-      }
-
-      cacheSignup(sourceToken, result.signup);
-      applySignup(result.signup);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [sourceToken, loadSignup, t]);
+  }, [sourceToken, loadSignup]);
 
   const handleSubmit = async (values: SignupValues) => {
     if (!completionToken || !sourceToken) {
-      setLocalError(t("errors.invalidSignupToken"));
+      setLinkError("invalid_signup");
       return;
     }
 
-    setLocalError(null);
-    const result = await completeSignup({
+    const payload = {
       token: completionToken,
       givenName: values.givenName.trim(),
       familyName: values.familyName.trim(),
       nickname: values.nickname.trim(),
       password: values.password,
       phoneNumber: values.phoneNumber.trim() || null,
-    });
+    };
+    let result = await completeSignup(payload);
+
+    if (result.status === "error" && result.linkError === "invalid_signup") {
+      // The completion JWT can expire while the emailed invitation still works.
+      const refreshed = await loadSignup(sourceToken);
+      if (refreshed.status === "error") {
+        setLinkError(refreshed.reason);
+        return;
+      }
+
+      setCompletionToken(refreshed.signup.token);
+      result = await completeSignup({
+        ...payload,
+        token: refreshed.signup.token,
+      });
+    }
 
     if (result.status === "success") {
-      clearCachedSignup(sourceToken);
       setContinuation(result.continuation ?? null);
       setCompleted(true);
+    } else if (result.linkError) {
+      setLinkError(result.linkError);
     }
   };
 
@@ -215,6 +191,27 @@ function SignupCompletion() {
     );
   }
 
+  if (linkError) {
+    return (
+      <LinkErrorState
+        error={linkError}
+        returnTo={returnTo}
+        allowSignup={features?.signupMode === "open"}
+      />
+    );
+  }
+
+  if (!completionToken) {
+    return (
+      <Center p="xl" role="status">
+        <Stack align="center">
+          <Loader aria-hidden="true" />
+          <Text size="sm">{t("checkingLink")}</Text>
+        </Stack>
+      </Center>
+    );
+  }
+
   return (
     <Stack my={60} gap="lg">
       <Box>
@@ -229,26 +226,30 @@ function SignupCompletion() {
       </Box>
       <form onSubmit={form.onSubmit(handleSubmit)}>
         <Stack gap={0}>
-          {(message || localError) && (
+          {message && (
             <Alert
               mb="lg"
-              color={message?.type === "error" || localError ? "red" : "green"}
-              title={
-                message?.type === "error" || localError ? t("error") : undefined
-              }
+              color={message.type === "error" ? "red" : "green"}
+              title={message.type === "error" ? t("error") : undefined}
             >
-              {localError ?? message?.text}
+              {message.text}
             </Alert>
           )}
           <TextInput
-            withAsterisk
-            style={{ minHeight: 90 }}
+            mb="lg"
             type="email"
-            variant="filled"
+            variant="default"
             label={t("email")}
-            placeholder={t("email")}
+            description={t("signupEmailLockedDescription")}
+            leftSection={<LuLockKeyhole aria-hidden="true" />}
             autoComplete="email"
             readOnly
+            aria-readonly="true"
+            styles={{
+              input: { fontWeight: 600 },
+              description: { color: "var(--mantine-color-text)" },
+              section: { color: "var(--mantine-color-text)" },
+            }}
             {...form.getInputProps("email")}
           />
           <TextInput
