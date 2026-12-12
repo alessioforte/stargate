@@ -611,8 +611,11 @@ pub async fn get_user_organization(user_id: &str, org_id: &str) -> Result<Option
     svc.get_user_organization(user_id, org_id).await
 }
 
-pub async fn page_users(page: &db::ent::SearchPage<'_>) -> Result<Vec<User>> {
-    service().page_users(page).await
+pub async fn page_users(
+    page: &db::ent::SearchPage<'_>,
+    filter: &db::ent::UserFilter<'_>,
+) -> Result<Vec<User>> {
+    service().page_users(page, filter).await
 }
 
 pub async fn page_organizations(page: &db::ent::SearchPage<'_>) -> Result<Vec<Organization>> {

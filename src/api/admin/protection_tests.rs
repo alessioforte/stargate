@@ -352,7 +352,7 @@ impl Fixture {
             );
         }
         json!({
-            "users":svc.page_users(&db::ent::SearchPage { limit: 100, ..Default::default() }).await.unwrap(),
+            "users":svc.page_users(&db::ent::SearchPage { limit: 100, ..Default::default() }, &db::ent::UserFilter::default()).await.unwrap(),
             "superAdmins":svc.get_super_admin_users().await.unwrap(),
             "keys":svc.page_api_keys(&db::ent::SearchPage { limit: 100, ..Default::default() }, &db::ent::ApiKeyFilter::default()).await.unwrap(),
             "memberships":memberships,
