@@ -21,9 +21,15 @@
   min-width: 0;
 }
 
-/* Long names stay inside the panel at every width. */
+/* Long names stay inside the panel at every width. Mantine gives a
+   single-line button its usual height; only a wrapped label grows it. */
 .auth-panel .mantine-Button-root {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: auto;
+  min-height: var(--button-height);
+  padding-block: 4px;
 }
 
 .auth-panel .mantine-Button-label {
@@ -77,6 +83,10 @@
      inline flow, so centered links stay centered. */
   .auth-panel .mantine-Anchor-root {
     padding-block: 14px;
+  }
+
+  .auth-panel .mantine-Checkbox-body {
+    align-items: center;
   }
 
   .auth-panel .mantine-Checkbox-label {
