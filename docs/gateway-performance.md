@@ -1140,17 +1140,15 @@ improves short-load p99 but increases cold-build time beyond its noise bound
 and increases both sizes in every pair. Mimalloc secure fails the short-load
 gain threshold and regresses in throughput across all seven paths.
 
-The system allocator is retained: release images based on Debian bookworm
-continue to use glibc. The experimental allocator features and dependencies
-are removed from the final build. Their recorded source revision and results
-above document the comparison.
+Release images based on Debian bookworm use the glibc system allocator.
+The experimental `allocator-*` features and dependencies existed only in
+the measured source revision.
 
 RSS under sustained load, after one hour and after load decline was not
 measured. Both ordinary candidates already violate the condition requiring
 no other measured regressions, so even a qualifying RSS improvement could
-not change the selection; the sustained RSS experiment was omitted. No
-one-hour memory-use or post-load reclamation benefit is claimed. The unused
-sustained-RSS benchmark extension was removed as well.
+not change the selection. No one-hour memory-use or post-load reclamation
+benefit is claimed.
 
 These allocator measurements are native Linux arm64 only. No native amd64
 measurements were available, and no emulated results are presented. The

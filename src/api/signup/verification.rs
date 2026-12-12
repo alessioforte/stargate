@@ -29,21 +29,19 @@ pub async fn get_signup(req: Request) -> Result<Json<EmailVerificationResponse>,
         .ok_or_else(|| ErrorResponse::new(ErrorCode::SignupTokenInvalid))?;
     let token_hash = link_token::hash(&token);
 
-    // A pending self-service signup lives in the store; an invitation is a
-    // durable row. Checking the store first keeps the flow closed with
-    // `503 auth.state_unavailable` when the store is down, and only a token
-    // that names no pending signup reaches the invitation row.
-    if let Some(request) =
-        email_verification::validate_email_verification_token(&token_hash).await?
-    {
-        return get_self_service_signup(request, &token_hash).await;
-    }
-
+    // Durable invitations can open during a state store outage. A token
+    // without an invitation still needs the store to verify self-service signup.
     if let Some(invitation) = crate::data::db::get_user_invitation_by_token_hash(&token_hash)
         .await
         .map_err(ErrorResponse::internal)?
     {
         return get_invitation_signup(invitation, &token_hash).await;
+    }
+
+    if let Some(request) =
+        email_verification::validate_email_verification_token(&token_hash).await?
+    {
+        return get_self_service_signup(request, &token_hash).await;
     }
 
     Err(ErrorResponse::new(ErrorCode::SignupRequestNotFound))

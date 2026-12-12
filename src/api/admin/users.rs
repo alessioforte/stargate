@@ -1639,7 +1639,7 @@ mod validation_tests {
 #[cfg(all(test, feature = "memory", feature = "sqlite"))]
 mod invitation_tests {
     use super::{
-        create_user_invitation, get_user_invitations, resend_user_invitation,
+        create_user, create_user_invitation, get_user_invitations, resend_user_invitation,
         revoke_user_invitation,
     };
     use crate::api::admin::authorization::{AdminAuthorization, Permission};
@@ -1697,6 +1697,7 @@ mod invitation_tests {
 
     fn router() -> Router {
         Router::new()
+            .route("/admin/users", post(create_user))
             .route(
                 "/admin/users/invitations",
                 get(get_user_invitations).post(create_user_invitation),
@@ -1752,6 +1753,51 @@ mod invitation_tests {
             .into_iter()
             .filter_map(|row| serde_json::from_str(&row.payload).ok())
             .collect()
+    }
+
+    #[tokio::test]
+    async fn creating_a_user_revokes_pending_and_expired_invitations() {
+        with_test_database(async {
+            let now = db::Timestamp::now();
+            for (email, expires_at) in [
+                ("pending@example.com", invitation::expires_at(now)),
+                (
+                    "expired@example.com",
+                    now - jiff::SignedDuration::from_secs(60),
+                ),
+            ] {
+                let invitation = seed(email, expires_at).await;
+                let (status, response) = send(
+                    Method::POST,
+                    "/admin/users",
+                    json!({"email": email.to_uppercase(), "password": "Str0ng-Passw0rd!"}),
+                )
+                .await;
+
+                assert_eq!(status, StatusCode::CREATED, "{response}");
+                assert!(
+                    crate::data::db::get_user_invitation(&invitation.id)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
+                let events = outbox_events().await;
+                let revoked = events
+                    .iter()
+                    .find(|event| {
+                        event["action"] == "user_invitation.revoked"
+                            && event["resource"]["id"] == invitation.id
+                    })
+                    .expect("user creation revokes the invitation");
+                assert_eq!(revoked["metadata"]["reason"], "user_created");
+                assert_eq!(revoked["metadata"]["source"], "admin_api");
+                assert_eq!(revoked["actor"]["id"], SUPER_ADMIN_ID);
+                assert_eq!(revoked["scope"]["kind"], "control_plane");
+                assert_eq!(revoked["before"]["email"], email);
+                assert!(revoked["before"].get("tokenHash").is_none());
+            }
+        })
+        .await;
     }
 
     #[tokio::test]
