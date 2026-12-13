@@ -269,7 +269,10 @@ const UsersPage = () => {
                   />
                 }
               >
+                {/* Narrower than its columns, the badge and actions get cut:
+                    scroll instead. */}
                 <Table
+                  minWidth={690}
                   pagination
                   paginationOptions={invitationOptions}
                   onPaginationChange={changeInvitations}
