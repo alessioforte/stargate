@@ -8,6 +8,11 @@
   --app-accent-bg: var(--mantine-color-brand-0);
   --app-accent-text: var(--mantine-color-brand-7);
   --app-brand-mark: #e3a008;
+  --app-code-comment: #8f4b00;
+  --app-code-property: var(--mantine-color-brand-8);
+  --app-code-string: #1b6b32;
+  --app-code-number: #6a3ab2;
+  --app-code-keyword: #a3245c;
 
   --app-control-height: 30px;
   --app-font-size-caption: 11px;
@@ -50,6 +55,11 @@
   --app-text-muted: var(--mantine-color-dark-1);
   --app-accent-bg: rgba(68, 128, 225, 0.16);
   --app-accent-text: var(--mantine-color-brand-3);
+  --app-code-comment: #d9a35b;
+  --app-code-property: var(--mantine-color-brand-3);
+  --app-code-string: #8fd19e;
+  --app-code-number: #bfa6f5;
+  --app-code-keyword: #f0a0c4;
 }
 
 html,

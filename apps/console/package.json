@@ -21,7 +21,6 @@
     "@mantine/hooks": "^9.4.1",
     "@mantine/notifications": "^9.4.1",
     "@tanstack/react-table": "^8.21.3",
-    "@uiw/codemirror-theme-monokai-dimmed": "^4.25.10",
     "@uiw/react-codemirror": "^4.25.10",
     "axios": "^1.21.0",
     "date-fns": "^4.4.0",

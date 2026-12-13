@@ -3,7 +3,7 @@ import { useComputedColorScheme } from "@mantine/core";
 import CodeMirror from "@uiw/react-codemirror";
 import { json } from "@codemirror/lang-json";
 import { yaml } from "@codemirror/lang-yaml";
-import { monokaiDimmed } from "@uiw/codemirror-theme-monokai-dimmed";
+import { codeThemes } from "./code-theme";
 
 interface Props {
   value: string;
@@ -26,7 +26,7 @@ const CodeBox: React.FC<Props> = ({
       height="100%"
       style={{ height: "100%", width: "100%", minHeight: 0 }}
       value={value}
-      theme={colorScheme === "dark" ? monokaiDimmed : colorScheme}
+      theme={codeThemes[colorScheme]}
       onError={console.log}
       extensions={[language === "json" ? json() : yaml()]}
       onChange={onChange}
