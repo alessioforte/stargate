@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 
 const appRoot = fileURLToPath(new URL(".", import.meta.url));
 const envPrefix = "VITE_";
+const fontFile = /\.(?:woff2?|ttf|otf)$/i;
 
 function normalizeBasePath(value: string | undefined) {
   const trimmed = value?.trim().replace(/^\/+|\/+$/g, "");
@@ -23,6 +24,10 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: "../../.stargate/apps/console",
       emptyOutDir: true,
+      // Web fonts stay as separate files: the CSP allows only `font-src 'self'`,
+      // so a data: URI would be blocked and its glyphs would never load.
+      assetsInlineLimit: (filePath: string) =>
+        fontFile.test(filePath) ? false : undefined,
       rolldownOptions: {
         output: {
           codeSplitting: {
