@@ -16,8 +16,8 @@
   --app-page-header-gap: var(--mantine-spacing-md);
   --app-panel-padding: var(--mantine-spacing-md);
   --app-panel-header-padding: var(--mantine-spacing-sm) var(--app-panel-padding);
-  --app-table-row-height: 32px;
-  --app-table-row-padding: 1px;
+  --app-table-row-height: 36px;
+  --app-table-row-padding: 3px;
   --app-table-header-padding: var(--mantine-spacing-xs);
   --app-table-edge-padding: var(--app-panel-padding);
   --app-table-empty-height: 180px;
