@@ -9,7 +9,7 @@ import {
   getOAuthTokenEndpointAuthMethodLabel,
 } from "./options";
 
-export const columns: ColumnDef<OAuthClient>[] = [
+export const columns = (language: string): ColumnDef<OAuthClient>[] => [
   {
     accessorKey: "clientId",
     header: () => getTranslation("clientId").toLowerCase(),
@@ -42,12 +42,12 @@ export const columns: ColumnDef<OAuthClient>[] = [
   {
     accessorKey: "createdAt",
     header: () => getTranslation("createdAt").toLowerCase(),
-    cell: (props) => formatDate(props.row.original.createdAt),
+    cell: (props) => formatDate(props.row.original.createdAt, null, language),
   },
   {
     accessorKey: "updatedAt",
     header: () => getTranslation("updatedAt").toLowerCase(),
-    cell: (props) => formatDate(props.row.original.updatedAt),
+    cell: (props) => formatDate(props.row.original.updatedAt, null, language),
   },
   {
     accessorKey: "enabled",

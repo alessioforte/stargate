@@ -503,7 +503,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "sessionRevokeFailed"),
       );
-      return;
+      return false;
     }
 
     showStoreNotification(
@@ -513,13 +513,14 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
     if (get().adminMe?.authentication.sessionId === sessionId) {
       await get().logout("/sessions");
-      return;
+      return true;
     }
 
     await Promise.all([
       get().getAdminSessions(get().adminSessionsQuery),
       get().getAdminOverview(),
     ]);
+    return true;
   },
 
   revokeUserSessions: async (userId) => {
@@ -537,7 +538,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "userSessionsRevokeFailed"),
       );
-      return;
+      return false;
     }
 
     showStoreNotification(
@@ -549,13 +550,14 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
     if (get().adminMe?.user?.id === userId) {
       await get().logout("/sessions");
-      return;
+      return true;
     }
 
     await Promise.all([
       get().getAdminSessions(get().adminSessionsQuery),
       get().getAdminOverview(),
     ]);
+    return true;
   },
 
   setLanguage: (lang: "en" | "it") => {
@@ -1155,7 +1157,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     const oauthClients = get().oauthClients;
     set({ oauthClients: oauthClients.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.updateOAuthClient(clientId, oauthClient),
     );
@@ -1168,7 +1170,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "oauthClientUpdateFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -1178,13 +1180,14 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getOAuthClients();
+    return data;
   },
 
   enableOAuthClient: async (clientId: string) => {
     const oauthClients = get().oauthClients;
     set({ oauthClients: oauthClients.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.enableOAuthClient(clientId),
     );
@@ -1197,7 +1200,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "oauthClientEnableFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -1207,13 +1210,14 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getOAuthClients();
+    return data;
   },
 
   disableOAuthClient: async (clientId: string) => {
     const oauthClients = get().oauthClients;
     set({ oauthClients: oauthClients.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.disableOAuthClient(clientId),
     );
@@ -1226,7 +1230,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "oauthClientDisableFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -1236,6 +1240,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getOAuthClients();
+    return data;
   },
 
   deleteOAuthClient: async (clientId: string) => {
@@ -1255,7 +1260,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "oauthClientDeleteFailed"),
       );
-      return;
+      return false;
     }
 
     showStoreNotification(
@@ -1267,6 +1272,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getOAuthClients();
+    return true;
   },
 
   rotateOAuthClientSecret: async (

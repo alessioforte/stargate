@@ -31,7 +31,7 @@ const AUTHENTICATION_METHOD_LABELS: Record<string, string> = {
   mfa: "amrMultiFactor",
 };
 
-export const columns: ColumnDef<AdminSession>[] = [
+export const columns = (language: string): ColumnDef<AdminSession>[] => [
   {
     accessorKey: "current",
     header: () => getTranslation("status").toLowerCase(),
@@ -123,19 +123,19 @@ export const columns: ColumnDef<AdminSession>[] = [
     accessorKey: "authenticatedAt",
     header: () => getTranslation("authenticatedAt").toLowerCase(),
     size: 155,
-    cell: ({ row }) => formatDate(row.original.authenticatedAt),
+    cell: ({ row }) => formatDate(row.original.authenticatedAt, null, language),
   },
   {
     accessorKey: "lastSeenAt",
     header: () => getTranslation("lastSeenAt").toLowerCase(),
     size: 155,
-    cell: ({ row }) => formatDate(row.original.lastSeenAt),
+    cell: ({ row }) => formatDate(row.original.lastSeenAt, null, language),
   },
   {
     accessorKey: "expiresAt",
     header: () => getTranslation("expiresAt").toLowerCase(),
     size: 155,
-    cell: ({ row }) => formatDate(row.original.expiresAt),
+    cell: ({ row }) => formatDate(row.original.expiresAt, null, language),
   },
   {
     id: "actions",

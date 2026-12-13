@@ -206,7 +206,6 @@ export function toCreateOAuthClientRequest(
 
 export function toUpdateOAuthClientRequest(
   values: OAuthClientFormValues,
-  attrs: JsonValue,
 ): UpdateOAuthClientRequest {
   return {
     name: values.name.trim(),
@@ -222,6 +221,6 @@ export function toUpdateOAuthClientRequest(
     ...clientKeys(values),
     scopes: cleanList(values.scopes),
     audiences: cleanList(values.audiences),
-    attrs,
+    attrs: JSON.parse(values.attrs) ?? {},
   };
 }

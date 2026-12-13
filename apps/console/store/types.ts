@@ -136,8 +136,8 @@ export interface Actions {
   getAdminHealth: () => Promise<void>;
   getAdminOverview: () => Promise<void>;
   getAdminSessions: (query?: ListAdminSessionsQuery) => Promise<void>;
-  revokeAdminSession: (sessionId: string) => Promise<void>;
-  revokeUserSessions: (userId: string) => Promise<void>;
+  revokeAdminSession: (sessionId: string) => Promise<boolean>;
+  revokeUserSessions: (userId: string) => Promise<boolean>;
   logout: (returnPath: string) => Promise<void>;
   signIn: (returnPath: string) => Promise<AdminSessionResult>;
   setLanguage: (lang: "en" | "it") => void;
@@ -197,10 +197,10 @@ export interface Actions {
   updateOAuthClient: (
     clientId: string,
     oauthClient: UpdateOAuthClientRequest,
-  ) => Promise<void>;
-  enableOAuthClient: (clientId: string) => Promise<void>;
-  disableOAuthClient: (clientId: string) => Promise<void>;
-  deleteOAuthClient: (clientId: string) => Promise<void>;
+  ) => Promise<OAuthClient | null>;
+  enableOAuthClient: (clientId: string) => Promise<OAuthClient | null>;
+  disableOAuthClient: (clientId: string) => Promise<OAuthClient | null>;
+  deleteOAuthClient: (clientId: string) => Promise<boolean>;
   rotateOAuthClientSecret: (
     clientId: string,
   ) => Promise<RotateOAuthClientSecretResponse | null>;
