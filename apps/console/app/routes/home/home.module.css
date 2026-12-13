@@ -1,8 +1,8 @@
 .stat {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--mantine-spacing-xs);
-  padding: var(--app-panel-padding);
+  padding: var(--app-panel-header-padding);
   background-color: var(--app-surface);
   border: 1px solid var(--app-border);
   border-radius: var(--mantine-radius-lg);
@@ -25,27 +25,71 @@ a.stat:hover {
   align-items: center;
   justify-content: space-between;
   gap: var(--mantine-spacing-sm);
-  font-size: var(--mantine-font-size-md);
+  font-size: var(--mantine-font-size-xs);
   font-weight: 500;
   color: var(--app-text-muted);
+}
+
+/* Cards of a row share one width, so their details move under the value together. */
+.statBody {
+  display: flex;
+  flex-direction: column;
+
+  @container (min-width: 9rem) {
+    flex-flow: row wrap;
+    align-items: baseline;
+    column-gap: var(--mantine-spacing-xs);
+  }
 }
 
 .statValue {
   font-size: var(--app-stat-size);
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.3;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
 .statDetail {
-  font-size: var(--mantine-font-size-xs);
+  font-size: var(--app-font-size-caption);
   color: var(--app-text-muted);
 }
 
+.runtime {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-xl);
+  padding: var(--app-panel-header-padding);
+  color: var(--app-text-muted);
+
+  strong {
+    margin-right: var(--mantine-spacing-xs);
+    font-size: var(--mantine-font-size-lg);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--mantine-color-text);
+  }
+}
+
+.revision {
+  font-size: var(--mantine-font-size-xs);
+  overflow-wrap: anywhere;
+
+  @media (min-width: $mantine-breakpoint-sm) {
+    margin-left: auto;
+  }
+}
+
+/* Panels of a row share one height; footnotes sit on its bottom edge. */
 .rows {
   display: flex;
   flex-direction: column;
+  height: 100%;
+
+  > .footnote:last-child {
+    margin-top: auto;
+  }
 }
 
 .row {
@@ -83,23 +127,6 @@ a.stat:hover {
   white-space: nowrap;
 }
 
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-
-  @media (max-width: $mantine-breakpoint-xs) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.metric {
-  padding: var(--app-panel-padding);
-
-  & + & {
-    border-left: 1px solid var(--app-border);
-  }
-}
-
 .footnote {
   padding: var(--app-panel-header-padding);
   border-top: 1px solid var(--app-border);
@@ -110,22 +137,7 @@ a.stat:hover {
 .columns {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
   gap: var(--mantine-spacing-md);
-
-  @media (max-width: $mantine-breakpoint-lg) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--mantine-spacing-md);
-}
-
-.columns[data-wide] {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
 
   @media (max-width: $mantine-breakpoint-lg) {
     grid-template-columns: minmax(0, 1fr);

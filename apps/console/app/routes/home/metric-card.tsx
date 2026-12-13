@@ -25,14 +25,16 @@ function MetricCard({
         {label}
         {icon}
       </div>
-      {loading ? (
-        <Skeleton h={32} w={72} />
-      ) : (
-        <div className={classes.statValue}>
-          {value?.toLocaleString() ?? "—"}
-        </div>
-      )}
-      <div className={classes.statDetail}>{detail}</div>
+      <div className={classes.statBody}>
+        {loading ? (
+          <Skeleton h={26} w={48} />
+        ) : (
+          <div className={classes.statValue}>
+            {value?.toLocaleString() ?? "—"}
+          </div>
+        )}
+        <div className={classes.statDetail}>{detail}</div>
+      </div>
     </Link>
   );
 }

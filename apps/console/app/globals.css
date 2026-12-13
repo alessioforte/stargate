@@ -8,6 +8,11 @@
   --app-accent-bg: var(--mantine-color-brand-0);
   --app-accent-text: var(--mantine-color-brand-7);
   --app-brand-mark: #e3a008;
+  --app-code-comment: #8f4b00;
+  --app-code-property: var(--mantine-color-brand-8);
+  --app-code-string: #1b6b32;
+  --app-code-number: #6a3ab2;
+  --app-code-keyword: #a3245c;
 
   --app-control-height: 30px;
   --app-font-size-caption: 11px;
@@ -16,8 +21,8 @@
   --app-page-header-gap: var(--mantine-spacing-md);
   --app-panel-padding: var(--mantine-spacing-md);
   --app-panel-header-padding: var(--mantine-spacing-sm) var(--app-panel-padding);
-  --app-table-row-height: 32px;
-  --app-table-row-padding: 1px;
+  --app-table-row-height: 36px;
+  --app-table-row-padding: 3px;
   --app-table-header-padding: var(--mantine-spacing-xs);
   --app-table-edge-padding: var(--app-panel-padding);
   --app-table-empty-height: 180px;
@@ -29,7 +34,7 @@
   --app-user-name-width: 160px;
   --app-user-avatar-size: 24px;
   --app-user-identity-avatar-size: 30px;
-  --app-stat-size: 24px;
+  --app-stat-size: 20px;
 
   @media (max-width: $mantine-breakpoint-sm) {
     --app-page-padding: 12px 12px 20px;
@@ -50,6 +55,11 @@
   --app-text-muted: var(--mantine-color-dark-1);
   --app-accent-bg: rgba(68, 128, 225, 0.16);
   --app-accent-text: var(--mantine-color-brand-3);
+  --app-code-comment: #d9a35b;
+  --app-code-property: var(--mantine-color-brand-3);
+  --app-code-string: #8fd19e;
+  --app-code-number: #bfa6f5;
+  --app-code-keyword: #f0a0c4;
 }
 
 html,
