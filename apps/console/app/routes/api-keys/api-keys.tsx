@@ -1,13 +1,14 @@
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "@mantine/core";
+import { LuPlus } from "react-icons/lu";
 import { useDisclosure } from "@mantine/hooks";
 import { Page, Panel, Table, SearchInput } from "@/components";
 import { useTranslations } from "@/i18n";
 import type { ApiKey } from "@/services/types";
 import useStore from "@/store";
 import { columns } from "./columns";
-import CreateApiKey from "./create-api-key";
-import EditApiKey from "./edit-api-key";
+import ApiKeyPanel from "./api-key-panel";
 
 const APIKeysPage = () => {
   const {
@@ -19,6 +20,8 @@ const APIKeysPage = () => {
     deleteApiKey,
   } = useStore();
   const t = useTranslations();
+  const language = useStore((state) => state.language);
+  const tableColumns = useMemo(() => columns(language), [language]);
 
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedApiKey, setSelectedApiKey] = useState<ApiKey | null>(null);
@@ -44,7 +47,17 @@ const APIKeysPage = () => {
     <Page
       title={t("apiKeys")}
       description={t("pages.apiKeys")}
-      actions={<CreateApiKey onSave={createApiKey} />}
+      actions={
+        <Button
+          leftSection={<LuPlus size={16} />}
+          onClick={() => {
+            setSelectedApiKey(null);
+            open();
+          }}
+        >
+          {t("newApiKey")}
+        </Button>
+      }
     >
       <Panel
         toolbar={
@@ -55,7 +68,7 @@ const APIKeysPage = () => {
           pagination
           paginationOptions={options}
           onPaginationChange={change}
-          columns={columns}
+          columns={tableColumns}
           data={apiKeys?.data?.data ?? []}
           empty={apiKeys?.data?.data?.length === 0}
           loading={apiKeys?.isLoading() ?? false}
@@ -65,14 +78,19 @@ const APIKeysPage = () => {
           }}
         />
       </Panel>
-      <EditApiKey
+      <ApiKeyPanel
         opened={opened}
         apiKey={selectedApiKey}
         onClose={() => {
           setSelectedApiKey(null);
           close();
         }}
-        onAttrsSave={updateApiKeyAttrs}
+        onCreate={createApiKey}
+        onUpdate={async (id, attrs) => {
+          const updated = await updateApiKeyAttrs(id, attrs);
+          if (updated) setSelectedApiKey(updated);
+          return updated;
+        }}
         onRevoke={revokeApiKey}
         onDelete={deleteApiKey}
       />

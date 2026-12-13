@@ -150,16 +150,16 @@ export interface Actions {
   updateAdminKey: (
     id: string,
     adminKey: UpdateAdminKeyRequest,
-  ) => Promise<void>;
-  revokeAdminKey: (id: string) => Promise<void>;
+  ) => Promise<AdminKey | null>;
+  revokeAdminKey: (id: string) => Promise<boolean>;
 
   getApiKeys: (query?: ApiKeyQuery) => Promise<void>;
   createApiKey: (
     apiKey: CreateApiKeyRequest,
   ) => Promise<CreateApiKeyResponse | null>;
-  updateApiKeyAttrs: (id: string, attrs: JsonValue) => Promise<void>;
-  revokeApiKey: (id: string) => Promise<void>;
-  deleteApiKey: (id: string) => Promise<void>;
+  updateApiKeyAttrs: (id: string, attrs: JsonValue) => Promise<ApiKey | null>;
+  revokeApiKey: (id: string) => Promise<boolean>;
+  deleteApiKey: (id: string) => Promise<boolean>;
 
   getConfigurations: () => Promise<void>;
   resolveActorEmail: (actorId?: string | null) => string | undefined;
@@ -223,12 +223,12 @@ export interface Actions {
   searchServiceAccountOptions: (query: string) => Promise<SelectOption[]>;
   createServiceAccount: (
     serviceAccount: CreateServiceAccountRequest,
-  ) => Promise<void>;
+  ) => Promise<ServiceAccount | null>;
   updateServiceAccount: (
     id: string,
     serviceAccount: UpdateServiceAccountRequest,
-  ) => Promise<void>;
-  deleteServiceAccount: (id: string) => Promise<void>;
+  ) => Promise<ServiceAccount | null>;
+  deleteServiceAccount: (id: string) => Promise<boolean>;
 
   getUsers: (query?: SearchQuery) => Promise<void>;
   searchUserOptions: (query: string) => Promise<SelectOption[]>;

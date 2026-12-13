@@ -29,12 +29,10 @@ const AdminKeyPermissionsInput: React.FC<Props> = ({
       error={error}
       onChange={(value) => onChange(value as AdminKeyPermission[])}
     >
-      <SimpleGrid mt="xs" cols={{ base: 1, sm: 1 }} spacing="md">
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
         {adminKeyPermissionGroups.map((group) => (
-          <Stack key={group.labelKey} gap={4}>
-            <Text size="sm" fw={600}>
-              {t(group.labelKey)}
-            </Text>
+          <Stack key={group.labelKey}>
+            <Text fw={600}>{t(group.labelKey)}</Text>
             {group.permissions.map((permission) => (
               <Checkbox
                 key={permission}

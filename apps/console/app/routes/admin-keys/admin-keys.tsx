@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "@mantine/core";
+import { LuPlus } from "react-icons/lu";
 import { useDisclosure } from "@mantine/hooks";
 import useStore from "@/store";
 import { Page, Panel, Table, SearchInput } from "@/components";
 import type { AdminKey } from "@/services/types";
 import { useTranslations } from "@/i18n";
-import CreateAdminKey from "./create-admin-key";
-import EditAdminKey from "./edit-admin-key";
+import AdminKeyPanel from "./admin-key-panel";
 import { columns } from "./columns";
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -19,6 +20,8 @@ const AdminKeysPage = () => {
     revokeAdminKey,
   } = useStore();
   const t = useTranslations();
+  const language = useStore((state) => state.language);
+  const tableColumns = useMemo(() => columns(language), [language]);
 
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedAdminKey, setSelectedAdminKey] = useState<AdminKey | null>(
@@ -63,7 +66,17 @@ const AdminKeysPage = () => {
     <Page
       title={t("adminKeys")}
       description={t("pages.adminKeys")}
-      actions={<CreateAdminKey onSave={createAdminKey} />}
+      actions={
+        <Button
+          leftSection={<LuPlus size={16} />}
+          onClick={() => {
+            setSelectedAdminKey(null);
+            open();
+          }}
+        >
+          {t("newAdminKey")}
+        </Button>
+      }
     >
       <Panel
         toolbar={
@@ -81,7 +94,7 @@ const AdminKeysPage = () => {
           onPaginationChange={({ pageIndex, pageSize }) => {
             setPagination({ pageIndex, pageSize });
           }}
-          columns={columns}
+          columns={tableColumns}
           data={adminKeys?.data?.data ?? []}
           empty={adminKeys?.data?.data?.length === 0}
           loading={adminKeys?.isLoading() ?? false}
@@ -91,14 +104,19 @@ const AdminKeysPage = () => {
           }}
         />
       </Panel>
-      <EditAdminKey
+      <AdminKeyPanel
         opened={opened}
         adminKey={selectedAdminKey}
         onClose={() => {
           setSelectedAdminKey(null);
           close();
         }}
-        onSave={updateAdminKey}
+        onCreate={createAdminKey}
+        onUpdate={async (id, values) => {
+          const updated = await updateAdminKey(id, values);
+          if (updated) setSelectedAdminKey(updated);
+          return updated;
+        }}
         onRevoke={revokeAdminKey}
       />
     </Page>
