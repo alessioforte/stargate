@@ -84,6 +84,10 @@
   gap: var(--mantine-spacing-sm);
 }
 
+.footerActions:last-child {
+  margin-inline-start: auto;
+}
+
 .tabError {
   color: var(--mantine-color-error);
   font-size: var(--mantine-font-size-xs);
