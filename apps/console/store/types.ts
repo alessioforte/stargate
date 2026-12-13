@@ -38,6 +38,7 @@ import type {
   UserInvitation,
   Query,
   SearchQuery,
+  UsersQuery,
   CursorList,
   JsonValue,
   UpdateAccessControlRulesRequest,
@@ -117,7 +118,7 @@ export interface State {
   serviceAccounts: StoreItem<CursorList<ServiceAccount>>;
   serviceAccountsQuery: SearchQuery;
   users: StoreItem<CursorList<User>>;
-  usersQuery: SearchQuery;
+  usersQuery: UsersQuery;
   userInvitations: StoreItem<CursorList<UserInvitation>>;
   userInvitationsQuery: SearchQuery;
   userOrganizations: StoreItem<UserOrganization[], string>;
@@ -230,17 +231,17 @@ export interface Actions {
   ) => Promise<void>;
   deleteServiceAccount: (id: string) => Promise<void>;
 
-  getUsers: (query?: SearchQuery) => Promise<void>;
+  getUsers: (query?: UsersQuery) => Promise<void>;
   searchUserOptions: (query: string) => Promise<SelectOption[]>;
   getSuperAdminUsers: (query?: Query) => Promise<void>;
-  createUser: (user: CreateUserRequest) => Promise<void>;
-  inviteUser: (user: CreateUserInvitationRequest) => Promise<void>;
+  createUser: (user: CreateUserRequest) => Promise<User | null>;
+  inviteUser: (user: CreateUserInvitationRequest) => Promise<boolean>;
   getUserInvitations: (query?: SearchQuery) => Promise<void>;
   resendUserInvitation: (id: string) => Promise<void>;
   revokeUserInvitation: (id: string) => Promise<void>;
-  updateUser: (id: string, user: UpdateUserRequest) => Promise<void>;
-  deleteUser: (id: string) => Promise<void>;
-  updateUserAttrs: (id: string, attrs: JsonValue) => Promise<void>;
+  updateUser: (id: string, user: UpdateUserRequest) => Promise<User | null>;
+  deleteUser: (id: string) => Promise<boolean>;
+  updateUserAttrs: (id: string, attrs: JsonValue) => Promise<User | null>;
   getUserOrganizations: (id: string) => Promise<void>;
   getUserOrganizationOptions: (id: string) => Promise<SelectOption[]>;
   upsertUserOrganization: (

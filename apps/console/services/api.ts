@@ -52,6 +52,7 @@ import type {
   UserInvitation,
   UserSessionsRevocationResponse,
   UserAttrsRequest,
+  UsersQuery,
   UserOrganization,
   ValidateAccessControlRulesRequest,
   ValidateAccessControlRulesResponse,
@@ -369,7 +370,7 @@ export default class AdminApiService {
     });
   }
 
-  getUsers(query?: SearchQuery) {
+  getUsers(query?: UsersQuery) {
     return this.request<CursorList<User>>({
       url: "/users",
       method: "GET",
