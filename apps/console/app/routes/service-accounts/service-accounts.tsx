@@ -1,13 +1,14 @@
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "@mantine/core";
+import { LuPlus } from "react-icons/lu";
 import { useDisclosure } from "@mantine/hooks";
 import { Page, Panel, Table, SearchInput } from "@/components";
 import { useTranslations } from "@/i18n";
 import type { ServiceAccount } from "@/services/types";
 import useStore from "@/store";
 import { columns } from "./columns";
-import CreateServiceAccount from "./create-service-account";
-import EditServiceAccount from "./edit-service-account";
+import ServiceAccountPanel from "./service-account-panel";
 
 const ServiceAccountsPage = () => {
   const {
@@ -20,6 +21,8 @@ const ServiceAccountsPage = () => {
     deleteServiceAccount,
   } = useStore();
   const t = useTranslations();
+  const language = useStore((state) => state.language);
+  const tableColumns = useMemo(() => columns(language), [language]);
 
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedServiceAccount, setSelectedServiceAccount] =
@@ -51,10 +54,15 @@ const ServiceAccountsPage = () => {
       title={t("serviceAccounts")}
       description={t("pages.serviceAccounts")}
       actions={
-        <CreateServiceAccount
-          organizations={organizations?.data?.data ?? []}
-          onSave={createServiceAccount}
-        />
+        <Button
+          leftSection={<LuPlus size={16} />}
+          onClick={() => {
+            setSelectedServiceAccount(null);
+            open();
+          }}
+        >
+          {t("newServiceAccount")}
+        </Button>
       }
     >
       <Panel
@@ -66,7 +74,7 @@ const ServiceAccountsPage = () => {
           pagination
           paginationOptions={options}
           onPaginationChange={change}
-          columns={columns}
+          columns={tableColumns}
           data={serviceAccounts?.data?.data ?? []}
           empty={serviceAccounts?.data?.data?.length === 0}
           loading={serviceAccounts?.isLoading() ?? false}
@@ -76,7 +84,7 @@ const ServiceAccountsPage = () => {
           }}
         />
       </Panel>
-      <EditServiceAccount
+      <ServiceAccountPanel
         opened={opened}
         organizations={organizations?.data?.data ?? []}
         serviceAccount={selectedServiceAccount}
@@ -84,7 +92,16 @@ const ServiceAccountsPage = () => {
           setSelectedServiceAccount(null);
           close();
         }}
-        onSave={updateServiceAccount}
+        onCreate={async (values) => {
+          const created = await createServiceAccount(values);
+          if (created) setSelectedServiceAccount(created);
+          return created;
+        }}
+        onUpdate={async (id, values) => {
+          const updated = await updateServiceAccount(id, values);
+          if (updated) setSelectedServiceAccount(updated);
+          return updated;
+        }}
         onDelete={deleteServiceAccount}
       />
     </Page>

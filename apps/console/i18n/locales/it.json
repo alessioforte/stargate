@@ -43,6 +43,7 @@
   "clientSecret": "Client Secret",
   "label": "Etichetta",
   "labelRequired": "L'etichetta e obbligatoria",
+  "clearOwner": "Rimuovi proprietario",
   "ownerType": "Tipo proprietario",
   "selectOwnerType": "Seleziona tipo proprietario",
   "ownerTypeRequired": "Seleziona un tipo proprietario",

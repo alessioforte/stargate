@@ -68,6 +68,7 @@
 
 .footer {
   display: flex;
+  flex-wrap: wrap;
   flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
@@ -78,8 +79,13 @@
 
 .footerActions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--mantine-spacing-sm);
+}
+
+.footerActions:last-child {
+  margin-inline-start: auto;
 }
 
 .tabError {

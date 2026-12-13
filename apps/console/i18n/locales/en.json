@@ -43,6 +43,7 @@
   "clientSecret": "Client Secret",
   "label": "Label",
   "labelRequired": "Label is required",
+  "clearOwner": "Clear owner",
   "ownerType": "Owner type",
   "selectOwnerType": "Select owner type",
   "ownerTypeRequired": "Select an owner type",
