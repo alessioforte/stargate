@@ -604,6 +604,7 @@ const ServiceForm: React.FC<Props> = (props) => {
         onChange={(event) => setField("name", event.currentTarget.value)}
       />
       <Select
+        id="gateway-service-kind"
         allowDeselect={false}
         variant="filled"
         label={t("kind")}
@@ -826,6 +827,7 @@ const ServiceForm: React.FC<Props> = (props) => {
           <Divider />
 
           <Select
+            id="gateway-service-body-kind"
             allowDeselect={false}
             variant="filled"
             label={t("responseBody")}
