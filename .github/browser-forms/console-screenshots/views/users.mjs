@@ -19,6 +19,18 @@ const openCreation = async (page) => {
 
 export default [
   view("users", "/stargate/users", ready),
+  view("users-filtered", "/stargate/users", ready, async (page, data) => {
+    const filter = page.getByPlaceholder("Filter by organization");
+    await filter.click();
+    await filter.fill(data.organizationName);
+    await page.getByRole("option", { name: data.organizationName }).click();
+    await page
+      .getByRole("cell", { name: "leo.rowan@example.com", exact: true })
+      .waitFor({ state: "detached" });
+    await page
+      .getByRole("cell", { name: "mira.vale@example.com", exact: true })
+      .waitFor();
+  }),
   view("users-invitations", "/stargate/users", ready, async (page) => {
     await page.getByRole("tab", { name: "Invitations" }).click();
     await page

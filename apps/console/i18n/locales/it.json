@@ -31,6 +31,7 @@
   "user": "Utente",
   "newUser": "Nuovo Utente",
   "invitations": "Inviti",
+  "filterByOrganization": "Filtra per organizzazione",
   "oauthClients": "Client OAuth",
   "oauthClient": "Client OAuth",
   "newOAuthClient": "Nuovo Client OAuth",

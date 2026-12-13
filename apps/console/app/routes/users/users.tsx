@@ -1,10 +1,17 @@
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { useState, useEffect } from "react";
-import { Alert, Button, Stack, Tabs } from "@mantine/core";
+import { Alert, Box, Button, Stack, Tabs } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { LuPlus } from "react-icons/lu";
 import useStore from "@/store";
-import { Page, Panel, Table, SearchInput, useConfirmModal } from "@/components";
+import {
+  AsyncSearchSelect,
+  Page,
+  Panel,
+  Table,
+  SearchInput,
+  useConfirmModal,
+} from "@/components";
 import type {
   CreateUserInvitationRequest,
   CreateUserRequest,
@@ -33,6 +40,7 @@ const UsersPage = () => {
     getUsers,
     getUserInvitations,
     getOrganizations,
+    searchOrganizationOptions,
     getOAuthClients,
     getSuperAdminUsers,
     createUser,
@@ -50,6 +58,7 @@ const UsersPage = () => {
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [search, setSearch] = useState("");
+  const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [invitationSearch, setInvitationSearch] = useState("");
   // Remounting the invitation search box empties it.
   const [invitationSearchKey, setInvitationSearchKey] = useState(0);
@@ -69,10 +78,11 @@ const UsersPage = () => {
   useEffect(() => {
     getUsers({
       q: search || undefined,
+      organizationId: organizationId ?? undefined,
       limit: pageSize,
       cursor,
     });
-  }, [getUsers, search, cursor, pageSize]);
+  }, [getUsers, search, organizationId, cursor, pageSize]);
 
   useEffect(() => {
     getSuperAdminUsers();
@@ -126,6 +136,11 @@ const UsersPage = () => {
 
   const handleSearch = (query: string) => {
     setSearch(query);
+    reset();
+  };
+
+  const handleOrganization = (id: string | null) => {
+    setOrganizationId(id);
     reset();
   };
 
@@ -203,7 +218,22 @@ const UsersPage = () => {
         <Tabs.Panel value="users">
           <Panel
             toolbar={
-              <SearchInput placeholder={t("search")} onSearch={handleSearch} />
+              <>
+                <SearchInput
+                  placeholder={t("search")}
+                  onSearch={handleSearch}
+                />
+                {/* As wide as the search box beside it. */}
+                <Box w={280} maw="100%">
+                  <AsyncSearchSelect
+                    label=""
+                    placeholder={t("filterByOrganization")}
+                    fetchFn={searchOrganizationOptions}
+                    value={organizationId}
+                    onChange={handleOrganization}
+                  />
+                </Box>
+              </>
             }
           >
             <Table

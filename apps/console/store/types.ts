@@ -38,6 +38,7 @@ import type {
   UserInvitation,
   Query,
   SearchQuery,
+  UsersQuery,
   CursorList,
   JsonValue,
   UpdateAccessControlRulesRequest,
@@ -117,7 +118,7 @@ export interface State {
   serviceAccounts: StoreItem<CursorList<ServiceAccount>>;
   serviceAccountsQuery: SearchQuery;
   users: StoreItem<CursorList<User>>;
-  usersQuery: SearchQuery;
+  usersQuery: UsersQuery;
   userInvitations: StoreItem<CursorList<UserInvitation>>;
   userInvitationsQuery: SearchQuery;
   userOrganizations: StoreItem<UserOrganization[], string>;
@@ -230,7 +231,7 @@ export interface Actions {
   ) => Promise<void>;
   deleteServiceAccount: (id: string) => Promise<void>;
 
-  getUsers: (query?: SearchQuery) => Promise<void>;
+  getUsers: (query?: UsersQuery) => Promise<void>;
   searchUserOptions: (query: string) => Promise<SelectOption[]>;
   getSuperAdminUsers: (query?: Query) => Promise<void>;
   createUser: (user: CreateUserRequest) => Promise<User | null>;

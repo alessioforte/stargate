@@ -42,6 +42,7 @@ import type {
   UserInvitation,
   Query,
   SearchQuery,
+  UsersQuery,
   CursorList,
   JsonValue,
   CreateOrganizationRequest,
@@ -1565,7 +1566,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     get().getServiceAccounts();
   },
 
-  getUsers: async (query?: SearchQuery) => {
+  getUsers: async (query?: UsersQuery) => {
     const usersQuery = { ...(query ?? get().usersQuery) };
     const users = get().users;
     set({ users: users.setLoading(), usersQuery });
