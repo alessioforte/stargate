@@ -8,11 +8,10 @@ import {
   SimpleGrid,
   Text,
   TextInput,
-  Title,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { LuListChecks } from "react-icons/lu";
-import { CodeBox, Table } from "@/components";
+import { CodeBox, Panel, Table } from "@/components";
 import { useTranslations } from "@/i18n";
 import type {
   AccessControlCapabilityEnvironment,
@@ -21,6 +20,7 @@ import type {
   EvaluateAccessControlCapabilitiesResponse,
   JsonValue,
 } from "@/services/types";
+import classes from "./access-control-policies.module.css";
 import { accessControlCapabilityColumns } from "./capability-columns";
 
 interface FormValues {
@@ -128,117 +128,120 @@ const CapabilityEvaluator: React.FC<Props> = ({
 
   return (
     <form onSubmit={form.onSubmit(handleSubmit)}>
-      <Group p="xs" justify="space-between">
-        <Box>
-          <Title order={5}>{t("capabilityEvaluator")}</Title>
-          <Text size="sm" c="dimmed">
-            {t("capabilityEvaluatorHint")}
-          </Text>
-        </Box>
-        <Button
-          type="submit"
-          leftSection={<LuListChecks />}
-          loading={loading}
-          size="compact-sm"
-        >
-          {t("evaluate")}
-        </Button>
-      </Group>
-
-      {error && (
-        <Alert color="red" variant="light">
-          {error}
-        </Alert>
-      )}
-
-      <SimpleGrid p="xs" cols={{ base: 1, sm: 3 }} spacing="xs">
-        <Select
-          withAsterisk
-          label={t("subject")}
-          data={[
-            { value: "user", label: t("user") },
-            { value: "api_key", label: t("apiKey") },
-          ]}
-          allowDeselect={false}
-          value={form.values.subject}
-          onChange={(value) =>
-            form.setFieldValue(
-              "subject",
-              (value as AccessControlSubjectType | null) ?? "user",
-            )
-          }
-        />
-        <TextInput
-          label={t("organizationId")}
-          placeholder={t("optional")}
-          {...form.getInputProps("orgId")}
-        />
-        <TextInput
-          label={t("organizationRole")}
-          placeholder={t("optional")}
-          {...form.getInputProps("orgRole")}
-        />
-      </SimpleGrid>
-
-      <Group mt="xl" p="xs" justify="space-between">
-        <Text size="sm" fw={700}>
-          {t("attributesJson")}
-        </Text>
-        {form.errors.attrs && (
-          <Text size="xs" c="red">
-            {form.errors.attrs}
-          </Text>
+      <Panel
+        title={t("capabilityEvaluator")}
+        toolbar={<Text c="dimmed">{t("capabilityEvaluatorHint")}</Text>}
+        actions={
+          <Button
+            type="submit"
+            leftSection={<LuListChecks />}
+            loading={loading}
+          >
+            {t("evaluate")}
+          </Button>
+        }
+      >
+        {error && (
+          <Alert color="red" radius={0}>
+            {error}
+          </Alert>
         )}
-      </Group>
-      <CodeBox
-        value={form.values.attrs}
-        onChange={(value) => form.setFieldValue("attrs", value)}
-      />
 
-      <Group mt="xl" p="xs" justify="space-between">
-        <Box>
-          <Text size="sm" fw={700}>
-            {t("environmentJson")}
-          </Text>
-          <Text size="xs" c="dimmed">
-            {t("environmentFieldsHint")}
-          </Text>
-        </Box>
-        {form.errors.env && (
-          <Text size="xs" c="red">
-            {form.errors.env}
-          </Text>
+        <SimpleGrid p="md" cols={{ base: 1, sm: 3 }} spacing="sm">
+          <Select
+            withAsterisk
+            label={t("subject")}
+            data={[
+              { value: "user", label: t("user") },
+              { value: "api_key", label: t("apiKey") },
+            ]}
+            allowDeselect={false}
+            value={form.values.subject}
+            onChange={(value) =>
+              form.setFieldValue(
+                "subject",
+                (value as AccessControlSubjectType | null) ?? "user",
+              )
+            }
+          />
+          <TextInput
+            label={t("organizationId")}
+            placeholder={t("optional")}
+            {...form.getInputProps("orgId")}
+          />
+          <TextInput
+            label={t("organizationRole")}
+            placeholder={t("optional")}
+            {...form.getInputProps("orgRole")}
+          />
+        </SimpleGrid>
+
+        <div className={classes.split}>
+          <div className={classes.pane}>
+            <div className={classes.label}>
+              {t("attributesJson")}
+              {form.errors.attrs && (
+                <Text size="xs" c="red">
+                  {form.errors.attrs}
+                </Text>
+              )}
+            </div>
+            <div className={classes.editor}>
+              <CodeBox
+                value={form.values.attrs}
+                onChange={(value) => form.setFieldValue("attrs", value)}
+              />
+            </div>
+          </div>
+
+          <div className={classes.pane}>
+            <div className={classes.label}>
+              <Box>
+                {t("environmentJson")}
+                <Text size="xs" c="dimmed">
+                  {t("environmentFieldsHint")}
+                </Text>
+              </Box>
+              {form.errors.env && (
+                <Text size="xs" c="red">
+                  {form.errors.env}
+                </Text>
+              )}
+            </div>
+            <div className={classes.editor}>
+              <CodeBox
+                value={form.values.env}
+                onChange={(value) => form.setFieldValue("env", value)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {result && (
+          <>
+            <div className={classes.label}>
+              <Group gap="xs">
+                {t("capabilities")}
+                <Badge>{result.capabilities.length}</Badge>
+                <Badge color="cyan">{result.revision.slice(0, 19)}</Badge>
+              </Group>
+            </div>
+
+            {result.capabilities.length === 0 ? (
+              <Alert color="gray" radius={0}>
+                {t("noAllowedCapabilities")}
+              </Alert>
+            ) : (
+              <Table
+                columns={accessControlCapabilityColumns}
+                data={result.capabilities}
+                empty={false}
+                minWidth={600}
+              />
+            )}
+          </>
         )}
-      </Group>
-      <CodeBox
-        value={form.values.env}
-        onChange={(value) => form.setFieldValue("env", value)}
-      />
-
-      {result && (
-        <Box mt="xl">
-          <Group p="xs" gap="xs">
-            <Title order={6}>{t("capabilities")}</Title>
-            <Badge variant="light">{result.capabilities.length}</Badge>
-            <Badge color="cyan" variant="light">
-              {result.revision.slice(0, 19)}
-            </Badge>
-          </Group>
-
-          {result.capabilities.length === 0 ? (
-            <Alert color="gray" variant="light">
-              {t("noAllowedCapabilities")}
-            </Alert>
-          ) : (
-            <Table
-              columns={accessControlCapabilityColumns}
-              data={result.capabilities}
-              empty={false}
-              minWidth={600}
-            />
-          )}
-        </Box>
-      )}
+      </Panel>
     </form>
   );
 };

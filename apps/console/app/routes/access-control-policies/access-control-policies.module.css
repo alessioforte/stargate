@@ -1,0 +1,74 @@
+/*
+ * The shown editor tab runs to the bottom of the window: every box from the
+ * shell's scrolling area down to an editor passes the height on. The page grows,
+ * and scrolls, only once the editors have reached their smallest height.
+ */
+main > :has(.fill) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+main > * :has(.fill),
+.fill,
+.fill :has(.editor) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
+/* Two editors side by side, level with each other whatever their labels say. */
+.fill .split {
+  @media (min-width: $mantine-breakpoint-sm) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr;
+  }
+}
+
+.fill .pane {
+  @media (min-width: $mantine-breakpoint-sm) {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+
+    & + .pane {
+      border-left: 1px solid var(--app-border);
+    }
+  }
+}
+
+/* CodeMirror fills its box whatever the document holds, and scrolls inside. */
+.editor {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 200px;
+
+  & > * {
+    position: absolute;
+    inset: 0;
+  }
+}
+
+.label,
+.results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  padding: var(--app-panel-header-padding);
+  border-top: 1px solid var(--app-border);
+}
+
+/* Heads an editor or a table, which stays flush below the line. */
+.label {
+  border-bottom: 1px solid var(--app-border);
+  background-color: var(--app-surface-muted);
+  font-weight: 600;
+}
+
+.diagnostics {
+  flex: none;
+  border-top: 1px solid var(--app-border);
+}
