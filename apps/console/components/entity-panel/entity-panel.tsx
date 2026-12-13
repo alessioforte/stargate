@@ -68,6 +68,7 @@ interface Props {
   /** Marks the form as changed so closing asks for confirmation. */
   dirty?: boolean;
   destructive?: EntityPanelDestructiveAction;
+  secondaryDestructive?: EntityPanelDestructiveAction;
   position?: ComponentProps<typeof Drawer.Root>["position"];
   /** Replaces the body and footer with a one-time secret. */
   secret?: EntityPanelSecret | null;
@@ -89,6 +90,7 @@ const EntityPanel: React.FC<Props> = ({
   children,
   dirty = false,
   destructive,
+  secondaryDestructive,
   onClose,
   opened,
   position = "right",
@@ -102,6 +104,11 @@ const EntityPanel: React.FC<Props> = ({
   const bodyRef = useRef<HTMLElement | null>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>("form");
+  const [destructiveChoice, setDestructiveChoice] = useState<
+    "primary" | "secondary"
+  >("primary");
+  const selectedDestructive =
+    destructiveChoice === "primary" ? destructive : secondaryDestructive;
   const [word, setWord] = useState("");
   const [pending, setPending] = useState(false);
   const [activeTab, setActiveTab] = useState(tabs?.[0]?.value ?? "");
@@ -114,6 +121,7 @@ const EntityPanel: React.FC<Props> = ({
     if (opened) return;
     setView("form");
     setWord("");
+    setDestructiveChoice("primary");
     setPending(false);
     setActiveTab(firstTab);
   }, [firstTab, opened]);
@@ -160,12 +168,15 @@ const EntityPanel: React.FC<Props> = ({
   }, []);
 
   const confirmDestructive = useCallback(async () => {
-    if (!destructive) return;
-    if (destructive.confirmation.word && word !== destructive.confirmation.word)
+    if (!selectedDestructive) return;
+    if (
+      selectedDestructive.confirmation.word &&
+      word !== selectedDestructive.confirmation.word
+    )
       return;
-    const confirmed = await run(destructive);
+    const confirmed = await run(selectedDestructive);
     if (confirmed) onClose();
-  }, [destructive, onClose, run, word]);
+  }, [selectedDestructive, onClose, run, word]);
 
   const closeAfterDiscard = useCallback(() => {
     setView("form");
@@ -236,11 +247,13 @@ const EntityPanel: React.FC<Props> = ({
     primaryDisabled = primary.disabled === true;
     primaryLoading = pending || primary.loading === true;
   } else if (view === "delete") {
-    const confirmation = destructive?.confirmation;
+    const confirmation = selectedDestructive?.confirmation;
     primaryLabel =
-      confirmation?.confirmLabel ?? destructive?.label ?? t("confirm");
+      confirmation?.confirmLabel ?? selectedDestructive?.label ?? t("confirm");
     primaryDisabled =
-      confirmation?.word !== undefined && word !== confirmation.word;
+      selectedDestructive?.disabled === true ||
+      (confirmation?.word !== undefined && word !== confirmation.word);
+    primaryLoading = pending || selectedDestructive?.loading === true;
     primaryOnClick = () => void confirmDestructive();
   } else {
     primaryLabel = t("discardChanges");
@@ -362,20 +375,30 @@ const EntityPanel: React.FC<Props> = ({
               )}
 
               <div className={classes.footer}>
-                {destructive && (
-                  <Button
-                    type="button"
-                    variant="light"
-                    color="red"
-                    onClick={() => {
-                      setWord("");
-                      setView("delete");
-                    }}
-                  >
-                    {destructive.label}
-                  </Button>
-                )}
-                {!destructive && <div />}
+                <div className={classes.footerActions}>
+                  {([destructive, secondaryDestructive] as const).map(
+                    (action, index) =>
+                      action && (
+                        <Button
+                          key={index}
+                          type="button"
+                          variant="light"
+                          color="red"
+                          disabled={pending || action.disabled}
+                          loading={action.loading}
+                          onClick={() => {
+                            setDestructiveChoice(
+                              index === 0 ? "primary" : "secondary",
+                            );
+                            setWord("");
+                            setView("delete");
+                          }}
+                        >
+                          {action.label}
+                        </Button>
+                      ),
+                  )}
+                </div>
                 <div className={classes.footerActions}>
                   <Button
                     type="button"
@@ -394,19 +417,20 @@ const EntityPanel: React.FC<Props> = ({
                 <Stack>
                   <Text size="sm">
                     {view === "delete"
-                      ? destructive?.confirmation.message
+                      ? selectedDestructive?.confirmation.message
                       : t("confirmDiscardChanges")}
                   </Text>
-                  {view === "delete" && destructive?.confirmation.word && (
-                    <TextInput
-                      data-autofocus
-                      variant="filled"
-                      label={t("typeDeleteToConfirm")}
-                      placeholder={destructive.confirmation.word}
-                      value={word}
-                      onChange={(event) => setWord(event.currentTarget.value)}
-                    />
-                  )}
+                  {view === "delete" &&
+                    selectedDestructive?.confirmation.word && (
+                      <TextInput
+                        data-autofocus
+                        variant="filled"
+                        label={t("typeDeleteToConfirm")}
+                        placeholder={selectedDestructive.confirmation.word}
+                        value={word}
+                        onChange={(event) => setWord(event.currentTarget.value)}
+                      />
+                    )}
                 </Stack>
               </div>
               <div className={classes.footer}>
