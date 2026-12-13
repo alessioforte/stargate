@@ -12,8 +12,8 @@ The response contains `data`, `limit`, and `nextCursor`. Pass a non-null
 `nextCursor` unchanged as `cursor` on the next request, keeping the same search
 and filters. A null cursor ends the listing. The default limit is 20 and the
 maximum is 100. Malformed cursors and unknown query parameters, including
-`offset`, return `400 request.invalid`. NUL characters in search text, owner
-filters or cursor IDs are rejected before the collection query reaches the database.
+`offset`, return `400 request.invalid`. NUL characters in search text or cursor
+IDs are rejected before the collection query reaches the database.
 
 Rows follow descending creation time, then descending ID (`clientId` for
 OAuth clients). The cursor is an exclusive position, so deleting its row does
@@ -31,10 +31,8 @@ queries select the unfiltered collection. Case handling follows the backend's
 existing `ILIKE` (PostgreSQL) or `LIKE` (SQLite) behavior. The API-key
 `ownerType`, `userId` and `serviceAccountId` filters all combine with `q` and
 the cursor; contradictory owner filters yield an empty result. The users
-listing's `organizationId` filter keeps only the members of that organization,
-combines with `q` and the cursor, and yields an empty page for an organization
-that does not exist. An empty or NUL `organizationId` returns
-`400 request.invalid`.
+listing's `organizationId` filter keeps only the members of that organization
+and combines with `q` and the cursor.
 
 The SQL query returns at most the requested number of rows plus one to detect
 the next page, without running a count query. Finding and ordering matching
@@ -57,3 +55,18 @@ they do not cache authorization or identity state.
 
 The separate membership, admin-key and outbox listings retain their own
 pagination contracts. Session listings use their own cursor contract.
+
+## ID filters
+
+| GET endpoint | Optional ID filters |
+|:--|:--|
+| `/admin/users` | `organizationId` |
+| `/admin/api-keys` | `userId`, `serviceAccountId` |
+| `/admin/outbox-events` | `eventId`, `operationId` |
+| `/admin/sessions` | `userId`, `organizationId`, `clientId` |
+
+Omit an ID filter to leave it unset. An empty value or one containing a NUL
+character (`%00`) returns `400 request.invalid` before the list query runs.
+The response names the query parameter in `params.field`. For example,
+`GET /admin/sessions?clientId=` returns `400` with `params.field` set to
+`clientId`. An unknown ID returns `200` with an empty `data` array.

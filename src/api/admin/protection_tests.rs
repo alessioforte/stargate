@@ -1,4 +1,4 @@
-//! Exercise the HTTP mutation handlers with persisted principals and targets.
+//! Exercise the admin HTTP handlers with persisted principals and targets.
 use super::*;
 use authorization::Permission;
 use axum::{
@@ -364,6 +364,61 @@ impl Fixture {
                 .get::<Value>(&store::keys::session::subject(&self.sid)).await.unwrap(),
         })
     }
+}
+
+#[tokio::test]
+async fn list_id_filters_reject_invalid_values_and_match_no_rows_for_unknown_ids() {
+    crate::data::db::with_test_database(async {
+        let fixture = Fixture::new(false).await;
+        let lists = Router::new()
+            .route("/admin/users", get(users::get_users))
+            .route("/admin/api-keys", get(api_keys::get_api_keys))
+            .route(
+                "/admin/outbox-events",
+                get(outbox_events::get_outbox_events),
+            )
+            .route("/admin/sessions", get(sessions::get_sessions))
+            .layer(Extension(AdminAuthorization::super_admin_user(
+                fixture.actor.id,
+                AdminAuthenticationKind::OAuth,
+                Box::default(),
+            )));
+        let fetch = async |uri: &str, expected: StatusCode| {
+            let response = lists
+                .clone()
+                .oneshot(http::Request::get(uri).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let status = response.status();
+            let body: Value =
+                serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                    .unwrap();
+            assert_eq!(status, expected, "{uri}: {body}");
+            body
+        };
+
+        for (path, fields) in [
+            ("/admin/users", &["organizationId"][..]),
+            ("/admin/api-keys", &["userId", "serviceAccountId"]),
+            ("/admin/outbox-events", &["eventId", "operationId"]),
+            ("/admin/sessions", &["userId", "organizationId", "clientId"]),
+        ] {
+            let page = fetch(path, StatusCode::OK).await;
+            assert!(!page["data"].as_array().unwrap().is_empty(), "{path}");
+            for &field in fields {
+                for value in ["", "nul%00id"] {
+                    let uri = format!("{path}?{field}={value}");
+                    let error = fetch(&uri, StatusCode::BAD_REQUEST).await;
+                    assert_eq!(error["code"], "request.invalid", "{uri}");
+                    assert_eq!(error["params"]["field"], field, "{uri}");
+                }
+                let uri = format!("{path}?{field}=missing");
+                let page = fetch(&uri, StatusCode::OK).await;
+                assert_eq!(page["data"], json!([]), "{uri}");
+            }
+        }
+    })
+    .await;
 }
 
 const OPERATIONS: &[&str] = &[

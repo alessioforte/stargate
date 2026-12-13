@@ -30,7 +30,7 @@ impl SearchQuery {
     }
 }
 
-pub(super) fn validate_text(value: Option<&str>, field: &str) -> Result<(), ErrorResponse> {
+fn validate_text(value: Option<&str>, field: &str) -> Result<(), ErrorResponse> {
     if value.is_some_and(|value| value.contains('\0')) {
         return Err(ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", field));
     }
@@ -122,9 +122,6 @@ mod tests {
             q: Some("nul\0query".into()),
         };
         assert!(query.position().is_err());
-        for field in ["userId", "serviceAccountId"] {
-            assert!(validate_text(Some("nul\0id"), field).is_err());
-        }
         assert!(validate_text(Some("literal_%\\\"Ω"), "q").is_ok());
         assert!(validate_id(Some(""), "organizationId").is_err());
         assert!(validate_id(Some("nul\0id"), "organizationId").is_err());

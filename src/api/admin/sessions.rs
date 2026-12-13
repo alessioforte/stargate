@@ -2,6 +2,7 @@ use super::{
     AdminPrincipal,
     authorization::{self, Permission},
     extract_path, extract_query,
+    paging::validate_id,
 };
 use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::sess::listing::{self, SessionCursor, SessionFilter};
@@ -85,7 +86,7 @@ fn timestamp(value: u64) -> Result<String, ErrorResponse> {
         .map_err(|_| ErrorResponse::internal("invalid session timestamp"))
 }
 
-fn normalized(value: Option<String>) -> Option<String> {
+fn normalized_cursor(value: Option<String>) -> Option<String> {
     value.and_then(|value| {
         let value = value.trim();
         (!value.is_empty()).then(|| value.to_string())
@@ -112,7 +113,7 @@ fn user_name(user: &db::ent::User) -> String {
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
         (status = 200, description = "Active sessions retrieved", body = AdminSessionPage),
-        (status = 400, description = "Invalid query or cursor", body = ErrorResponse),
+        (status = 400, description = "Invalid query or cursor. If `userId`, `organizationId` or `clientId` is empty or contains NUL, `request.invalid` names the parameter in `params.field`.", body = ErrorResponse),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse),
@@ -122,8 +123,11 @@ pub async fn get_sessions(req: Request) -> Result<Json<AdminSessionPage>, ErrorR
     authorization::require(&req, Permission::SessionsRead)?;
 
     let query: ListSessionsQuery = extract_query(&req)?;
+    validate_id(query.user_id.as_deref(), "userId")?;
+    validate_id(query.organization_id.as_deref(), "organizationId")?;
+    validate_id(query.client_id.as_deref(), "clientId")?;
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-    let cursor = normalized(query.cursor)
+    let cursor = normalized_cursor(query.cursor)
         .map(|value| {
             SessionCursor::decode(&value).ok_or_else(|| {
                 ErrorResponse::new(ErrorCode::RequestInvalidQuery)
@@ -131,9 +135,6 @@ pub async fn get_sessions(req: Request) -> Result<Json<AdminSessionPage>, ErrorR
             })
         })
         .transpose()?;
-    let user_id = normalized(query.user_id);
-    let organization_id = normalized(query.organization_id);
-    let client_id = normalized(query.client_id);
     let current_session_id = req
         .extensions()
         .get::<AdminPrincipal>()
@@ -142,9 +143,9 @@ pub async fn get_sessions(req: Request) -> Result<Json<AdminSessionPage>, ErrorR
         .map(str::to_string);
 
     let filter = SessionFilter {
-        user_id: user_id.as_deref(),
-        organization_id: organization_id.as_deref(),
-        client_id: client_id.as_deref(),
+        user_id: query.user_id.as_deref().map(str::trim),
+        organization_id: query.organization_id.as_deref().map(str::trim),
+        client_id: query.client_id.as_deref().map(str::trim),
     };
     let page = listing::list_sessions(&filter, cursor.as_ref(), limit).await?;
     let data = page
@@ -282,15 +283,15 @@ pub async fn delete_user_sessions(
 
 #[cfg(test)]
 mod tests {
-    use super::{normalized, timestamp};
+    use super::{normalized_cursor, timestamp};
 
     #[test]
-    fn query_strings_are_trimmed() {
+    fn session_cursor_is_trimmed() {
         assert_eq!(
-            normalized(Some(" user ".to_string())).as_deref(),
-            Some("user")
+            normalized_cursor(Some(" user.sid ".to_string())).as_deref(),
+            Some("user.sid")
         );
-        assert_eq!(normalized(Some("  ".to_string())), None);
+        assert_eq!(normalized_cursor(Some("  ".to_string())), None);
     }
 
     #[test]

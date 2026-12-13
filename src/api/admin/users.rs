@@ -393,6 +393,7 @@ pub struct ListUsersQuery {
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
         (status = 200, description = "List of users retrieved successfully", body = CursorResponse<UserSchema>),
+        (status = 400, description = "Invalid query. If `organizationId` is empty or contains NUL, `request.invalid` names the parameter in `params.field`.", body = ErrorResponse),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse)
@@ -2167,22 +2168,6 @@ mod list_tests {
         )
         .await
         .unwrap()
-    }
-
-    #[tokio::test]
-    async fn organization_filter_rejects_empty_and_nul_values() {
-        with_test_database(async {
-            for uri in [
-                "/admin/users?organizationId=",
-                "/admin/users?organizationId=nul%00id",
-            ] {
-                let (status, body) = fetch(uri).await;
-                assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");
-                assert_eq!(body["code"], "request.invalid", "{uri}");
-                assert_eq!(body["params"]["field"], "organizationId", "{uri}");
-            }
-        })
-        .await;
     }
 
     #[tokio::test]
