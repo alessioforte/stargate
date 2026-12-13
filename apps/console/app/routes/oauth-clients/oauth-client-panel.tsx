@@ -10,6 +10,7 @@ import {
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { useTranslations } from "@/i18n";
+import { getConsoleAppConfig } from "@/lib/env";
 import {
   OAuthTokenEndpointAuthMethod,
   type CreateOAuthClientRequest,
@@ -27,8 +28,6 @@ import {
   type OAuthClientFormValues,
 } from "./form";
 import OAuthClientFormFields from "./oauth-client-form-fields";
-
-const CONSOLE_CLIENT_ID = "stargate_console";
 
 interface Props {
   oauthClient: OAuthClient | null;
@@ -71,6 +70,7 @@ const OAuthClientPanel: React.FC<Props> = ({
   opened,
 }) => {
   const t = useTranslations();
+  const consoleClientId = getConsoleAppConfig().oauthClientId;
   const [secret, setSecret] = useState<string | null>(null);
   const [rotateOpen, setRotateOpen] = useState(false);
   const [rotating, setRotating] = useState(false);
@@ -185,7 +185,7 @@ const OAuthClientPanel: React.FC<Props> = ({
               <Badge color={oauthClient.enabled ? "teal" : "red"}>
                 {oauthClient.enabled ? t("enabled") : t("disabled")}
               </Badge>
-              {oauthClient.clientId !== CONSOLE_CLIENT_ID && (
+              {oauthClient.clientId !== consoleClientId && (
                 <Group gap="sm">
                   {clientIsConfidential(oauthClient) && !rotateOpen && (
                     <Button
@@ -290,7 +290,7 @@ const OAuthClientPanel: React.FC<Props> = ({
         },
       }}
       destructive={
-        oauthClient && oauthClient.clientId !== CONSOLE_CLIENT_ID
+        oauthClient && oauthClient.clientId !== consoleClientId
           ? {
               label: t("deleteOAuthClient"),
               onClick: () => onDelete(oauthClient.clientId),
@@ -298,6 +298,7 @@ const OAuthClientPanel: React.FC<Props> = ({
                 message: t("confirmDeleteOAuthClient", {
                   name: oauthClient.name,
                 }),
+                word: "delete",
                 confirmLabel: t("deleteOAuthClient"),
               },
             }
