@@ -3,7 +3,6 @@ import {
   Alert,
   Anchor,
   Badge,
-  Code,
   SimpleGrid,
   Skeleton,
   Stack,
@@ -30,7 +29,7 @@ import Metric from "./metric";
 import DetailRow from "./detail-row";
 import classes from "./home.module.css";
 
-const ICON_SIZE = 17;
+const ICON_SIZE = 15;
 const auditRelayColor = {
   running: "teal",
   paused: "orange",
@@ -91,7 +90,12 @@ export default function AdminHomePage() {
         </Alert>
       )}
 
-      <SimpleGrid cols={{ base: 2, lg: 4 }} spacing="md">
+      {/* Six cards: every column count divides them, so no row is left open. */}
+      <SimpleGrid
+        type="container"
+        cols={{ base: 2, "480px": 3, "1000px": 6 }}
+        spacing="md"
+      >
         <MetricCard
           to="/users"
           label={t("users")}
@@ -151,25 +155,20 @@ export default function AdminHomePage() {
         }
       >
         {overview ? (
-          <>
-            <div className={classes.metrics}>
-              <Metric label={t("routers")} value={overview.gateway.routers} />
-              <Metric label={t("services")} value={overview.gateway.services} />
-              <Metric
-                label={t("upstreams")}
-                value={overview.gateway.upstreams}
-              />
-              <Metric label={t("targets")} value={overview.gateway.targets} />
-            </div>
-            <div className={classes.footnote}>
+          <div className={classes.runtime}>
+            <Metric label={t("routers")} value={overview.gateway.routers} />
+            <Metric label={t("services")} value={overview.gateway.services} />
+            <Metric label={t("upstreams")} value={overview.gateway.upstreams} />
+            <Metric label={t("targets")} value={overview.gateway.targets} />
+            <div className={classes.revision}>
               {t("runtimeRevision")}: {overview.gateway.configVersion}
               {overview.gateway.policyRevision
                 ? ` · ${overview.gateway.policyRevision.slice(0, 20)}…`
                 : ""}
             </div>
-          </>
+          </div>
         ) : (
-          <Skeleton h={90} m="var(--app-panel-padding)" />
+          <Skeleton h={20} m="var(--app-panel-padding)" />
         )}
       </Panel>
 
@@ -274,141 +273,93 @@ export default function AdminHomePage() {
           )}
         </Panel>
 
-        <div className={classes.stack}>
-          {features && (
-            <Panel title={t("signInOptions")}>
-              <div className={classes.rows}>
-                <StatusRow
-                  label={t("signupMode")}
-                  status={t(`signupModes.${features.signupMode}`)}
-                  color={signupModeColor[features.signupMode]}
-                  detail={
-                    features.signupAllowedDomains.length > 0
-                      ? t("allowedDomains", {
-                          domains: features.signupAllowedDomains.join(", "),
-                        })
-                      : undefined
-                  }
-                />
-                <StatusRow
-                  label={t("passwordlessLogin")}
-                  status={
-                    features.passwordlessLogin ? t("enabled") : t("disabled")
-                  }
-                  color={features.passwordlessLogin ? "teal" : "gray"}
-                />
-                <StatusRow
-                  label={t("socialLogin")}
-                  status={
-                    features.socialProviders.length > 0
-                      ? features.socialProviders.join(", ")
-                      : t("noneConfigured")
-                  }
-                  color={features.socialProviders.length > 0 ? "teal" : "gray"}
-                />
-              </div>
-            </Panel>
-          )}
-        </div>
-      </div>
-
-      <div className={classes.columns} data-wide>
-        <Panel
-          title={t("currentSession")}
-          actions={
-            adminMe && <Badge color="gray">{adminMe.authentication.kind}</Badge>
-          }
-        >
-          {adminMe ? (
+        <Panel title={t("signInOptions")}>
+          {features ? (
             <div className={classes.rows}>
-              <DetailRow label={t("sessionId")}>
-                {adminMe.authentication.sessionId ? (
-                  <Code>{adminMe.authentication.sessionId}</Code>
-                ) : (
-                  "—"
-                )}
-              </DetailRow>
-              {adminMe.authentication.clientId && (
-                <DetailRow label={t("clientId")}>
-                  <Code>{adminMe.authentication.clientId}</Code>
-                </DetailRow>
-              )}
-              <DetailRow label={t("authenticatedAt")}>
-                {adminMe.authentication.authenticatedAt
-                  ? formatDate(
-                      adminMe.authentication.authenticatedAt,
-                      null,
-                      language,
-                    )
-                  : "—"}
-              </DetailRow>
-              <DetailRow label={t("accessExpiresAt")}>
-                {adminMe.authentication.tokenExpiresAt
-                  ? formatDate(
-                      adminMe.authentication.tokenExpiresAt,
-                      null,
-                      language,
-                    )
-                  : "—"}
-              </DetailRow>
-              <div className={classes.footnote}>
-                <Anchor component={Link} to="/sessions">
-                  {t("viewAllSessions")}
-                </Anchor>
-              </div>
+              <StatusRow
+                label={t("signupMode")}
+                status={t(`signupModes.${features.signupMode}`)}
+                color={signupModeColor[features.signupMode]}
+                detail={
+                  features.signupAllowedDomains.length > 0
+                    ? t("allowedDomains", {
+                        domains: features.signupAllowedDomains.join(", "),
+                      })
+                    : undefined
+                }
+              />
+              <StatusRow
+                label={t("passwordlessLogin")}
+                status={
+                  features.passwordlessLogin ? t("enabled") : t("disabled")
+                }
+                color={features.passwordlessLogin ? "teal" : "gray"}
+              />
+              <StatusRow
+                label={t("socialLogin")}
+                status={
+                  features.socialProviders.length > 0
+                    ? features.socialProviders.join(", ")
+                    : t("noneConfigured")
+                }
+                color={features.socialProviders.length > 0 ? "teal" : "gray"}
+              />
             </div>
+          ) : adminHealth.isError() ? (
+            <Alert color="red" m="var(--app-panel-padding)">
+              {adminHealth.message}
+            </Alert>
           ) : (
-            <Skeleton h={120} m="var(--app-panel-padding)" />
+            <Stack m="var(--app-panel-padding)">
+              <Skeleton h={38} />
+              <Skeleton h={38} />
+            </Stack>
           )}
         </Panel>
+      </div>
 
-        <Panel
-          title={t("recentActivity")}
-          actions={
-            <Anchor component={Link} to="/audits">
-              {t("viewAllAudits")}
-            </Anchor>
-          }
-        >
-          {outboxEvents.isError() && recentActivity.length === 0 ? (
-            <Alert color="red" m="var(--app-panel-padding)">
-              {outboxEvents.message}
-            </Alert>
-          ) : loadingActivity ? (
-            <Stack m="var(--app-panel-padding)">
-              <Skeleton h={28} />
-              <Skeleton h={28} />
-              <Skeleton h={28} />
-            </Stack>
-          ) : recentActivity.length > 0 ? (
-            <div className={classes.rows}>
-              {recentActivity.map((event) => (
-                <div className={classes.row} key={event.eventId}>
-                  <div className={classes.rowLabel}>
-                    {activityDescription(event, t("auditChange"))}
-                    <div className={classes.rowDetail}>
-                      <Text
-                        span
-                        ff="monospace"
-                        fz="var(--app-font-size-caption)"
-                      >
-                        {event.eventId}
-                      </Text>
-                    </div>
-                  </div>
-                  <div className={classes.rowValue}>
-                    {formatDate(event.createdAt, null, language)}
+      <Panel
+        title={t("recentActivity")}
+        actions={
+          <Anchor component={Link} to="/audits">
+            {t("viewAllAudits")}
+          </Anchor>
+        }
+      >
+        {outboxEvents.isError() && recentActivity.length === 0 ? (
+          <Alert color="red" m="var(--app-panel-padding)">
+            {outboxEvents.message}
+          </Alert>
+        ) : loadingActivity ? (
+          <Stack m="var(--app-panel-padding)">
+            <Skeleton h={28} />
+            <Skeleton h={28} />
+            <Skeleton h={28} />
+          </Stack>
+        ) : recentActivity.length > 0 ? (
+          <div className={classes.rows}>
+            {recentActivity.map((event) => (
+              <div className={classes.row} key={event.eventId}>
+                <div className={classes.rowLabel}>
+                  {activityDescription(event, t("auditChange"))}
+                  <div className={classes.rowDetail}>
+                    <Text span ff="monospace" fz="var(--app-font-size-caption)">
+                      {event.eventId}
+                    </Text>
                   </div>
                 </div>
-              ))}
-            </div>
-          ) : (
-            <Text c="dimmed" p="var(--app-panel-padding)">
-              {t("noRecentActivity")}
-            </Text>
-          )}
-        </Panel>
-      </div>
+                <div className={classes.rowValue}>
+                  {formatDate(event.createdAt, null, language)}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Text c="dimmed" p="var(--app-panel-padding)">
+            {t("noRecentActivity")}
+          </Text>
+        )}
+      </Panel>
     </Page>
   );
 }

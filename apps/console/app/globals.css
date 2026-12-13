@@ -29,7 +29,7 @@
   --app-user-name-width: 160px;
   --app-user-avatar-size: 24px;
   --app-user-identity-avatar-size: 30px;
-  --app-stat-size: 24px;
+  --app-stat-size: 20px;
 
   @media (max-width: $mantine-breakpoint-sm) {
     --app-page-padding: 12px 12px 20px;
