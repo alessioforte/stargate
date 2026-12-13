@@ -28,7 +28,9 @@ export const gateway = {
       maintenance: {
         kind: "direct_response",
         status: 503,
-        body: { text: "Scheduled maintenance" },
+        body: {
+          json: { message: "Scheduled maintenance", retryAfterSeconds: 600 },
+        },
       },
     },
     middlewares: {
