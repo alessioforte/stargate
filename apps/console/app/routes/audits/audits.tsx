@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Select, TextInput } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import useStore from "@/store";
 import { Page, Panel, Table } from "@/components";
 import type { OutboxEvent, OutboxEventStatus } from "@/services/types";
 import { useTranslations } from "@/i18n";
-import { columns } from "./columns";
+import { createColumns } from "./columns";
 import OutboxEventDetail from "./event-detail";
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -16,8 +16,10 @@ const statusOptions = [
 ] as const;
 
 const AuditsPage = () => {
-  const { outboxEvents, getOutboxEvents } = useStore();
+  const { outboxEvents, getOutboxEvents, language } = useStore();
   const t = useTranslations();
+
+  const columns = useMemo(() => createColumns(language), [language]);
 
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedEvent, setSelectedEvent] = useState<OutboxEvent | null>(null);
@@ -61,11 +63,6 @@ const AuditsPage = () => {
       }));
     }
   }, [pagination.pageIndex, pagination.pageSize, outboxEvents?.data?.total]);
-
-  const handleCloseDetail = () => {
-    setSelectedEvent(null);
-    close();
-  };
 
   return (
     <Page title={t("audits")} description={t("pages.audits")}>
@@ -128,10 +125,12 @@ const AuditsPage = () => {
         />
       </Panel>
 
+      {/* The event stays selected while the panel slides out. */}
       <OutboxEventDetail
         event={selectedEvent}
+        language={language}
         opened={opened}
-        onClose={handleCloseDetail}
+        onClose={close}
       />
     </Page>
   );
