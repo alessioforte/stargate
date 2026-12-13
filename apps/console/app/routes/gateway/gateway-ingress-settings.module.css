@@ -1,0 +1,19 @@
+.fields {
+  display: grid;
+  gap: var(--mantine-spacing-md) var(--mantine-spacing-lg);
+
+  @media (min-width: $mantine-breakpoint-md) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 0;
+
+    /*
+     * Descriptions differ in length: the three fields share their rows, so
+     * labels, descriptions and inputs stay level at any width and language.
+     */
+    > * {
+      display: grid;
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+    }
+  }
+}

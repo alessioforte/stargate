@@ -1,13 +1,21 @@
 import type { JsonValue } from "@/services/types";
 
 export interface GatewayNamedFormProps {
-  canDelete?: boolean;
+  /** Creating an object, or editing one that is already in the draft. */
+  creating: boolean;
   existingNames: string[];
+  opened: boolean;
+  sectionLabel: string;
   selectedName: string;
   selectedValue: JsonValue | null;
   onApply: (previousName: string, nextName: string, value: JsonValue) => void;
+  onClose: () => void;
   onDelete: (name: string) => void;
 }
+
+export type BuildResult =
+  | { errorKey: string; value: null }
+  | { errorKey: null; value: JsonValue };
 
 export function getObjectNameErrorKey(
   name: string,
@@ -38,11 +46,6 @@ export function optionalPositiveInteger(
 ) {
   if (value === "") return undefined;
   return positiveInteger(value, max);
-}
-
-export function trimmedOrUndefined(value: string) {
-  const trimmed = value.trim();
-  return trimmed || undefined;
 }
 
 export function nameOptions(names: string[]) {

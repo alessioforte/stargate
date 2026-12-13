@@ -1,19 +1,17 @@
 import {
-  ActionIcon,
-  Box,
   Button,
   Checkbox,
   Group,
+  Paper,
   Select,
   Stack,
   TagsInput,
   Text,
   TextInput,
-  Tooltip,
 } from "@mantine/core";
-import { AiOutlineDelete } from "react-icons/ai";
-import { FaPlus } from "react-icons/fa6";
+import { LuPlus } from "react-icons/lu";
 import { useTranslations } from "@/i18n";
+import { FieldRow } from "./field-rows";
 import { createMatchValues, type MatchValues } from "./match-expression-utils";
 import {
   isMatchKind,
@@ -25,8 +23,11 @@ import {
 } from "./schema-options";
 
 interface Props {
+  removeDisabled?: boolean;
   value: MatchValues;
   onChange: (value: MatchValues) => void;
+  /** Set on a nested condition, which can be removed. */
+  onRemove?: () => void;
 }
 
 function ValuePredicateFields({
@@ -87,7 +88,12 @@ function ValuePredicateFields({
   );
 }
 
-const MatchExpressionEditor: React.FC<Props> = ({ value, onChange }) => {
+const MatchExpressionEditor: React.FC<Props> = ({
+  removeDisabled,
+  value,
+  onChange,
+  onRemove,
+}) => {
   const t = useTranslations();
 
   const setChild = (id: string, nextChild: MatchValues) => {
@@ -106,27 +112,38 @@ const MatchExpressionEditor: React.FC<Props> = ({ value, onChange }) => {
     });
   };
 
+  const kindSelect = (
+    <Select
+      allowDeselect={false}
+      variant="filled"
+      style={{ flex: 1 }}
+      label={t("matchType")}
+      data={matchKindOptions}
+      value={value.kind}
+      onChange={(kind) =>
+        onChange({
+          ...value,
+          kind: isMatchKind(kind) ? kind : value.kind,
+          children:
+            kind === "all" || kind === "any" || kind === "not"
+              ? value.children.length
+                ? value.children
+                : [createMatchValues()]
+              : value.children,
+        })
+      }
+    />
+  );
+
   return (
-    <Stack gap="sm">
-      <Select
-        allowDeselect={false}
-        variant="filled"
-        label={t("matchType")}
-        data={matchKindOptions}
-        value={value.kind}
-        onChange={(kind) =>
-          onChange({
-            ...value,
-            kind: isMatchKind(kind) ? kind : value.kind,
-            children:
-              kind === "all" || kind === "any" || kind === "not"
-                ? value.children.length
-                  ? value.children
-                  : [createMatchValues()]
-                : value.children,
-          })
-        }
-      />
+    <Stack gap="md">
+      {onRemove ? (
+        <FieldRow removeDisabled={removeDisabled} onRemove={onRemove}>
+          {kindSelect}
+        </FieldRow>
+      ) : (
+        kindSelect
+      )}
 
       {value.kind === "path" && (
         <Group grow align="flex-start">
@@ -197,12 +214,11 @@ const MatchExpressionEditor: React.FC<Props> = ({ value, onChange }) => {
       {(value.kind === "all" || value.kind === "any") && (
         <Stack gap="xs">
           <Group justify="space-between">
-            <Text fw={700}>{t("conditions")}</Text>
+            <Text fw={600}>{t("conditions")}</Text>
             <Button
               type="button"
-              size="compact-sm"
               variant="light"
-              leftSection={<FaPlus />}
+              leftSection={<LuPlus size={14} />}
               onClick={() =>
                 onChange({
                   ...value,
@@ -214,52 +230,28 @@ const MatchExpressionEditor: React.FC<Props> = ({ value, onChange }) => {
             </Button>
           </Group>
           {value.children.map((child) => (
-            <Box
-              key={child.id}
-              p="xs"
-              style={{
-                border: "1px solid var(--mantine-color-default-border)",
-                borderRadius: 6,
-              }}
-            >
-              <Group justify="flex-end" mb="xs">
-                <Tooltip label={t("delete")}>
-                  <ActionIcon
-                    type="button"
-                    color="red"
-                    variant="light"
-                    disabled={value.children.length === 1}
-                    onClick={() => removeChild(child.id)}
-                  >
-                    <AiOutlineDelete />
-                  </ActionIcon>
-                </Tooltip>
-              </Group>
+            <Paper key={child.id} withBorder p="sm">
               <MatchExpressionEditor
+                removeDisabled={value.children.length === 1}
                 value={child}
                 onChange={(nextChild) => setChild(child.id, nextChild)}
+                onRemove={() => removeChild(child.id)}
               />
-            </Box>
+            </Paper>
           ))}
         </Stack>
       )}
 
       {value.kind === "not" && (
-        <Box
-          p="xs"
-          style={{
-            border: "1px solid var(--mantine-color-default-border)",
-            borderRadius: 6,
-          }}
-        >
-          <Text fw={700} mb="xs">
-            {t("negatedCondition")}
-          </Text>
-          <MatchExpressionEditor
-            value={value.children[0] ?? createMatchValues()}
-            onChange={(child) => onChange({ ...value, children: [child] })}
-          />
-        </Box>
+        <Paper withBorder p="sm">
+          <Stack gap="xs">
+            <Text fw={600}>{t("negatedCondition")}</Text>
+            <MatchExpressionEditor
+              value={value.children[0] ?? createMatchValues()}
+              onChange={(child) => onChange({ ...value, children: [child] })}
+            />
+          </Stack>
+        </Paper>
       )}
     </Stack>
   );

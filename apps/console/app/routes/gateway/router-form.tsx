@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   Divider,
   MultiSelect,
   NumberInput,
   Select,
-  Stack,
   TextInput,
 } from "@mantine/core";
 import { useTranslations } from "@/i18n";
@@ -12,9 +11,9 @@ import type { JsonValue } from "@/services/types";
 import { isRecord, type JsonRecord } from "./config-utils";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
-  getObjectNameErrorKey,
   nameOptions,
   positiveInteger,
+  type BuildResult,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
 import MatchExpressionEditor from "./match-expression-editor";
@@ -23,6 +22,7 @@ import {
   matchToFormValues,
   type MatchValues,
 } from "./match-expression-utils";
+import { useObjectForm } from "./use-object-form";
 
 interface Props extends GatewayNamedFormProps {
   middlewareNames: string[];
@@ -47,11 +47,6 @@ interface BuildContext {
   middlewareNames: string[];
   policyNames: string[];
   serviceNames: string[];
-}
-
-interface BuildResult {
-  errorKey: string | null;
-  value: JsonValue | null;
 }
 
 function stringsToForm(value: JsonValue | undefined) {
@@ -165,22 +160,13 @@ function formValuesToRouter(
   return { errorKey: null, value: router };
 }
 
-const RouterForm: React.FC<Props> = ({
-  canDelete,
-  existingNames,
-  middlewareNames,
-  policyNames,
-  selectedName,
-  selectedValue,
-  serviceNames,
-  onApply,
-  onDelete,
-}) => {
+const RouterForm: React.FC<Props> = (props) => {
+  const { middlewareNames, policyNames, serviceNames } = props;
   const t = useTranslations();
-  const [values, setValues] = useState<FormValues>(() =>
-    routerToFormValues(selectedName, selectedValue),
+  const form = useObjectForm(props, routerToFormValues, (values) =>
+    formValuesToRouter(values, { middlewareNames, policyNames, serviceNames }),
   );
-  const [error, setError] = useState<string | null>(null);
+  const { values, setField } = form;
   const serviceOptions = useMemo(
     () => nameOptions(serviceNames),
     [serviceNames],
@@ -191,143 +177,95 @@ const RouterForm: React.FC<Props> = ({
   );
   const policyOptions = useMemo(() => nameOptions(policyNames), [policyNames]);
 
-  useEffect(() => {
-    setValues(routerToFormValues(selectedName, selectedValue));
-    setError(null);
-  }, [selectedName, selectedValue]);
-
-  const setField = <Key extends keyof FormValues>(
-    key: Key,
-    value: FormValues[Key],
-  ) => {
-    setValues((current) => ({ ...current, [key]: value }));
-  };
-
-  const handleApply = () => {
-    const trimmedName = values.name.trim();
-    const nameErrorKey = getObjectNameErrorKey(
-      trimmedName,
-      selectedName,
-      existingNames,
-    );
-    if (nameErrorKey) {
-      setError(t(nameErrorKey));
-      return;
-    }
-
-    const result = formValuesToRouter(values, {
-      middlewareNames,
-      policyNames,
-      serviceNames,
-    });
-    if (!result.value) {
-      setError(t(result.errorKey ?? "invalidRouterConfig"));
-      return;
-    }
-
-    setError(null);
-    onApply(selectedName, trimmedName, result.value);
-  };
-
   return (
-    <GatewayEntityForm
-      canDelete={canDelete}
-      error={error}
-      selectedName={selectedName}
-      onApply={handleApply}
-      onDelete={onDelete}
-    >
-      <Stack p="xs" gap="xs">
-        <TextInput
-          variant="filled"
-          label={t("objectName")}
-          value={values.name}
-          onChange={(event) => setField("name", event.currentTarget.value)}
-        />
-        <NumberInput
-          step={1}
-          allowDecimal={false}
-          variant="filled"
-          label={t("priority")}
-          value={values.priority}
-          onChange={(priority) => setField("priority", priority)}
-        />
-        <Select
-          variant="filled"
-          label={t("responseMode")}
-          description={t("responseModeDescription")}
-          value={values.responseMode}
-          data={[
-            { value: "finite", label: t("responseModeFinite") },
-            { value: "stream", label: t("responseModeStream") },
-          ]}
-          onChange={(mode) =>
-            setField("responseMode", mode === "stream" ? "stream" : "finite")
-          }
-        />
-        <NumberInput
-          min={1}
-          step={1}
-          allowDecimal={false}
-          variant="filled"
-          label={t("quotaCost")}
-          value={values.quotaCost}
-          onChange={(cost) => setField("quotaCost", cost)}
-        />
-        <TextInput
-          variant="filled"
-          label={t("routerRequestTimeout")}
-          description={t("routerTimeoutDescription")}
-          value={values.requestTimeout}
-          onChange={(event) =>
-            setField("requestTimeout", event.currentTarget.value)
-          }
-        />
-        <TextInput
-          variant="filled"
-          label={t("routerUploadIdleTimeout")}
-          description={t("routerTimeoutDescription")}
-          value={values.uploadIdleTimeout}
-          onChange={(event) =>
-            setField("uploadIdleTimeout", event.currentTarget.value)
-          }
-        />
-        <Select
-          searchable
-          variant="filled"
-          label={t("service")}
-          placeholder={t("selectService")}
-          data={serviceOptions}
-          value={values.service || null}
-          onChange={(service) => setField("service", service ?? "")}
-        />
-        <MultiSelect
-          searchable
-          clearable
-          variant="filled"
-          label={t("middlewares")}
-          data={middlewareOptions}
-          value={values.middlewares}
-          onChange={(middlewares) => setField("middlewares", middlewares)}
-        />
-        <MultiSelect
-          searchable
-          clearable
-          variant="filled"
-          label={t("policies")}
-          data={policyOptions}
-          value={values.policies}
-          onChange={(policies) => setField("policies", policies)}
-        />
-      </Stack>
-      <Divider size={3} />
+    <GatewayEntityForm form={form} panel={props}>
+      <TextInput
+        variant="filled"
+        label={t("objectName")}
+        value={values.name}
+        onChange={(event) => setField("name", event.currentTarget.value)}
+      />
+      <NumberInput
+        step={1}
+        allowDecimal={false}
+        variant="filled"
+        label={t("priority")}
+        value={values.priority}
+        onChange={(priority) => setField("priority", priority)}
+      />
+      <Select
+        variant="filled"
+        label={t("responseMode")}
+        description={t("responseModeDescription")}
+        value={values.responseMode}
+        data={[
+          { value: "finite", label: t("responseModeFinite") },
+          { value: "stream", label: t("responseModeStream") },
+        ]}
+        onChange={(mode) =>
+          setField("responseMode", mode === "stream" ? "stream" : "finite")
+        }
+      />
+      <NumberInput
+        min={1}
+        step={1}
+        allowDecimal={false}
+        variant="filled"
+        label={t("quotaCost")}
+        value={values.quotaCost}
+        onChange={(cost) => setField("quotaCost", cost)}
+      />
+      <TextInput
+        variant="filled"
+        label={t("routerRequestTimeout")}
+        description={t("routerTimeoutDescription")}
+        value={values.requestTimeout}
+        onChange={(event) =>
+          setField("requestTimeout", event.currentTarget.value)
+        }
+      />
+      <TextInput
+        variant="filled"
+        label={t("routerUploadIdleTimeout")}
+        description={t("routerTimeoutDescription")}
+        value={values.uploadIdleTimeout}
+        onChange={(event) =>
+          setField("uploadIdleTimeout", event.currentTarget.value)
+        }
+      />
+      <Select
+        searchable
+        variant="filled"
+        label={t("service")}
+        placeholder={t("selectService")}
+        data={serviceOptions}
+        value={values.service || null}
+        onChange={(service) => setField("service", service ?? "")}
+      />
+      <MultiSelect
+        searchable
+        clearable
+        variant="filled"
+        label={t("middlewares")}
+        data={middlewareOptions}
+        value={values.middlewares}
+        onChange={(middlewares) => setField("middlewares", middlewares)}
+      />
+      <MultiSelect
+        searchable
+        clearable
+        variant="filled"
+        label={t("policies")}
+        data={policyOptions}
+        value={values.policies}
+        onChange={(policies) => setField("policies", policies)}
+      />
+      <Divider />
 
-      <Stack p="xs" gap="xs">
-        <MatchExpressionEditor
-          value={values.matcher}
-          onChange={(matcher) => setField("matcher", matcher)}
-        />
-      </Stack>
+      <MatchExpressionEditor
+        value={values.matcher}
+        onChange={(matcher) => setField("matcher", matcher)}
+      />
     </GatewayEntityForm>
   );
 };

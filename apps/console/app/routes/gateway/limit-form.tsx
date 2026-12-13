@@ -1,12 +1,11 @@
-import { useEffect, useState } from "react";
 import { Group, NumberInput, Select, Stack, TextInput } from "@mantine/core";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
 import { isRecord } from "./config-utils";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
-  getObjectNameErrorKey,
   positiveInteger,
+  type BuildResult,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
 import {
@@ -18,6 +17,7 @@ import {
   type LimitPeriod,
   type LimitStrategy,
 } from "./schema-options";
+import { useObjectForm } from "./use-object-form";
 
 interface FormValues {
   name: string;
@@ -146,177 +146,133 @@ function formValuesToLimit(values: FormValues): JsonValue | null {
   }
 }
 
-const LimitForm: React.FC<GatewayNamedFormProps> = ({
-  canDelete,
-  existingNames,
-  selectedName,
-  selectedValue,
-  onApply,
-  onDelete,
-}) => {
+function buildLimit(values: FormValues): BuildResult {
+  const value = formValuesToLimit(values);
+  return value
+    ? { errorKey: null, value }
+    : { errorKey: "invalidLimitConfig", value: null };
+}
+
+const LimitForm: React.FC<GatewayNamedFormProps> = (props) => {
   const t = useTranslations();
-  const [values, setValues] = useState<FormValues>(() =>
-    limitToFormValues(selectedName, selectedValue),
-  );
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setValues(limitToFormValues(selectedName, selectedValue));
-    setError(null);
-  }, [selectedName, selectedValue]);
-
-  const setField = <Key extends keyof FormValues>(
-    key: Key,
-    value: FormValues[Key],
-  ) => {
-    setValues((current) => ({ ...current, [key]: value }));
-  };
-
-  const handleApply = () => {
-    const trimmedName = values.name.trim();
-    const nameErrorKey = getObjectNameErrorKey(
-      trimmedName,
-      selectedName,
-      existingNames,
-    );
-    if (nameErrorKey) {
-      setError(t(nameErrorKey));
-      return;
-    }
-
-    const limit = formValuesToLimit(values);
-    if (!limit) {
-      setError(t("invalidLimitConfig"));
-      return;
-    }
-
-    setError(null);
-    onApply(selectedName, trimmedName, limit);
-  };
+  const form = useObjectForm(props, limitToFormValues, buildLimit);
+  const { values, setField } = form;
 
   return (
-    <GatewayEntityForm
-      canDelete={canDelete}
-      error={error}
-      selectedName={selectedName}
-      onApply={handleApply}
-      onDelete={onDelete}
-    >
-      <Stack p="xs" gap="xs">
-        <TextInput
-          variant="filled"
-          label={t("name")}
-          value={values.name}
-          onChange={(event) => setField("name", event.currentTarget.value)}
-        />
-        <Select
-          withAlignedLabels
-          allowDeselect={false}
-          variant="filled"
-          label={t("strategy")}
-          data={limitStrategyOptions}
-          value={values.strategy}
-          onChange={(value) =>
-            setField("strategy", (value ?? values.strategy) as LimitStrategy)
-          }
-        />
+    <GatewayEntityForm form={form} panel={props}>
+      <TextInput
+        variant="filled"
+        label={t("name")}
+        value={values.name}
+        onChange={(event) => setField("name", event.currentTarget.value)}
+      />
+      <Select
+        withAlignedLabels
+        allowDeselect={false}
+        variant="filled"
+        label={t("strategy")}
+        data={limitStrategyOptions}
+        value={values.strategy}
+        onChange={(value) =>
+          setField("strategy", (value ?? values.strategy) as LimitStrategy)
+        }
+      />
 
-        {values.strategy === "gcra" && (
+      {values.strategy === "gcra" && (
+        <Group grow align="flex-start">
+          <NumberInput
+            min={1}
+            step={1}
+            allowDecimal={false}
+            variant="filled"
+            label={t("maxBurst")}
+            value={values.maxBurst}
+            onChange={(value) => setField("maxBurst", value)}
+          />
+          <TextInput
+            variant="filled"
+            label={t("replenishOnePer")}
+            value={values.replenishOnePer}
+            onChange={(event) =>
+              setField("replenishOnePer", event.currentTarget.value)
+            }
+          />
+        </Group>
+      )}
+
+      {values.strategy === "token_bucket" && (
+        <Group grow align="flex-start">
+          <NumberInput
+            min={1}
+            step={1}
+            allowDecimal={false}
+            variant="filled"
+            label={t("capacity")}
+            value={values.capacity}
+            onChange={(value) => setField("capacity", value)}
+          />
+          <NumberInput
+            min={1}
+            step={1}
+            allowDecimal={false}
+            variant="filled"
+            label={t("refillRate")}
+            value={values.refillRate}
+            onChange={(value) => setField("refillRate", value)}
+          />
+        </Group>
+      )}
+
+      {values.strategy === "quota_tracker" && (
+        <Stack gap="md">
           <Group grow align="flex-start">
             <NumberInput
               min={1}
               step={1}
               allowDecimal={false}
               variant="filled"
-              label={t("maxBurst")}
-              value={values.maxBurst}
-              onChange={(value) => setField("maxBurst", value)}
+              label={t("limit")}
+              value={values.limit}
+              onChange={(value) => setField("limit", value)}
             />
-            <TextInput
+            <Select
+              withAlignedLabels
+              allowDeselect={false}
               variant="filled"
-              label={t("replenishOnePer")}
-              value={values.replenishOnePer}
-              onChange={(event) =>
-                setField("replenishOnePer", event.currentTarget.value)
+              label={t("period")}
+              data={limitPeriodOptions}
+              value={values.period}
+              onChange={(value) =>
+                setField("period", (value ?? values.period) as LimitPeriod)
               }
             />
           </Group>
-        )}
-
-        {values.strategy === "token_bucket" && (
-          <Group grow align="flex-start">
-            <NumberInput
-              min={1}
-              step={1}
-              allowDecimal={false}
-              variant="filled"
-              label={t("capacity")}
-              value={values.capacity}
-              onChange={(value) => setField("capacity", value)}
-            />
-            <NumberInput
-              min={1}
-              step={1}
-              allowDecimal={false}
-              variant="filled"
-              label={t("refillRate")}
-              value={values.refillRate}
-              onChange={(value) => setField("refillRate", value)}
-            />
-          </Group>
-        )}
-
-        {values.strategy === "quota_tracker" && (
-          <Stack gap="xs">
+          {isCalendarPeriod(values.period) && (
             <Group grow align="flex-start">
-              <NumberInput
-                min={1}
-                step={1}
-                allowDecimal={false}
+              <TextInput
                 variant="filled"
-                label={t("limit")}
-                value={values.limit}
-                onChange={(value) => setField("limit", value)}
-              />
-              <Select
-                withAlignedLabels
-                allowDeselect={false}
-                variant="filled"
-                label={t("period")}
-                data={limitPeriodOptions}
-                value={values.period}
-                onChange={(value) =>
-                  setField("period", (value ?? values.period) as LimitPeriod)
+                label={t("timezone")}
+                value={values.timezone}
+                onChange={(event) =>
+                  setField("timezone", event.currentTarget.value)
                 }
               />
-            </Group>
-            {isCalendarPeriod(values.period) && (
-              <Group grow align="flex-start">
-                <TextInput
+              {values.period === "month" && (
+                <NumberInput
+                  min={1}
+                  max={28}
+                  step={1}
+                  allowDecimal={false}
                   variant="filled"
-                  label={t("timezone")}
-                  value={values.timezone}
-                  onChange={(event) =>
-                    setField("timezone", event.currentTarget.value)
-                  }
+                  label={t("anchorDay")}
+                  value={values.anchorDay}
+                  onChange={(value) => setField("anchorDay", value)}
                 />
-                {values.period === "month" && (
-                  <NumberInput
-                    min={1}
-                    max={28}
-                    step={1}
-                    allowDecimal={false}
-                    variant="filled"
-                    label={t("anchorDay")}
-                    value={values.anchorDay}
-                    onChange={(value) => setField("anchorDay", value)}
-                  />
-                )}
-              </Group>
-            )}
-          </Stack>
-        )}
-      </Stack>
+              )}
+            </Group>
+          )}
+        </Stack>
+      )}
     </GatewayEntityForm>
   );
 };
