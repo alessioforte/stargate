@@ -82,7 +82,7 @@ pub struct ApiKeyAttrsRequest {
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
         (status = 200, description = "List of API keys retrieved successfully", body = CursorResponse<ApiKeySchema>),
-        (status = 400, description = "Bad request", body = ErrorResponse),
+        (status = 400, description = "Invalid query. If `userId` or `serviceAccountId` is empty or contains NUL, `request.invalid` names the parameter in `params.field`.", body = ErrorResponse),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse)
@@ -91,8 +91,8 @@ pub struct ApiKeyAttrsRequest {
 pub async fn get_api_keys(req: Request) -> Result<Response, ErrorResponse> {
     authorization::require(&req, Permission::ApiKeysRead)?;
     let query: ListApiKeysQuery = extract_query(&req)?;
-    super::paging::validate_text(query.user_id.as_deref(), "userId")?;
-    super::paging::validate_text(query.service_account_id.as_deref(), "serviceAccountId")?;
+    super::paging::validate_id(query.user_id.as_deref(), "userId")?;
+    super::paging::validate_id(query.service_account_id.as_deref(), "serviceAccountId")?;
     let owner = match query.owner_type.as_deref() {
         None => None,
         Some("user") => Some(db::ent::ApiKeyOwner::User),

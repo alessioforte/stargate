@@ -1,6 +1,7 @@
 use super::{
     authorization::{self, Permission},
     extract_path, extract_query,
+    paging::validate_id,
 };
 use crate::err::{ErrorCode, ErrorResponse};
 use axum::Json;
@@ -41,20 +42,15 @@ pub struct ListOutboxEventsQuery {
 }
 
 impl ListOutboxEventsQuery {
-    fn into_filter(self) -> OutboxEventFilter {
-        OutboxEventFilter {
-            event_id: non_empty(self.event_id),
-            operation_id: non_empty(self.operation_id),
+    fn into_filter(self) -> Result<OutboxEventFilter, ErrorResponse> {
+        validate_id(self.event_id.as_deref(), "eventId")?;
+        validate_id(self.operation_id.as_deref(), "operationId")?;
+        Ok(OutboxEventFilter {
+            event_id: self.event_id.map(|id| id.trim().to_owned()),
+            operation_id: self.operation_id.map(|id| id.trim().to_owned()),
             published: self.status.map(OutboxEventStatus::published),
-        }
+        })
     }
-}
-
-fn non_empty(value: Option<String>) -> Option<String> {
-    value.and_then(|value| {
-        let value = value.trim();
-        (!value.is_empty()).then(|| value.to_string())
-    })
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -111,6 +107,7 @@ pub struct PaginatedOutboxEventsResponse {
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
         (status = 200, description = "Outbox events retrieved successfully", body = PaginatedOutboxEventsResponse),
+        (status = 400, description = "Invalid query. If `eventId` or `operationId` is empty or contains NUL, `request.invalid` names the parameter in `params.field`.", body = ErrorResponse),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
         (status = 500, description = "Internal server error", body = ErrorResponse)
@@ -122,7 +119,7 @@ pub async fn get_outbox_events(req: Request) -> Result<Response, ErrorResponse> 
     let query: ListOutboxEventsQuery = extract_query(&req)?;
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let offset = query.offset.unwrap_or(0).max(0);
-    let filter = query.into_filter();
+    let filter = query.into_filter()?;
 
     let rows = crate::data::db::query_outbox_events(&filter, limit, offset)
         .await
@@ -184,16 +181,16 @@ mod tests {
     fn list_query_builds_trimmed_filter() {
         let query: ListOutboxEventsQuery = serde_json::from_value(serde_json::json!({
             "eventId": " 01JZ0000000000000000000001 ",
-            "operationId": " ",
+            "operationId": " operation ",
             "status": "pending"
         }))
         .expect("query must deserialize");
 
         assert_eq!(
-            query.into_filter(),
+            query.into_filter().unwrap(),
             OutboxEventFilter {
                 event_id: Some("01JZ0000000000000000000001".to_string()),
-                operation_id: None,
+                operation_id: Some("operation".to_string()),
                 published: Some(false),
             }
         );
