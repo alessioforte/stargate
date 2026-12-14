@@ -2,7 +2,7 @@ import { view, openRow } from "./shared.mjs";
 
 const ready = async (page) => {
   await page
-    .getByRole("heading", { name: "Gateway Configuration", exact: true })
+    .getByRole("heading", { name: "Gateway configuration", exact: true })
     .waitFor();
   await page.getByRole("cell", { name: "catalog", exact: true }).waitFor();
 };

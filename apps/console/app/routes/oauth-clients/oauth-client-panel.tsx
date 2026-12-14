@@ -67,7 +67,10 @@ const OAuthClientPanel: React.FC<Props> = ({
     oauthClient?.clientId === getConsoleAppConfig().oauthClientId
       ? null
       : oauthClient;
-  const [secret, setSecret] = useState<string | null>(null);
+  const [secret, setSecret] = useState<{
+    clientId: string;
+    value: string;
+  } | null>(null);
   const [statusPending, setStatusPending] = useState(false);
 
   const form = useForm<OAuthClientFormValues>({
@@ -110,7 +113,9 @@ const OAuthClientPanel: React.FC<Props> = ({
       "clientSecret" in saved && typeof saved.clientSecret === "string"
         ? saved.clientSecret
         : null;
-    if (clientSecret) setSecret(clientSecret);
+    if (clientSecret) {
+      setSecret({ clientId: saved.clientId, value: clientSecret });
+    }
     return true;
   };
 
@@ -128,14 +133,17 @@ const OAuthClientPanel: React.FC<Props> = ({
   const rotate = async (clientId: string) => {
     const response = await onRotateSecret(clientId);
     if (!response) return false;
-    setSecret(response.clientSecret);
+    setSecret({ clientId: response.clientId, value: response.clientSecret });
     return true;
   };
+
+  const visibleSecret =
+    secret && oauthClient?.clientId === secret.clientId ? secret : null;
 
   // The one-time secret closes back to the form; the close button and the
   // drawer then close the panel.
   const requestClose = () => {
-    if (secret) {
+    if (visibleSecret) {
       setSecret(null);
       return;
     }
@@ -262,7 +270,11 @@ const OAuthClientPanel: React.FC<Props> = ({
             }
           : undefined
       }
-      secret={secret ? { label: t("clientSecret"), value: secret } : null}
+      secret={
+        visibleSecret
+          ? { label: t("clientSecret"), value: visibleSecret.value }
+          : null
+      }
     />
   );
 };

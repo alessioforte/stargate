@@ -2,7 +2,7 @@ import { view, openRow } from "./shared.mjs";
 
 const ready = async (page) => {
   await page
-    .getByRole("heading", { name: "Admin Keys", exact: true })
+    .getByRole("heading", { name: "Admin keys", exact: true })
     .waitFor();
   await page
     .getByRole("cell", { name: "Directory manager", exact: true })
@@ -10,8 +10,8 @@ const ready = async (page) => {
 };
 const openDetails = (page) => openRow(page, "Directory manager");
 const openCreate = async (page) => {
-  await page.getByRole("button", { name: "New Admin Key" }).click();
-  await page.getByRole("dialog", { name: "New Admin Key" }).waitFor();
+  await page.getByRole("button", { name: "New admin key" }).click();
+  await page.getByRole("dialog", { name: "New admin key" }).waitFor();
 };
 const openPermissions = async (page, open) => {
   await open(page);

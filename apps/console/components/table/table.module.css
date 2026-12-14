@@ -58,10 +58,6 @@
   text-overflow: ellipsis;
 }
 
-.table th::first-letter {
-  text-transform: uppercase;
-}
-
 .table th:first-child,
 .table td:first-child {
   padding-left: var(--app-table-edge-padding);

@@ -8,17 +8,17 @@ import { formatDate } from "@/lib/format-date";
 export const createColumns = (language: string): ColumnDef<OutboxEvent>[] => [
   {
     accessorKey: "seq",
-    header: () => getTranslation("seq").toLowerCase(),
+    header: () => getTranslation("seq"),
     size: 50,
   },
   {
     accessorKey: "eventId",
-    header: () => getTranslation("eventId").toLowerCase(),
+    header: () => getTranslation("eventId"),
     cell: ({ row }) => <Code>{row.original.eventId}</Code>,
   },
   {
     accessorKey: "operationId",
-    header: () => getTranslation("operationId").toLowerCase(),
+    header: () => getTranslation("operationId"),
     cell: ({ row }) =>
       row.original.operationId ? (
         <Code>{row.original.operationId}</Code>
@@ -28,7 +28,7 @@ export const createColumns = (language: string): ColumnDef<OutboxEvent>[] => [
   },
   {
     accessorKey: "payload.action",
-    header: () => getTranslation("action").toLowerCase(),
+    header: () => getTranslation("action"),
     size: 200,
     cell: ({ row }) => {
       const payload = row.original.payload as { action?: string };
@@ -43,7 +43,7 @@ export const createColumns = (language: string): ColumnDef<OutboxEvent>[] => [
   },
   {
     accessorKey: "status",
-    header: () => getTranslation("status").toLowerCase(),
+    header: () => getTranslation("status"),
     size: 90,
     cell: ({ row }) => (
       <Badge color={row.original.status === "published" ? "teal" : "yellow"}>
@@ -53,12 +53,12 @@ export const createColumns = (language: string): ColumnDef<OutboxEvent>[] => [
   },
   {
     accessorKey: "createdAt",
-    header: () => getTranslation("createdAt").toLowerCase(),
+    header: () => getTranslation("createdAt"),
     cell: (props) => formatDate(props.row.original.createdAt, null, language),
   },
   {
     accessorKey: "publishedAt",
-    header: () => getTranslation("publishedAt").toLowerCase(),
+    header: () => getTranslation("publishedAt"),
     cell: (props) =>
       props.row.original.publishedAt ? (
         formatDate(props.row.original.publishedAt, null, language)

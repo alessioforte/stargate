@@ -4,7 +4,7 @@ const path = "/stargate/access-control-policies";
 
 const ready = async (page) => {
   await page
-    .getByRole("heading", { name: "Access Control Policies", exact: true })
+    .getByRole("heading", { name: "Access control policies", exact: true })
     .waitFor();
   await page.getByRole("cell", { name: "catalog:READ", exact: true }).waitFor();
 };
