@@ -148,6 +148,7 @@ export default function ApiKeyPanel({
       opened={opened}
       onClose={onClose}
       title={secret ? t("apiKeyCreated") : (apiKey?.label ?? t("newApiKey"))}
+      creating={!apiKey}
       dirty={form.isDirty()}
       primary={{ label: t("save"), onClick: save }}
       secret={
