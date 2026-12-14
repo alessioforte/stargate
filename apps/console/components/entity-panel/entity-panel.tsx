@@ -64,7 +64,10 @@ interface Props {
   /** Closes the panel; callers clear their selection here. */
   onClose: () => void;
   opened: boolean;
-  primary: EntityPanelAction;
+  /** Absent on a read-only panel, whose footer only closes it. */
+  primary?: EntityPanelAction;
+  /** A new entity can always be saved, an existing one only once `dirty`. */
+  creating?: boolean;
   /** Marks the form as changed so closing asks for confirmation. */
   dirty?: boolean;
   destructive?: EntityPanelDestructiveAction;
@@ -89,6 +92,7 @@ const FIRST_FIELD_SELECTOR = [
 
 const EntityPanel: React.FC<Props> = ({
   children,
+  creating = false,
   dirty = false,
   destructive,
   secondaryDestructive,
@@ -147,6 +151,12 @@ const EntityPanel: React.FC<Props> = ({
     },
     [pending],
   );
+
+  // An existing entity has nothing to save until it changes.
+  const saveDisabled = primary?.disabled || (!creating && !dirty);
+  const submit = useCallback(() => {
+    if (primary && !saveDisabled) void run(primary);
+  }, [primary, run, saveDisabled]);
 
   const requestClose = useCallback(() => {
     if (view !== "form") {
@@ -221,16 +231,16 @@ const EntityPanel: React.FC<Props> = ({
         event.key === "Enter"
       ) {
         event.preventDefault();
-        void run(primary);
+        submit();
       }
     };
     document.addEventListener("keydown", handleKeyDown, true);
     return () => document.removeEventListener("keydown", handleKeyDown, true);
-  }, [backToForm, opened, primary, requestClose, run, secret, view]);
+  }, [backToForm, opened, requestClose, secret, submit, view]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void run(primary);
+    submit();
   };
 
   let primaryLabel: ReactNode;
@@ -242,10 +252,10 @@ const EntityPanel: React.FC<Props> = ({
     primaryLabel = t("close");
     primaryOnClick = onClose;
   } else if (view === "form") {
-    primaryLabel = primary.label;
+    primaryLabel = primary?.label;
     primaryType = "submit";
-    primaryDisabled = primary.disabled === true;
-    primaryLoading = pending || primary.loading === true;
+    primaryDisabled = saveDisabled;
+    primaryLoading = pending || primary?.loading === true;
   } else if (view === "delete") {
     const confirmation = selectedDestructive?.confirmation;
     primaryLabel =
@@ -403,9 +413,9 @@ const EntityPanel: React.FC<Props> = ({
                     variant="default"
                     onClick={requestClose}
                   >
-                    {t("cancel")}
+                    {primary ? t("cancel") : t("close")}
                   </Button>
-                  {primaryButton}
+                  {primary && primaryButton}
                 </div>
               </div>
             </form>

@@ -279,6 +279,7 @@ const OAuthClientPanel: React.FC<Props> = ({
       opened={opened}
       title={oauthClient?.name ?? t("newOAuthClient")}
       onClose={requestClose}
+      creating={!oauthClient}
       dirty={form.isDirty()}
       tabs={[details, endpoints, attributes]}
       primary={{

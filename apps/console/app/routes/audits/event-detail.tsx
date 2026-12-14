@@ -98,7 +98,6 @@ const OutboxEventDetail: React.FC<Props> = ({
       title={t("outboxEventDetail")}
       size="xl"
       tabs={tabs}
-      primary={{ label: t("close"), onClick: onClose }}
     />
   );
 };

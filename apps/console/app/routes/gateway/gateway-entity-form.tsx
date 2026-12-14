@@ -61,6 +61,7 @@ const GatewayEntityForm: React.FC<Props> = ({
           : `${sectionLabel}: ${initialName}`
       }
       onClose={onClose}
+      creating={creating}
       dirty={dirty}
       tabs={
         editor && [
@@ -79,12 +80,7 @@ const GatewayEntityForm: React.FC<Props> = ({
           },
         ]
       }
-      // An untouched object has nothing to apply; a new one always does.
-      primary={{
-        label: t("applyToDraft"),
-        disabled: !creating && !dirty,
-        onClick: apply,
-      }}
+      primary={{ label: t("applyToDraft"), onClick: apply }}
       destructive={
         creating
           ? undefined

@@ -134,6 +134,7 @@ const OrganizationPanel: React.FC<Props> = ({
       opened={opened}
       title={organization?.name ?? t("newOrganization")}
       onClose={onClose}
+      creating={!organization}
       dirty={form.isDirty()}
       tabs={[details, attributes]}
       primary={{
