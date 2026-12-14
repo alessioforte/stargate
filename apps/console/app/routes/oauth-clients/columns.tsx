@@ -9,7 +9,7 @@ import {
   getOAuthTokenEndpointAuthMethodLabel,
 } from "./options";
 
-export const columns = (language: string): ColumnDef<OAuthClient>[] => [
+export const createColumns = (language: string): ColumnDef<OAuthClient>[] => [
   {
     accessorKey: "clientId",
     header: () => getTranslation("clientId").toLowerCase(),

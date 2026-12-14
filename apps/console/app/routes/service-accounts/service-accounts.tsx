@@ -7,7 +7,7 @@ import { Page, Panel, Table, SearchInput } from "@/components";
 import { useTranslations } from "@/i18n";
 import type { ServiceAccount } from "@/services/types";
 import useStore from "@/store";
-import { columns } from "./columns";
+import { createColumns } from "./columns";
 import ServiceAccountPanel from "./service-account-panel";
 
 const ServiceAccountsPage = () => {
@@ -22,7 +22,7 @@ const ServiceAccountsPage = () => {
   } = useStore();
   const t = useTranslations();
   const language = useStore((state) => state.language);
-  const tableColumns = useMemo(() => columns(language), [language]);
+  const tableColumns = useMemo(() => createColumns(language), [language]);
 
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedServiceAccount, setSelectedServiceAccount] =

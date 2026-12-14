@@ -31,7 +31,7 @@ const AUTHENTICATION_METHOD_LABELS: Record<string, string> = {
   mfa: "amrMultiFactor",
 };
 
-export const columns = (language: string): ColumnDef<AdminSession>[] => [
+export const createColumns = (language: string): ColumnDef<AdminSession>[] => [
   {
     accessorKey: "current",
     header: () => getTranslation("status").toLowerCase(),

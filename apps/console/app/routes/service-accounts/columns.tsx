@@ -4,7 +4,9 @@ import { type ServiceAccount } from "@/services/types";
 import { createDetailsColumn } from "@/components";
 import { formatDate } from "@/lib/format-date";
 
-export const columns = (language: string): ColumnDef<ServiceAccount>[] => [
+export const createColumns = (
+  language: string,
+): ColumnDef<ServiceAccount>[] => [
   {
     accessorKey: "id",
   },

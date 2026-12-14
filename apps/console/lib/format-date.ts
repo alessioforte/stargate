@@ -8,13 +8,13 @@ const locales: Record<string, Locale> = {
   it,
 };
 
-const localeOf = (lang?: string) =>
-  locales[lang === "en-US" ? "enUS" : (lang ?? "it")] ?? enUS;
+const localeOf = (lang: string) =>
+  locales[lang === "en-US" ? "enUS" : lang] ?? enUS;
 
 export const formatDate = (
   date: Date | string | number,
-  mask?: string | null,
-  lang?: string,
+  mask: string | null,
+  lang: string,
 ) => {
   if (!date) return "";
   const d = new Date(date);

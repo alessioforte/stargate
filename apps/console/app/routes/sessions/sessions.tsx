@@ -5,7 +5,7 @@ import { useTranslations } from "@/i18n";
 import type { AdminSession, ListAdminSessionsQuery } from "@/services/types";
 import useStore from "@/store";
 import { usePolling } from "@/hooks";
-import { columns } from "./columns";
+import { createColumns } from "./columns";
 
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -120,7 +120,7 @@ export default function SessionsPage() {
             hasNextPage: nextCursor !== null,
           }}
           onPaginationChange={changePage}
-          columns={columns(language)}
+          columns={createColumns(language)}
           data={adminSessions.data?.data ?? []}
           empty={adminSessions.data?.data?.length === 0}
           meta={{

@@ -5,7 +5,7 @@ import { getTranslation } from "@/i18n";
 import { createDetailsColumn } from "@/components";
 import { formatDate } from "@/lib/format-date";
 
-export const columns = (language: string): ColumnDef<AdminKey>[] => [
+export const createColumns = (language: string): ColumnDef<AdminKey>[] => [
   {
     accessorKey: "id",
   },
