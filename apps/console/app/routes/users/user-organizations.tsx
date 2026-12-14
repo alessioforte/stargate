@@ -3,6 +3,7 @@ import {
   ActionIcon,
   Autocomplete,
   Badge,
+  Button,
   Group,
   Loader,
   Stack,
@@ -20,6 +21,7 @@ import { useTranslations } from "@/i18n";
 import useStore from "@/store";
 import { AsyncSearchSelect } from "@/components";
 import type { AsyncSearchSelectOption } from "@/components/async-search-select/async-search-select";
+import { formatDate } from "@/lib/format-date";
 import {
   MEMBERSHIP_ROLE_SUGGESTIONS,
   membershipRoleError,
@@ -49,14 +51,38 @@ function InlineEditor({
   onCancel,
   children,
 }: InlineEditorProps) {
+  const t = useTranslations();
+
+  // The panel is one form: Enter in these fields confirms the membership
+  // instead of saving the user.
+  const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (
+      event.key !== "Enter" ||
+      event.metaKey ||
+      event.ctrlKey ||
+      // An open list takes Enter to pick its option.
+      event.nativeEvent.defaultPrevented ||
+      !(event.target instanceof HTMLInputElement)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (!disabled) onSave();
+  };
+
   return (
-    <Group gap="xs" wrap="nowrap" align="flex-end">
+    <Group gap="xs" wrap="nowrap" align="flex-end" onKeyDown={handleKeyDown}>
       {children}
       <Group gap={5}>
-        <ActionIcon color="gray" onClick={onCancel}>
+        <ActionIcon color="gray" aria-label={t("cancel")} onClick={onCancel}>
           <AiOutlineClose />
         </ActionIcon>
-        <ActionIcon color="green" disabled={disabled} onClick={onSave}>
+        <ActionIcon
+          color="green"
+          aria-label={t("confirm")}
+          disabled={disabled}
+          onClick={onSave}
+        >
           <AiOutlineCheck />
         </ActionIcon>
       </Group>
@@ -71,6 +97,7 @@ interface Props {
 const UserOrganizations: React.FC<Props> = ({ userId }) => {
   const t = useTranslations();
   const {
+    language,
     userOrganizations,
     getUserOrganizations,
     upsertUserOrganization,
@@ -81,6 +108,7 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
   const [newRole, setNewRole] = useState<string>(DEFAULT_ROLE);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingRole, setEditingRole] = useState<string>("");
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const [roleError, setRoleError] = useState<RoleError | null>(null);
   const [isAdding, setIsAdding] = useState(false);
 
@@ -116,9 +144,7 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
   };
 
   const handleRemove = async (orgId: string) => {
-    // Removal also revokes the user's org-bound API keys and kills their
-    // sessions acting in this org.
-    await removeUserOrganization(userId, orgId);
+    if (await removeUserOrganization(userId, orgId)) setRemovingId(null);
   };
 
   const fetchOrganizations = useCallback(
@@ -131,133 +157,153 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
   );
 
   return (
-    <Stack p="sm" gap="sm">
-      <Group justify="space-between" align="center">
-        <Text size="sm" fw={700}>
-          {t("organizations")}
-        </Text>
-        <ActionIcon
-          onClick={() => {
-            setIsAdding((v) => !v);
-            setRoleError(null);
-          }}
-        >
-          <AiOutlinePlus />
-        </ActionIcon>
-      </Group>
+    <Stack gap="md">
+      <Text size="xs" c="dimmed">
+        {t("membershipChangesApplyImmediately")}
+      </Text>
 
       {memberships === null ? (
         <Group justify="center" p="sm">
           <Loader size="sm" />
         </Group>
       ) : memberships.length === 0 ? (
-        <Text size="sm" c="dimmed">
-          {t("noOrganizations")}
-        </Text>
+        <Text c="dimmed">{t("noOrganizations")}</Text>
       ) : (
         <Stack gap="xs">
-          {memberships.map((membership) => (
-            <Group
-              key={membership.id}
-              justify="space-between"
-              align="center"
-              wrap="nowrap"
-            >
-              <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
-                <Text size="sm" truncate>
-                  {membership.name}
+          {memberships.map((membership) =>
+            removingId === membership.id ? (
+              <Stack key={membership.id} gap="xs">
+                <Text>
+                  {t("confirmRemoveFromOrganization", {
+                    name: membership.name,
+                  })}
                 </Text>
-                <Text size="xs" c="dimmed">
-                  {t("memberSince")}{" "}
-                  {new Date(membership.memberSince).toLocaleDateString()}
-                </Text>
+                <Group justify="flex-end" gap="xs">
+                  <Button
+                    autoFocus
+                    variant="default"
+                    onClick={() => setRemovingId(null)}
+                  >
+                    {t("cancel")}
+                  </Button>
+                  <Button
+                    color="red"
+                    loading={saving}
+                    onClick={() => void handleRemove(membership.id)}
+                  >
+                    {t("removeFromOrganization")}
+                  </Button>
+                </Group>
               </Stack>
-              {editingId === membership.id && (
-                <InlineEditor
-                  disabled={saving}
-                  onSave={async () => {
-                    const error = membershipRoleError(editingRole, t);
-                    if (error) {
-                      setRoleError({ field: "edit", message: error });
-                      return;
-                    }
-                    if (
-                      normalizeMembershipRole(editingRole) !== membership.role
-                    ) {
-                      if (
-                        !(await upsertMembership(membership.id, editingRole))
-                      ) {
+            ) : (
+              <Group
+                key={membership.id}
+                justify="space-between"
+                align="center"
+                wrap="nowrap"
+              >
+                <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+                  <Text truncate>{membership.name}</Text>
+                  <Text size="xs" c="dimmed">
+                    {t("memberSince")}{" "}
+                    {formatDate(
+                      membership.memberSince,
+                      "dd MMM yyyy",
+                      language,
+                    )}
+                  </Text>
+                </Stack>
+                {editingId === membership.id && (
+                  <InlineEditor
+                    disabled={saving}
+                    onSave={async () => {
+                      const error = membershipRoleError(editingRole, t);
+                      if (error) {
+                        setRoleError({ field: "edit", message: error });
                         return;
                       }
-                    }
-                    setEditingId(null);
-                    setRoleError(null);
-                  }}
-                  onCancel={() => {
-                    setEditingId(null);
-                    setRoleError(null);
-                  }}
-                >
-                  <Autocomplete
-                    size="xs"
-                    w={140}
-                    variant="filled"
-                    disabled={saving}
-                    data={MEMBERSHIP_ROLE_SUGGESTIONS}
-                    filter={membershipRoleFilter}
-                    value={editingRole}
-                    error={
-                      roleError?.field === "edit"
-                        ? roleError.message
-                        : undefined
-                    }
-                    onChange={(role) => {
-                      setEditingRole(role);
+                      if (
+                        normalizeMembershipRole(editingRole) !== membership.role
+                      ) {
+                        if (
+                          !(await upsertMembership(membership.id, editingRole))
+                        ) {
+                          return;
+                        }
+                      }
+                      setEditingId(null);
                       setRoleError(null);
                     }}
-                  />
-                </InlineEditor>
-              )}
-              {editingId !== membership.id && (
-                <>
-                  <Badge color="teal" size="lg">
-                    {membership.role}
-                  </Badge>
-                  <Group gap={5}>
-                    <ActionIcon
-                      variant="light"
-                      color="blue"
+                    onCancel={() => {
+                      setEditingId(null);
+                      setRoleError(null);
+                    }}
+                  >
+                    <Autocomplete
+                      w={140}
+                      variant="filled"
+                      aria-label={t("role")}
                       disabled={saving}
-                      onClick={() => {
-                        setEditingId(membership.id);
-                        setEditingRole(membership.role);
+                      data={MEMBERSHIP_ROLE_SUGGESTIONS}
+                      filter={membershipRoleFilter}
+                      value={editingRole}
+                      error={
+                        roleError?.field === "edit"
+                          ? roleError.message
+                          : undefined
+                      }
+                      onChange={(role) => {
+                        setEditingRole(role);
                         setRoleError(null);
                       }}
-                    >
-                      <FiEdit2 />
-                    </ActionIcon>
-                    <Tooltip
-                      label={t("removeFromOrganization")}
-                      position="left"
-                    >
+                    />
+                  </InlineEditor>
+                )}
+                {editingId !== membership.id && (
+                  <>
+                    <Badge color="teal">{membership.role}</Badge>
+                    <Group gap={5}>
                       <ActionIcon
-                        color="red"
                         variant="light"
+                        color="blue"
+                        aria-label={t("editRole")}
                         disabled={saving}
-                        onClick={() => handleRemove(membership.id)}
+                        onClick={() => {
+                          setRemovingId(null);
+                          setEditingId(membership.id);
+                          setEditingRole(membership.role);
+                          setRoleError(null);
+                        }}
                       >
-                        <AiOutlineDelete />
+                        <FiEdit2 />
                       </ActionIcon>
-                    </Tooltip>
-                  </Group>
-                </>
-              )}
-            </Group>
-          ))}
+                      <Tooltip
+                        label={t("removeFromOrganization")}
+                        position="left"
+                      >
+                        <ActionIcon
+                          color="red"
+                          variant="light"
+                          aria-label={t("removeFromOrganization")}
+                          disabled={saving}
+                          onClick={() => {
+                            setEditingId(null);
+                            setRemovingId(membership.id);
+                          }}
+                        >
+                          <AiOutlineDelete />
+                        </ActionIcon>
+                      </Tooltip>
+                    </Group>
+                  </>
+                )}
+              </Group>
+            ),
+          )}
         </Stack>
       )}
 
-      {isAdding && (
+      {isAdding ? (
         <InlineEditor
           disabled={saving || !newOrgId}
           onSave={async () => {
@@ -274,7 +320,6 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
         >
           <div style={{ flex: 1 }}>
             <AsyncSearchSelect
-              size="xs"
               label={t("organization")}
               placeholder={t("selectOrganization")}
               fetchFn={fetchOrganizations}
@@ -283,7 +328,6 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
             />
           </div>
           <Autocomplete
-            size="xs"
             w={140}
             variant="filled"
             label={t("role")}
@@ -297,6 +341,19 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
             }}
           />
         </InlineEditor>
+      ) : (
+        <Group>
+          <Button
+            variant="light"
+            leftSection={<AiOutlinePlus />}
+            onClick={() => {
+              setIsAdding(true);
+              setRoleError(null);
+            }}
+          >
+            {t("addToOrganization")}
+          </Button>
+        </Group>
       )}
     </Stack>
   );

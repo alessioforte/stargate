@@ -24,36 +24,69 @@ import {
 } from "./options";
 
 interface Props {
-  disabled?: boolean;
+  clientIdReadOnly?: boolean;
   form: UseFormReturnType<OAuthClientFormValues>;
-  includeClientId?: boolean;
+  section: "details" | "endpoints";
 }
 
 const OAuthClientFormFields: React.FC<Props> = ({
-  disabled = false,
+  clientIdReadOnly = false,
   form,
-  includeClientId = false,
+  section,
 }) => {
   const t = useTranslations();
 
-  return (
-    <Stack p="sm">
-      {includeClientId && (
-        <TextInput
-          readOnly={disabled}
+  if (section === "endpoints") {
+    return (
+      <Stack gap="md">
+        <TagsInput
           variant="filled"
-          label={t("clientId")}
-          {...form.getInputProps("clientId")}
+          label={t("redirectUris")}
+          {...form.getInputProps("redirectUris")}
         />
-      )}
+        <TagsInput
+          variant="filled"
+          label={t("postLogoutRedirectUris")}
+          description={t("postLogoutRedirectUrisDescription")}
+          {...form.getInputProps("postLogoutRedirectUris")}
+        />
+        <TextInput
+          variant="filled"
+          label={t("backchannelLogoutUri")}
+          description={t("backchannelLogoutUriDescription")}
+          {...form.getInputProps("backchannelLogoutUri")}
+        />
+        <Checkbox
+          label={t("backchannelLogoutSessionRequired")}
+          description={t("backchannelLogoutSessionRequiredDescription")}
+          {...form.getInputProps("backchannelLogoutSessionRequired", {
+            type: "checkbox",
+          })}
+        />
+        <TextInput
+          variant="filled"
+          label={t("initiateLoginUri")}
+          description={t("initiateLoginUriDescription")}
+          {...form.getInputProps("initiateLoginUri")}
+        />
+      </Stack>
+    );
+  }
+
+  return (
+    <Stack gap="md">
       <TextInput
-        readOnly={disabled}
+        readOnly={clientIdReadOnly}
+        variant="filled"
+        label={t("clientId")}
+        {...form.getInputProps("clientId")}
+      />
+      <TextInput
         variant="filled"
         label={t("name")}
         {...form.getInputProps("name")}
       />
       <Textarea
-        readOnly={disabled}
         autosize
         minRows={3}
         variant="filled"
@@ -61,7 +94,6 @@ const OAuthClientFormFields: React.FC<Props> = ({
         {...form.getInputProps("description")}
       />
       <Select
-        disabled={disabled}
         allowDeselect={false}
         variant="filled"
         label={t("tokenEndpointAuthMethod")}
@@ -75,17 +107,17 @@ const OAuthClientFormFields: React.FC<Props> = ({
         OAuthTokenEndpointAuthMethod.PrivateKeyJwt && (
         <>
           <Textarea
-            readOnly={disabled}
             autosize
             minRows={4}
             variant="filled"
             label={t("jwks")}
             description={t("jwksDescription")}
-            styles={{ input: { fontFamily: "monospace" } }}
+            styles={{
+              input: { fontFamily: "var(--mantine-font-family-monospace)" },
+            }}
             {...form.getInputProps("jwks")}
           />
           <TextInput
-            readOnly={disabled}
             variant="filled"
             label={t("jwksUri")}
             description={t("jwksUriDescription")}
@@ -101,11 +133,10 @@ const OAuthClientFormFields: React.FC<Props> = ({
           form.setFieldValue("grantTypes", value as OAuthGrantType[]);
         }}
       >
-        <Stack mt="xs" gap="xs">
+        <Stack gap="xs">
           {oauthGrantTypeValues.map((grantType) => (
             <Checkbox
               key={grantType}
-              disabled={disabled}
               value={grantType}
               label={t(oauthGrantTypeTranslationKeys[grantType])}
             />
@@ -120,11 +151,10 @@ const OAuthClientFormFields: React.FC<Props> = ({
           form.setFieldValue("responseTypes", value as OAuthResponseType[]);
         }}
       >
-        <Stack mt="xs" gap="xs">
+        <Stack gap="xs">
           {oauthResponseTypeValues.map((responseType) => (
             <Checkbox
               key={responseType}
-              disabled={disabled}
               value={responseType}
               label={t(oauthResponseTypeTranslationKeys[responseType])}
             />
@@ -132,48 +162,11 @@ const OAuthClientFormFields: React.FC<Props> = ({
         </Stack>
       </Checkbox.Group>
       <TagsInput
-        disabled={disabled}
-        variant="filled"
-        label={t("redirectUris")}
-        {...form.getInputProps("redirectUris")}
-      />
-      <TagsInput
-        disabled={disabled}
-        variant="filled"
-        label={t("postLogoutRedirectUris")}
-        description={t("postLogoutRedirectUrisDescription")}
-        {...form.getInputProps("postLogoutRedirectUris")}
-      />
-      <TextInput
-        readOnly={disabled}
-        variant="filled"
-        label={t("backchannelLogoutUri")}
-        description={t("backchannelLogoutUriDescription")}
-        {...form.getInputProps("backchannelLogoutUri")}
-      />
-      <Checkbox
-        disabled={disabled}
-        label={t("backchannelLogoutSessionRequired")}
-        description={t("backchannelLogoutSessionRequiredDescription")}
-        {...form.getInputProps("backchannelLogoutSessionRequired", {
-          type: "checkbox",
-        })}
-      />
-      <TextInput
-        readOnly={disabled}
-        variant="filled"
-        label={t("initiateLoginUri")}
-        description={t("initiateLoginUriDescription")}
-        {...form.getInputProps("initiateLoginUri")}
-      />
-      <TagsInput
-        disabled={disabled}
         variant="filled"
         label={t("scopes")}
         {...form.getInputProps("scopes")}
       />
       <TagsInput
-        disabled={disabled}
         variant="filled"
         label={t("audiences")}
         {...form.getInputProps("audiences")}

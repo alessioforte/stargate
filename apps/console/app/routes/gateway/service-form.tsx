@@ -1,30 +1,24 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
-  ActionIcon,
-  Box,
   Divider,
-  Group,
   NumberInput,
   Select,
-  Stack,
   Text,
   Textarea,
   TextInput,
-  Tooltip,
 } from "@mantine/core";
-import { FaPlus } from "react-icons/fa6";
-import { IoCloseSharp } from "react-icons/io5";
 import { CodeBox } from "@/components";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
 import { isRecord, stringifyJson, type JsonRecord } from "./config-utils";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
-  getObjectNameErrorKey,
   nameOptions,
   positiveInteger,
+  type BuildResult,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
+import { FieldRow, FieldRows } from "./field-rows";
 import HeaderValueRows, { type HeaderValueRow } from "./header-value-rows";
 import {
   isServiceKind,
@@ -33,6 +27,7 @@ import {
   type ResponseBodyKind,
   type ServiceKind,
 } from "./schema-options";
+import { useObjectForm } from "./use-object-form";
 
 interface Props extends GatewayNamedFormProps {
   serviceNames: string[];
@@ -81,11 +76,6 @@ interface FormValues {
 interface BuildContext {
   serviceNames: string[];
   upstreamNames: string[];
-}
-
-interface BuildResult {
-  errorKey: string | null;
-  value: JsonValue | null;
 }
 
 const weightedMax = 65_535;
@@ -477,45 +467,28 @@ function formValuesToService(
   }
 }
 
-const ServiceForm: React.FC<Props> = ({
-  canDelete,
-  existingNames,
-  selectedName,
-  selectedValue,
-  serviceNames,
-  upstreamNames,
-  onApply,
-  onDelete,
-}) => {
+const ServiceForm: React.FC<Props> = (props) => {
+  const { selectedName, serviceNames, upstreamNames } = props;
   const t = useTranslations();
-  const [values, setValues] = useState<FormValues>(() =>
-    serviceToFormValues(selectedName, selectedValue),
+  const availableServiceNames = useMemo(
+    () => serviceNames.filter((name) => name !== selectedName),
+    [selectedName, serviceNames],
   );
-  const [error, setError] = useState<string | null>(null);
+  const form = useObjectForm(props, serviceToFormValues, (values) =>
+    formValuesToService(values, {
+      serviceNames: availableServiceNames,
+      upstreamNames,
+    }),
+  );
+  const { values, setField, setValues } = form;
   const upstreamOptions = useMemo(
     () => nameOptions(upstreamNames),
     [upstreamNames],
   );
   const serviceOptions = useMemo(
-    () => nameOptions(serviceNames.filter((name) => name !== selectedName)),
-    [selectedName, serviceNames],
+    () => nameOptions(availableServiceNames),
+    [availableServiceNames],
   );
-  const availableServiceNames = useMemo(
-    () => serviceNames.filter((name) => name !== selectedName),
-    [selectedName, serviceNames],
-  );
-
-  useEffect(() => {
-    setValues(serviceToFormValues(selectedName, selectedValue));
-    setError(null);
-  }, [selectedName, selectedValue]);
-
-  const setField = <Key extends keyof FormValues>(
-    key: Key,
-    value: FormValues[Key],
-  ) => {
-    setValues((current) => ({ ...current, [key]: value }));
-  };
 
   const updateWeightedService = (
     id: string,
@@ -602,154 +575,108 @@ const ServiceForm: React.FC<Props> = ({
     }));
   };
 
-  const handleApply = () => {
-    const trimmedName = values.name.trim();
-    const nameErrorKey = getObjectNameErrorKey(
-      trimmedName,
-      selectedName,
-      existingNames,
-    );
-    if (nameErrorKey) {
-      setError(t(nameErrorKey));
-      return;
-    }
-
-    const result = formValuesToService(values, {
-      serviceNames: availableServiceNames,
-      upstreamNames,
-    });
-    if (!result.value) {
-      setError(t(result.errorKey ?? "invalidServiceConfig"));
-      return;
-    }
-
-    setError(null);
-    onApply(selectedName, trimmedName, result.value);
-  };
+  const jsonBody =
+    values.kind === "direct_response" && values.bodyKind === "json";
 
   return (
     <GatewayEntityForm
-      canDelete={canDelete}
-      error={error}
-      selectedName={selectedName}
-      onApply={handleApply}
-      onDelete={onDelete}
+      form={form}
+      panel={props}
+      editor={
+        jsonBody
+          ? {
+              label: t("responseBody"),
+              errorKey: "invalidJson",
+              content: (
+                <CodeBox
+                  value={values.bodyJson}
+                  onChange={(value) => setField("bodyJson", value)}
+                />
+              ),
+            }
+          : undefined
+      }
     >
-      <Stack p="xs" gap="xs">
-        <TextInput
-          variant="filled"
-          label={t("name")}
-          value={values.name}
-          onChange={(event) => setField("name", event.currentTarget.value)}
-        />
-        <Select
-          allowDeselect={false}
-          variant="filled"
-          label={t("kind")}
-          data={serviceKindOptions}
-          value={values.kind}
-          onChange={(value) =>
-            setField("kind", (value ?? values.kind) as ServiceKind)
-          }
-        />
-      </Stack>
+      <TextInput
+        variant="filled"
+        label={t("name")}
+        value={values.name}
+        onChange={(event) => setField("name", event.currentTarget.value)}
+      />
+      <Select
+        id="gateway-service-kind"
+        allowDeselect={false}
+        variant="filled"
+        label={t("kind")}
+        data={serviceKindOptions}
+        value={values.kind}
+        onChange={(value) =>
+          setField("kind", (value ?? values.kind) as ServiceKind)
+        }
+      />
 
-      <Divider size={3} />
+      <Divider />
 
       {values.kind === "load_balancer" && (
-        <Stack p="xs" gap="xs">
-          <Select
-            searchable
-            variant="filled"
-            label={t("upstream")}
-            placeholder={t("selectUpstream")}
-            data={upstreamOptions}
-            value={values.upstream || null}
-            onChange={(value) => setField("upstream", value ?? "")}
-          />
-        </Stack>
+        <Select
+          searchable
+          variant="filled"
+          label={t("upstream")}
+          placeholder={t("selectUpstream")}
+          data={upstreamOptions}
+          value={values.upstream || null}
+          onChange={(value) => setField("upstream", value ?? "")}
+        />
       )}
 
       {values.kind === "weighted" && (
-        <Stack p="xs" gap="xs">
-          <Group justify="space-between">
-            <Text fw={700}>{t("weightedServices")}</Text>
-            <Tooltip label={t("addService")} position="left" offset={10}>
-              <ActionIcon
-                size="sm"
-                onClick={() =>
-                  setField("weightedServices", [
-                    ...values.weightedServices,
-                    createWeightedService(),
-                  ])
-                }
-              >
-                <FaPlus />
-              </ActionIcon>
-            </Tooltip>
-          </Group>
+        <FieldRows
+          addLabel={t("addService")}
+          title={t("weightedServices")}
+          onAdd={() =>
+            setField("weightedServices", [
+              ...values.weightedServices,
+              createWeightedService(),
+            ])
+          }
+        >
           {values.weightedServices.map((service) => (
-            <Box
+            <FieldRow
               key={service.id}
-              p="xs"
-              style={{
-                border: "1px solid var(--mantine-color-default-border)",
-                borderRadius: 6,
-              }}
+              removeDisabled={values.weightedServices.length === 1}
+              onRemove={() => removeWeightedService(service.id)}
             >
-              <Group align="center" wrap="nowrap">
-                <Group
-                  justify="space-between"
-                  wrap="nowrap"
-                  style={{ flex: 1 }}
-                >
-                  <Select
-                    size="xs"
-                    searchable
-                    variant="filled"
-                    style={{ flex: 1 }}
-                    label={t("service")}
-                    data={serviceOptions}
-                    value={service.name || null}
-                    onChange={(name) =>
-                      updateWeightedService(service.id, { name: name ?? "" })
-                    }
-                  />
-                  <NumberInput
-                    size="xs"
-                    step={1}
-                    min={1}
-                    max={weightedMax}
-                    style={{ maxWidth: 80 }}
-                    allowDecimal={false}
-                    variant="filled"
-                    label={t("weight")}
-                    value={service.weight}
-                    onChange={(weight) =>
-                      updateWeightedService(service.id, { weight })
-                    }
-                  />
-                </Group>
-                <Tooltip label={t("delete")} position="left">
-                  <ActionIcon
-                    type="button"
-                    mt={25}
-                    color="red"
-                    variant="transparent"
-                    disabled={values.weightedServices.length === 1}
-                    onClick={() => removeWeightedService(service.id)}
-                  >
-                    <IoCloseSharp />
-                  </ActionIcon>
-                </Tooltip>
-              </Group>
-            </Box>
+              <Select
+                searchable
+                variant="filled"
+                style={{ flex: 1 }}
+                label={t("service")}
+                data={serviceOptions}
+                value={service.name || null}
+                onChange={(name) =>
+                  updateWeightedService(service.id, { name: name ?? "" })
+                }
+              />
+              <NumberInput
+                step={1}
+                min={1}
+                max={weightedMax}
+                w={80}
+                allowDecimal={false}
+                variant="filled"
+                label={t("weight")}
+                value={service.weight}
+                onChange={(weight) =>
+                  updateWeightedService(service.id, { weight })
+                }
+              />
+            </FieldRow>
           ))}
-        </Stack>
+        </FieldRows>
       )}
 
       {values.kind === "mirror" && (
-        <Stack p="xs" gap="xs">
+        <>
           <Select
             searchable
             variant="filled"
@@ -758,117 +685,73 @@ const ServiceForm: React.FC<Props> = ({
             value={values.mirrorService || null}
             onChange={(service) => setField("mirrorService", service ?? "")}
           />
-          <Group mt="md" justify="space-between">
-            <Text fw={700}>{t("mirrorServices")}</Text>
-
-            <Tooltip label={t("addMirror")} position="left" offset={10}>
-              <ActionIcon
-                size="sm"
-                onClick={() =>
-                  setField("mirrors", [
-                    ...values.mirrors,
-                    createMirrorService(),
-                  ])
-                }
+          <FieldRows
+            addLabel={t("addMirror")}
+            title={t("mirrorServices")}
+            onAdd={() =>
+              setField("mirrors", [...values.mirrors, createMirrorService()])
+            }
+          >
+            {values.mirrors.map((mirror) => (
+              <FieldRow
+                key={mirror.id}
+                removeDisabled={values.mirrors.length === 1}
+                onRemove={() => removeMirror(mirror.id)}
               >
-                <FaPlus />
-              </ActionIcon>
-            </Tooltip>
-          </Group>
-          {values.mirrors.map((mirror) => (
-            <Box
-              key={mirror.id}
-              p="xs"
-              style={{
-                border: "1px solid var(--mantine-color-default-border)",
-                borderRadius: 6,
-              }}
-            >
-              <Group align="center" wrap="nowrap">
-                <Group
-                  justify="space-between"
-                  wrap="nowrap"
+                <Select
+                  searchable
                   style={{ flex: 1 }}
-                >
-                  <Select
-                    size="xs"
-                    searchable
-                    style={{ flex: 1 }}
-                    variant="filled"
-                    label={t("service")}
-                    data={serviceOptions}
-                    value={mirror.service || null}
-                    onChange={(service) =>
-                      updateMirror(mirror.id, { service: service ?? "" })
-                    }
-                  />
-                  <NumberInput
-                    min={1}
-                    max={100}
-                    step={1}
-                    size="xs"
-                    style={{ maxWidth: 80 }}
-                    allowDecimal={false}
-                    variant="filled"
-                    label={t("percent")}
-                    value={mirror.percent}
-                    onChange={(percent) => updateMirror(mirror.id, { percent })}
-                  />
-                </Group>
-                <Tooltip label={t("delete")}>
-                  <ActionIcon
-                    type="button"
-                    mt={25}
-                    color="red"
-                    variant="transparent"
-                    disabled={values.mirrors.length === 1}
-                    onClick={() => removeMirror(mirror.id)}
-                  >
-                    <IoCloseSharp />
-                  </ActionIcon>
-                </Tooltip>
-              </Group>
-            </Box>
-          ))}
-        </Stack>
+                  variant="filled"
+                  label={t("service")}
+                  data={serviceOptions}
+                  value={mirror.service || null}
+                  onChange={(service) =>
+                    updateMirror(mirror.id, { service: service ?? "" })
+                  }
+                />
+                <NumberInput
+                  min={1}
+                  max={100}
+                  step={1}
+                  w={80}
+                  allowDecimal={false}
+                  variant="filled"
+                  label={t("percent")}
+                  value={mirror.percent}
+                  onChange={(percent) => updateMirror(mirror.id, { percent })}
+                />
+              </FieldRow>
+            ))}
+          </FieldRows>
+        </>
       )}
 
       {values.kind === "failover" && (
         <>
-          <Stack p="xs" gap="xs">
-            <Text size="sm" c="dimmed">
-              {t("failoverReplayDescription")}
-            </Text>
-            <Select
-              searchable
-              variant="filled"
-              label={t("primaryService")}
-              data={serviceOptions}
-              value={values.failoverService || null}
-              onChange={(service) => setField("failoverService", service ?? "")}
-            />
-            <Group mt="md" justify="space-between">
-              <Text fw={700}>{t("failoverServices")}</Text>
-
-              <Tooltip label={t("addFailover")} position="left" offset={10}>
-                <ActionIcon
-                  size="sm"
-                  onClick={() =>
-                    setField("failovers", [
-                      ...values.failovers,
-                      createFailover(),
-                    ])
-                  }
-                >
-                  <FaPlus />
-                </ActionIcon>
-              </Tooltip>
-            </Group>
+          <Text c="dimmed">{t("failoverReplayDescription")}</Text>
+          <Select
+            searchable
+            variant="filled"
+            label={t("primaryService")}
+            data={serviceOptions}
+            value={values.failoverService || null}
+            onChange={(service) => setField("failoverService", service ?? "")}
+          />
+          <FieldRows
+            addLabel={t("addFailover")}
+            title={t("failoverServices")}
+            onAdd={() =>
+              setField("failovers", [...values.failovers, createFailover()])
+            }
+          >
             {values.failovers.map((failover) => (
-              <Group key={failover.id} align="center" wrap="nowrap">
+              <FieldRow
+                key={failover.id}
+                removeDisabled={values.failovers.length === 1}
+                onRemove={() => removeFailover(failover.id)}
+              >
                 <Select
                   searchable
-                  size="xs"
                   variant="filled"
                   label={t("service")}
                   data={serviceOptions}
@@ -878,51 +761,31 @@ const ServiceForm: React.FC<Props> = ({
                   }
                   style={{ flex: 1 }}
                 />
-                <Tooltip label={t("delete")}>
-                  <ActionIcon
-                    type="button"
-                    mt={25}
-                    color="red"
-                    variant="transparent"
-                    disabled={values.failovers.length === 1}
-                    onClick={() => removeFailover(failover.id)}
-                  >
-                    <IoCloseSharp />
-                  </ActionIcon>
-                </Tooltip>
-              </Group>
+              </FieldRow>
             ))}
-          </Stack>
+          </FieldRows>
 
-          <Divider size={3} />
+          <Divider />
 
-          <Stack p="xs" gap="xs">
-            <Group justify="space-between">
-              <Text fw={700}>{t("failoverStatusCodes")}</Text>
-
-              <Tooltip label={t("addStatusCode")} position="left" offset={10}>
-                <ActionIcon
-                  size="sm"
-                  onClick={() =>
-                    setField("onStatus", [...values.onStatus, createStatus()])
-                  }
-                >
-                  <FaPlus />
-                </ActionIcon>
-              </Tooltip>
-            </Group>
+          <FieldRows
+            addLabel={t("addStatusCode")}
+            title={t("failoverStatusCodes")}
+            onAdd={() =>
+              setField("onStatus", [...values.onStatus, createStatus()])
+            }
+          >
             {values.onStatus.length === 0 && (
-              <Text size="sm" c="dimmed">
-                {t("allTransportErrors")}
-              </Text>
+              <Text c="dimmed">{t("allTransportErrors")}</Text>
             )}
             {values.onStatus.map((status) => (
-              <Group key={status.id} align="center" wrap="nowrap">
+              <FieldRow
+                key={status.id}
+                onRemove={() => removeStatus(status.id)}
+              >
                 <NumberInput
                   min={100}
                   max={599}
                   step={1}
-                  size="xs"
                   allowDecimal={false}
                   variant="filled"
                   label={t("statusCode")}
@@ -932,52 +795,39 @@ const ServiceForm: React.FC<Props> = ({
                   }
                   style={{ flex: 1 }}
                 />
-                <Tooltip label={t("delete")}>
-                  <ActionIcon
-                    type="button"
-                    mt={25}
-                    color="red"
-                    variant="transparent"
-                    onClick={() => removeStatus(status.id)}
-                  >
-                    <IoCloseSharp />
-                  </ActionIcon>
-                </Tooltip>
-              </Group>
+              </FieldRow>
             ))}
-          </Stack>
+          </FieldRows>
         </>
       )}
 
       {values.kind === "direct_response" && (
         <>
-          <Stack p="xs" gap="xs">
-            <NumberInput
-              min={100}
-              max={599}
-              step={1}
-              allowDecimal={false}
-              variant="filled"
-              label={t("statusCode")}
-              value={values.directStatus}
-              onChange={(status) => setField("directStatus", status)}
-            />
+          <NumberInput
+            min={100}
+            max={599}
+            step={1}
+            allowDecimal={false}
+            variant="filled"
+            label={t("statusCode")}
+            value={values.directStatus}
+            onChange={(status) => setField("directStatus", status)}
+          />
 
-            <HeaderValueRows
-              rows={values.headers}
-              titleKey="headers"
-              onAdd={() =>
-                setField("headers", [...values.headers, createHeader()])
-              }
-              onRemove={removeHeader}
-              onUpdate={updateHeader}
-            />
-          </Stack>
+          <HeaderValueRows
+            rows={values.headers}
+            titleKey="headers"
+            onAdd={() =>
+              setField("headers", [...values.headers, createHeader()])
+            }
+            onRemove={removeHeader}
+            onUpdate={updateHeader}
+          />
 
-          <Divider size={3} />
+          <Divider />
 
           <Select
-            p="xs"
+            id="gateway-service-body-kind"
             allowDeselect={false}
             variant="filled"
             label={t("responseBody")}
@@ -992,20 +842,14 @@ const ServiceForm: React.FC<Props> = ({
           />
           {values.bodyKind === "text" && (
             <Textarea
-              radius={0}
               autosize
               minRows={3}
               variant="filled"
+              aria-label={t("responseBody")}
               value={values.bodyText}
               onChange={(event) =>
                 setField("bodyText", event.currentTarget.value)
               }
-            />
-          )}
-          {values.bodyKind === "json" && (
-            <CodeBox
-              value={values.bodyJson}
-              onChange={(value) => setField("bodyJson", value)}
             />
           )}
         </>

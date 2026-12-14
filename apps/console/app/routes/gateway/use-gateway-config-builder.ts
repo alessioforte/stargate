@@ -17,17 +17,15 @@ import {
 import type { GatewayObjectRow } from "./gateway-table-utils";
 import { getGatewayObjectRows } from "./gateway-table-utils";
 
-export type DrawerMode = "create" | "edit";
-
 export function useGatewayConfigBuilder(
   savedConfig: Configuration | undefined,
 ) {
   const [selectedSectionKey, setSelectedSectionKey] = useState("routers");
   const [selectedName, setSelectedName] = useState("");
   const [draftObjectName, setDraftObjectName] = useState("");
-  const [drawerMode, setDrawerMode] = useState<DrawerMode>("edit");
+  const [creating, setCreating] = useState(false);
   const [draftConfig, setDraftConfig] = useState<JsonValue | null>(null);
-  const [drawerOpened, { open: openDrawer, close: closeDrawer }] =
+  const [panelOpened, { open: openEditor, close: closeEditor }] =
     useDisclosure(false);
 
   const selectedSection =
@@ -89,22 +87,15 @@ export function useGatewayConfigBuilder(
     }));
   }, []);
 
-  const closeEditor = useCallback(() => {
-    setDraftObjectName("");
-    setDrawerMode("edit");
-    closeDrawer();
-  }, [closeDrawer]);
-
   const createObject = useCallback(() => {
     const name = nextObjectName(selectedNames, `new-${selectedSection.key}`);
     setDraftObjectName(name);
-    setDrawerMode("create");
-    openDrawer();
-  }, [openDrawer, selectedNames, selectedSection.key]);
+    setCreating(true);
+    openEditor();
+  }, [openEditor, selectedNames, selectedSection.key]);
 
   const selectObject = useCallback((row: GatewayObjectRow | null) => {
-    setDraftObjectName("");
-    setDrawerMode("edit");
+    setCreating(false);
     setSelectedName(row?.name ?? "");
   }, []);
 
@@ -120,47 +111,37 @@ export function useGatewayConfigBuilder(
         ),
       );
       setSelectedName(nextName);
-      closeEditor();
+      setCreating(false);
     },
-    [closeEditor, selectedSection],
+    [selectedSection],
   );
 
   const deleteObject = useCallback(
     (name: string) => {
-      if (drawerMode === "create") {
-        closeEditor();
-        return;
-      }
-
       setDraftConfig((current) =>
         deleteSectionObject(current, selectedSection, name),
       );
       setSelectedName("");
-      closeEditor();
     },
-    [closeEditor, drawerMode, selectedSection],
+    [selectedSection],
   );
 
-  const editorName = drawerMode === "create" ? draftObjectName : selectedName;
+  const editorName = creating ? draftObjectName : selectedName;
   const editorValue =
-    drawerMode === "create"
-      ? null
-      : selectedName
-        ? selectedRecord[selectedName]
-        : null;
+    creating || !selectedName ? null : selectedRecord[selectedName];
 
   return {
     applyObject,
     closeEditor,
     config: draftConfig,
     createObject,
+    creating,
     deleteObject,
     dirty,
-    drawerMode,
-    drawerOpened,
     editorName,
     editorValue,
-    openEditor: openDrawer,
+    openEditor,
+    panelOpened,
     resetDraft,
     schema,
     sectionCounts,

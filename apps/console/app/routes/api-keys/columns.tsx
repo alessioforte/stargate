@@ -5,7 +5,7 @@ import { type ApiKey } from "@/services/types";
 import { createDetailsColumn } from "@/components";
 import { formatDate } from "@/lib/format-date";
 
-export const columns: ColumnDef<ApiKey>[] = [
+export const columns = (language: string): ColumnDef<ApiKey>[] => [
   {
     accessorKey: "id",
   },
@@ -16,12 +16,12 @@ export const columns: ColumnDef<ApiKey>[] = [
   {
     accessorKey: "createdAt",
     header: () => getTranslation("createdAt").toLowerCase(),
-    cell: (props) => formatDate(props.row.original.createdAt),
+    cell: (props) => formatDate(props.row.original.createdAt, null, language),
   },
   {
     accessorKey: "updatedAt",
     header: () => getTranslation("updatedAt").toLowerCase(),
-    cell: (props) => formatDate(props.row.original.updatedAt),
+    cell: (props) => formatDate(props.row.original.updatedAt, null, language),
   },
   {
     accessorKey: "revoked",

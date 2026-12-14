@@ -5,6 +5,7 @@ import { formatDate } from "@/lib/format-date";
 import type { UserInvitation } from "@/services/types";
 
 interface InvitationsTableMeta {
+  language: string;
   onResendInvitation: (invitation: UserInvitation) => void;
   onRevokeInvitation: (invitation: UserInvitation) => void;
 }
@@ -14,11 +15,6 @@ export const invitationColumns: ColumnDef<UserInvitation>[] = [
     accessorKey: "email",
     size: 260,
     header: () => getTranslation("email").toLowerCase(),
-    cell: ({ row }) => (
-      <Text size="xs" truncate>
-        {row.original.email}
-      </Text>
-    ),
   },
   {
     accessorKey: "status",
@@ -41,9 +37,13 @@ export const invitationColumns: ColumnDef<UserInvitation>[] = [
     accessorKey: "expiresAt",
     size: 160,
     header: () => getTranslation("expiresAt").toLowerCase(),
-    cell: ({ row }) => (
-      <Text size="xs" c={row.original.status === "expired" ? "red" : undefined}>
-        {formatDate(row.original.expiresAt)}
+    cell: ({ row, table }) => (
+      <Text c={row.original.status === "expired" ? "red" : undefined}>
+        {formatDate(
+          row.original.expiresAt,
+          null,
+          (table.options.meta as unknown as InvitationsTableMeta).language,
+        )}
       </Text>
     ),
   },
@@ -56,14 +56,12 @@ export const invitationColumns: ColumnDef<UserInvitation>[] = [
       return (
         <Group gap={4} justify="flex-end" wrap="nowrap">
           <Button
-            size="compact-xs"
             variant="subtle"
             onClick={() => meta.onResendInvitation(row.original)}
           >
             {getTranslation("resend")}
           </Button>
           <Button
-            size="compact-xs"
             variant="subtle"
             color="red"
             onClick={() => meta.onRevokeInvitation(row.original)}

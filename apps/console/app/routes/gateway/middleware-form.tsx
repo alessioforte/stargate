@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import {
   Divider,
   Select,
@@ -12,7 +11,7 @@ import type { JsonValue } from "@/services/types";
 import { isRecord, type JsonRecord } from "./config-utils";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
-  getObjectNameErrorKey,
+  type BuildResult,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
 import HeaderValueRows, { type HeaderValueRow } from "./header-value-rows";
@@ -21,6 +20,7 @@ import {
   middlewareKindOptions,
   type MiddlewareKind,
 } from "./schema-options";
+import { useObjectForm } from "./use-object-form";
 
 interface FormValues {
   name: string;
@@ -41,11 +41,6 @@ interface HeaderTransformValues {
   add: HeaderValueRow[];
   set: HeaderValueRow[];
   remove: string[];
-}
-
-interface BuildResult {
-  errorKey: string | null;
-  value: JsonValue | null;
 }
 
 let rowId = 0;
@@ -246,31 +241,14 @@ function formValuesToMiddleware(values: FormValues): BuildResult {
   }
 }
 
-const MiddlewareForm: React.FC<GatewayNamedFormProps> = ({
-  canDelete,
-  existingNames,
-  selectedName,
-  selectedValue,
-  onApply,
-  onDelete,
-}) => {
+const MiddlewareForm: React.FC<GatewayNamedFormProps> = (props) => {
   const t = useTranslations();
-  const [values, setValues] = useState<FormValues>(() =>
-    middlewareToFormValues(selectedName, selectedValue),
+  const form = useObjectForm(
+    props,
+    middlewareToFormValues,
+    formValuesToMiddleware,
   );
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setValues(middlewareToFormValues(selectedName, selectedValue));
-    setError(null);
-  }, [selectedName, selectedValue]);
-
-  const setField = <Key extends keyof FormValues>(
-    key: Key,
-    value: FormValues[Key],
-  ) => {
-    setValues((current) => ({ ...current, [key]: value }));
-  };
+  const { values, setField, setValues } = form;
 
   const updateRequestAdd = (id: string, patch: Partial<HeaderValueRow>) => {
     setValues((current) => ({
@@ -308,180 +286,144 @@ const MiddlewareForm: React.FC<GatewayNamedFormProps> = ({
     }));
   };
 
-  const handleApply = () => {
-    const trimmedName = values.name.trim();
-    const nameErrorKey = getObjectNameErrorKey(
-      trimmedName,
-      selectedName,
-      existingNames,
-    );
-    if (nameErrorKey) {
-      setError(t(nameErrorKey));
-      return;
-    }
-
-    const result = formValuesToMiddleware(values);
-    if (!result.value) {
-      setError(t(result.errorKey ?? "invalidMiddlewareConfig"));
-      return;
-    }
-
-    setError(null);
-    onApply(selectedName, trimmedName, result.value);
-  };
-
   return (
-    <GatewayEntityForm
-      canDelete={canDelete}
-      error={error}
-      selectedName={selectedName}
-      onApply={handleApply}
-      onDelete={onDelete}
-    >
-      <Stack p="xs" gap="xs">
+    <GatewayEntityForm form={form} panel={props}>
+      <TextInput
+        variant="filled"
+        label={t("objectName")}
+        value={values.name}
+        onChange={(event) => setField("name", event.currentTarget.value)}
+      />
+      <Select
+        allowDeselect={false}
+        variant="filled"
+        label={t("kind")}
+        data={middlewareKindOptions}
+        value={values.kind}
+        onChange={(kind) =>
+          setField("kind", (kind ?? values.kind) as MiddlewareKind)
+        }
+      />
+
+      <Divider />
+      {values.kind === "strip_prefix" && (
+        <TagsInput
+          variant="filled"
+          label={t("prefixes")}
+          value={values.prefixes}
+          onChange={(prefixes) => setField("prefixes", prefixes)}
+        />
+      )}
+
+      {values.kind === "add_prefix" && (
         <TextInput
           variant="filled"
-          label={t("objectName")}
-          value={values.name}
-          onChange={(event) => setField("name", event.currentTarget.value)}
+          label={t("prefix")}
+          value={values.prefix}
+          onChange={(event) => setField("prefix", event.currentTarget.value)}
         />
-        <Select
-          allowDeselect={false}
-          variant="filled"
-          label={t("kind")}
-          data={middlewareKindOptions}
-          value={values.kind}
-          onChange={(kind) =>
-            setField("kind", (kind ?? values.kind) as MiddlewareKind)
-          }
-        />
-      </Stack>
+      )}
 
-      <Divider size={3} />
-      <Stack p="xs" gap="xs">
-        {values.kind === "strip_prefix" && (
-          <TagsInput
-            variant="filled"
-            label={t("prefixes")}
-            value={values.prefixes}
-            onChange={(prefixes) => setField("prefixes", prefixes)}
-          />
-        )}
-
-        {values.kind === "add_prefix" && (
+      {values.kind === "replace_path_regex" && (
+        <Stack gap="md">
           <TextInput
             variant="filled"
-            label={t("prefix")}
-            value={values.prefix}
-            onChange={(event) => setField("prefix", event.currentTarget.value)}
+            label={t("pattern")}
+            value={values.pattern}
+            onChange={(event) => setField("pattern", event.currentTarget.value)}
           />
-        )}
+          <TextInput
+            variant="filled"
+            label={t("replacement")}
+            value={values.replacement}
+            onChange={(event) =>
+              setField("replacement", event.currentTarget.value)
+            }
+          />
+        </Stack>
+      )}
 
-        {values.kind === "replace_path_regex" && (
-          <Stack gap="xs">
-            <TextInput
-              variant="filled"
-              label={t("pattern")}
-              value={values.pattern}
-              onChange={(event) =>
-                setField("pattern", event.currentTarget.value)
-              }
-            />
-            <TextInput
-              variant="filled"
-              label={t("replacement")}
-              value={values.replacement}
-              onChange={(event) =>
-                setField("replacement", event.currentTarget.value)
-              }
-            />
-          </Stack>
-        )}
+      {values.kind === "preserve_host" && (
+        <Text c="dimmed">{t("noMiddlewareSettings")}</Text>
+      )}
 
-        {values.kind === "preserve_host" && (
-          <Text size="sm" c="dimmed">
-            {t("noMiddlewareSettings")}
-          </Text>
-        )}
+      {values.kind === "request_headers" && (
+        <Stack gap="md">
+          <HeaderValueRows
+            rows={values.requestAdd}
+            titleKey="headersToAdd"
+            onAdd={() =>
+              setField("requestAdd", [...values.requestAdd, createHeader()])
+            }
+            onRemove={(id) =>
+              setField(
+                "requestAdd",
+                values.requestAdd.filter((header) => header.id !== id),
+              )
+            }
+            onUpdate={updateRequestAdd}
+          />
+          <HeaderValueRows
+            rows={values.requestSet}
+            titleKey="headersToSet"
+            onAdd={() =>
+              setField("requestSet", [...values.requestSet, createHeader()])
+            }
+            onRemove={(id) =>
+              setField(
+                "requestSet",
+                values.requestSet.filter((header) => header.id !== id),
+              )
+            }
+            onUpdate={updateRequestSet}
+          />
+          <TagsInput
+            variant="filled"
+            label={t("headersToRemove")}
+            value={values.requestRemove}
+            onChange={(remove) => setField("requestRemove", remove)}
+          />
+        </Stack>
+      )}
 
-        {values.kind === "request_headers" && (
-          <Stack gap="sm">
-            <HeaderValueRows
-              rows={values.requestAdd}
-              titleKey="headersToAdd"
-              onAdd={() =>
-                setField("requestAdd", [...values.requestAdd, createHeader()])
-              }
-              onRemove={(id) =>
-                setField(
-                  "requestAdd",
-                  values.requestAdd.filter((header) => header.id !== id),
-                )
-              }
-              onUpdate={updateRequestAdd}
-            />
-            <HeaderValueRows
-              rows={values.requestSet}
-              titleKey="headersToSet"
-              onAdd={() =>
-                setField("requestSet", [...values.requestSet, createHeader()])
-              }
-              onRemove={(id) =>
-                setField(
-                  "requestSet",
-                  values.requestSet.filter((header) => header.id !== id),
-                )
-              }
-              onUpdate={updateRequestSet}
-            />
-            <TagsInput
-              variant="filled"
-              label={t("headersToRemove")}
-              value={values.requestRemove}
-              onChange={(remove) => setField("requestRemove", remove)}
-            />
-          </Stack>
-        )}
-
-        {values.kind === "response_headers" && (
-          <Stack gap="sm">
-            <HeaderValueRows
-              rows={values.responseAdd}
-              titleKey="headersToAdd"
-              onAdd={() =>
-                setField("responseAdd", [...values.responseAdd, createHeader()])
-              }
-              onRemove={(id) =>
-                setField(
-                  "responseAdd",
-                  values.responseAdd.filter((header) => header.id !== id),
-                )
-              }
-              onUpdate={updateResponseAdd}
-            />
-            <HeaderValueRows
-              rows={values.responseSet}
-              titleKey="headersToSet"
-              onAdd={() =>
-                setField("responseSet", [...values.responseSet, createHeader()])
-              }
-              onRemove={(id) =>
-                setField(
-                  "responseSet",
-                  values.responseSet.filter((header) => header.id !== id),
-                )
-              }
-              onUpdate={updateResponseSet}
-            />
-            <TagsInput
-              variant="filled"
-              label={t("headersToRemove")}
-              value={values.responseRemove}
-              onChange={(remove) => setField("responseRemove", remove)}
-            />
-          </Stack>
-        )}
-      </Stack>
+      {values.kind === "response_headers" && (
+        <Stack gap="md">
+          <HeaderValueRows
+            rows={values.responseAdd}
+            titleKey="headersToAdd"
+            onAdd={() =>
+              setField("responseAdd", [...values.responseAdd, createHeader()])
+            }
+            onRemove={(id) =>
+              setField(
+                "responseAdd",
+                values.responseAdd.filter((header) => header.id !== id),
+              )
+            }
+            onUpdate={updateResponseAdd}
+          />
+          <HeaderValueRows
+            rows={values.responseSet}
+            titleKey="headersToSet"
+            onAdd={() =>
+              setField("responseSet", [...values.responseSet, createHeader()])
+            }
+            onRemove={(id) =>
+              setField(
+                "responseSet",
+                values.responseSet.filter((header) => header.id !== id),
+              )
+            }
+            onUpdate={updateResponseSet}
+          />
+          <TagsInput
+            variant="filled"
+            label={t("headersToRemove")}
+            value={values.responseRemove}
+            onChange={(remove) => setField("responseRemove", remove)}
+          />
+        </Stack>
+      )}
     </GatewayEntityForm>
   );
 };

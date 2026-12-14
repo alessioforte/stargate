@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Tabs } from "@mantine/core";
+import { Badge, Button, Tabs } from "@mantine/core";
 import { LuPlus } from "react-icons/lu";
 import { Panel, Table } from "@/components";
 import { useTranslations } from "@/i18n";
@@ -30,25 +30,27 @@ const GatewaySectionTable: React.FC<Props> = ({
   const t = useTranslations();
 
   return (
-    <Tabs value={selectedSectionKey} onChange={onSectionChange}>
-      <Tabs.List mb="md">
-        {gatewaySections.map((section) => (
-          <Tabs.Tab key={section.key} value={section.key}>
-            <Group gap={6}>
+    <>
+      <Tabs value={selectedSectionKey} onChange={onSectionChange}>
+        <Tabs.List>
+          {gatewaySections.map((section) => (
+            <Tabs.Tab
+              key={section.key}
+              value={section.key}
+              rightSection={
+                <Badge color="gray">{sectionCounts[section.key] ?? 0}</Badge>
+              }
+            >
               {t(section.labelKey)}
-              <Badge size="sm" color="gray">
-                {sectionCounts[section.key] ?? 0}
-              </Badge>
-            </Group>
-          </Tabs.Tab>
-        ))}
-      </Tabs.List>
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+      </Tabs>
 
       <Panel
         title={t(selectedSectionKey)}
         actions={
           <Button
-            size="xs"
             variant="default"
             leftSection={<LuPlus size={14} />}
             onClick={onCreate}
@@ -68,7 +70,7 @@ const GatewaySectionTable: React.FC<Props> = ({
           }}
         />
       </Panel>
-    </Tabs>
+    </>
   );
 };
 
