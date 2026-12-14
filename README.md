@@ -9,16 +9,21 @@ network hop to an auth service.
 [![Dependency audit](https://github.com/alessioforte/stargate/actions/workflows/dependency-audit.yml/badge.svg)](https://github.com/alessioforte/stargate/actions/workflows/dependency-audit.yml)
 [![License: ELv2](https://img.shields.io/badge/license-ELv2%20(free%20to%20self--host)-blue)](#license)
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/assets/screenshots/console.png" alt="Stargate Console dashboard"></td>
-    <td width="50%"><img src="docs/assets/screenshots/login.png" alt="Stargate hosted login"></td>
-  </tr>
-  <tr>
-    <td align="center">Console</td>
-    <td align="center">Hosted login</td>
-  </tr>
-</table>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/home-dark.png">
+    <img src="docs/assets/screenshots/home-light.png" alt="Stargate Console overview with identity counts, gateway runtime, system health, audit delivery and recent activity">
+  </picture>
+</p>
+<p align="center">Console</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/login-dark.png">
+    <img src="docs/assets/screenshots/login-light.png" alt="Stargate hosted login page with username and password fields">
+  </picture>
+</p>
+<p align="center">Hosted login</p>
 
 Stargate manages users, organizations, sessions, and API keys; acts as an
 OAuth 2.0 and OpenID Connect provider; and routes traffic to your services with
@@ -153,6 +158,32 @@ project's public documentation; corrections are welcome.
 - Liveness and readiness probes, OpenTelemetry traces, metrics, and logs, and
   graceful shutdown.
 - Container images for `linux/amd64` and `linux/arm64`, and a Helm chart.
+
+## Screenshots
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/users-detail-dark.png">
+    <img src="docs/assets/screenshots/users-detail-light.png" alt="Users page in the Stargate Console with a user side panel open on the Details tab">
+  </picture>
+</p>
+<p align="center">Users</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/gateway-dark.png">
+    <img src="docs/assets/screenshots/gateway-light.png" alt="Gateway configuration page in the Stargate Console with routers, services, upstreams and limits">
+  </picture>
+</p>
+<p align="center">Gateway configuration</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/ace-document-dark.png">
+    <img src="docs/assets/screenshots/ace-document-light.png" alt="Access control policies page in the Stargate Console with the policy document editor open">
+  </picture>
+</p>
+<p align="center">Access control policies</p>
 
 ## Deploy
 
