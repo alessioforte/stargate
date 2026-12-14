@@ -1,5 +1,5 @@
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Button } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { LuPlus } from "react-icons/lu";
@@ -12,10 +12,11 @@ import type {
 } from "@/services/types";
 import { useTranslations } from "@/i18n";
 import OrganizationPanel from "./organization-panel";
-import { columns } from "./columns";
+import { createColumns } from "./columns";
 
 const OrganizationsPage = () => {
   const {
+    language,
     organizations,
     getOrganizations,
     createOrganization,
@@ -23,6 +24,7 @@ const OrganizationsPage = () => {
     deleteOrganization,
   } = useStore();
   const t = useTranslations();
+  const tableColumns = useMemo(() => createColumns(language), [language]);
 
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedOrganization, setSelectedOrganization] =
@@ -84,7 +86,7 @@ const OrganizationsPage = () => {
           pagination
           paginationOptions={options}
           onPaginationChange={change}
-          columns={columns}
+          columns={tableColumns}
           data={organizations?.data?.data ?? []}
           empty={organizations?.data?.data?.length === 0}
           loading={organizations?.isLoading() ?? false}

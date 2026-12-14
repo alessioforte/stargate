@@ -11,7 +11,7 @@ import type {
   UpdateOAuthClientRequest,
 } from "@/services/types";
 import useStore from "@/store";
-import { columns } from "./columns";
+import { createColumns } from "./columns";
 import OAuthClientPanel from "./oauth-client-panel";
 
 const OAuthClientsPage = () => {
@@ -100,7 +100,7 @@ const OAuthClientsPage = () => {
           pagination
           paginationOptions={options}
           onPaginationChange={change}
-          columns={columns(language)}
+          columns={createColumns(language)}
           data={oauthClients?.data?.data ?? []}
           empty={oauthClients?.data?.data?.length === 0}
           loading={oauthClients?.isLoading() ?? false}

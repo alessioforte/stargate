@@ -5,7 +5,7 @@ import { type ApiKey } from "@/services/types";
 import { createDetailsColumn } from "@/components";
 import { formatDate } from "@/lib/format-date";
 
-export const columns = (language: string): ColumnDef<ApiKey>[] => [
+export const createColumns = (language: string): ColumnDef<ApiKey>[] => [
   {
     accessorKey: "id",
   },

@@ -4,7 +4,7 @@ import { getTranslation } from "@/i18n";
 import { createDetailsColumn } from "@/components";
 import { formatDate } from "@/lib/format-date";
 
-export const columns: ColumnDef<Organization>[] = [
+export const createColumns = (language: string): ColumnDef<Organization>[] => [
   {
     accessorKey: "id",
   },
@@ -19,12 +19,12 @@ export const columns: ColumnDef<Organization>[] = [
   {
     accessorKey: "createdAt",
     header: () => getTranslation("createdAt").toLowerCase(),
-    cell: (props) => formatDate(props.row.original.createdAt),
+    cell: (props) => formatDate(props.row.original.createdAt, null, language),
   },
   {
     accessorKey: "updatedAt",
     header: () => getTranslation("updatedAt").toLowerCase(),
-    cell: (props) => formatDate(props.row.original.updatedAt),
+    cell: (props) => formatDate(props.row.original.updatedAt, null, language),
   },
   createDetailsColumn<Organization>(),
 ];

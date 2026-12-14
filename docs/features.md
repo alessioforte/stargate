@@ -49,7 +49,7 @@ To discover what is on:
   ```
 
 - `GET /admin/health` (administrators) adds `signupAllowedDomains` and
-  `console`; the Console dashboard shows them in its health card.
+  `console`; the Console dashboard shows them in its "Sign-in options" panel.
 
 ## Account creation
 

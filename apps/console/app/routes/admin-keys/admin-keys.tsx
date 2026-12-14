@@ -7,7 +7,7 @@ import { Page, Panel, Table, SearchInput } from "@/components";
 import type { AdminKey } from "@/services/types";
 import { useTranslations } from "@/i18n";
 import AdminKeyPanel from "./admin-key-panel";
-import { columns } from "./columns";
+import { createColumns } from "./columns";
 
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -21,7 +21,7 @@ const AdminKeysPage = () => {
   } = useStore();
   const t = useTranslations();
   const language = useStore((state) => state.language);
-  const tableColumns = useMemo(() => columns(language), [language]);
+  const tableColumns = useMemo(() => createColumns(language), [language]);
 
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedAdminKey, setSelectedAdminKey] = useState<AdminKey | null>(

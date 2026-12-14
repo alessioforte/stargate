@@ -147,7 +147,11 @@ const CapabilityEvaluator: React.FC<Props> = ({
           </Alert>
         )}
 
-        <SimpleGrid p="md" cols={{ base: 1, sm: 3 }} spacing="sm">
+        <SimpleGrid
+          p="var(--app-panel-padding)"
+          cols={{ base: 1, sm: 3 }}
+          spacing="sm"
+        >
           <Select
             withAsterisk
             label={t("subject")}

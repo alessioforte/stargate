@@ -1793,9 +1793,10 @@ Commands (inside `apps/console` or `apps/auth`): `npm run dev`, `npm run build`,
 
 The console home uses `/admin/me` as its authentication probe so a dependency
 outage does not block the shell. It polls `/admin/health` separately and loads
-`/admin/overview` plus recent outbox events for the dashboard. The health card also
-shows the server's `features` (signup mode, passwordless, social providers); the Users
-page reads them too and offers invitations unless the signup mode is `closed`.
+`/admin/overview` plus recent outbox events for the dashboard. Its "Sign-in options"
+panel shows the server's `features` (signup mode, passwordless, social providers);
+the Users page reads them too and offers invitations unless the signup mode is
+`closed`.
 
 ### Layered Architecture
 
@@ -1865,26 +1866,45 @@ createOrganization: async (organization) => {
   local UI state, and composes components, passing actions as callbacks. Labels
   come from `useTranslations()` (`@/i18n`).
 - Page-specific files stay co-located and unshared: `columns.tsx`,
-  `create-*.tsx` / `edit-*.tsx` (`@mantine/form` drawers that build the DTO),
+  `*-panel.tsx` (`@mantine/form` forms that build the DTO inside `EntityPanel`),
   `options.ts` / `*-utils.ts`.
 
 #### 4. `components/`: agnostic, reusable UI
 
-- Barrel `components/index.ts` (`Shell`, `Page`, `Panel`, `Table`, `EntityDrawer`,
-  `CodeBox`, `JsonAttributesForm`, `showNotification`, `useConfirmModal`, ...).
+- Barrel `components/index.ts` (`Shell`, `Page`, `Panel`, `Table`, `EntityPanel`,
+  `CodeBox`, `AsyncSearchSelect`, `RevisionConflictDialog`, `showNotification`,
+  `useConfirmModal`, ...).
 - Console pages are a `Page` (title, description, badges, actions) holding `Panel`
   surfaces (optional title, toolbar, actions); tables and editors go inside a panel.
   The look comes from `app/theme.ts` (Mantine theme) and the `--app-*` variables in
-  `app/globals.css`; the sidebar groups and their labels are declared in
+  `app/globals.css`. Control sizes, spacing and font sizes are set only there;
+  pages reuse the theme and variables instead of adding local density overrides.
+  The sidebar groups and their labels are declared in
   `app/routes/layout.tsx`.
+- `EntityPanel` owns the form, compact header, scrolling body, tabs and fixed
+  action footer. Create and edit share one panel and one Save; a successful save
+  keeps it open. Destructive confirmations and one-time secrets stay inside it.
+  `dirty` guards closing an unsaved draft, Escape closes or returns to the form,
+  and Cmd/Ctrl+Enter submits. Attribute editors use a `flush` tab. Pages pass
+  fields and callbacks, never a nested form.
 - Props/children only; no store, services, or domain-type imports. A component
   that needs `@/store` or `@/services` belongs in `app/routes/`.
 
 Example (add a field to Organizations): extend the DTO in `services/types.ts`;
 `services/api.ts` only changes if the endpoint does; adjust store types/actions
 only if the signature is new; add the form field in
-`app/routes/organizations/create-organization.tsx`; touch `components/` only for
+`app/routes/organizations/organization-panel.tsx`; touch `components/` only for
 a new reusable primitive.
+
+The local screenshot tool (`.github/browser-forms/console-screenshots/run.mjs`)
+starts an isolated edge server, seeds demo data through the admin API and signs
+in through OAuth. After building the binary, Console, auth app and email
+templates, run it from the repository root to capture every view in light and
+dark at desktop and phone widths. `--output` chooses the artifact directory;
+`--view` selects exact view names. Its README lists the prerequisites and
+options. Keep page definitions in `views/` aligned with panel and tab changes.
+Compare before/after images and inspect `report.json` for horizontal overflow,
+browser errors and failed requests; authentication diagnostics are separate.
 
 ## Current Notes
 

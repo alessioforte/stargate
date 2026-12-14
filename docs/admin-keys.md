@@ -44,10 +44,10 @@ The server logs the rejection with the key's ID and receiving listener name;
 it never logs the key secret. Missing connection metadata fails closed for a
 restricted key. Super-admin user credentials retain their existing behavior.
 
-The Console's create and edit drawers accept listener names; leaving the field
-empty sends `null`. List, detail, create and update responses include
-`allowedListeners`. Creation and changes record the restriction in safe audit
-snapshots; updates use `admin_key.updated` with `changed_fields` listing
+The Console's single create/edit panel accepts listener names in its Details
+tab; leaving the field empty sends `null`. List, detail, create and update
+responses include `allowedListeners`. Creation and changes record the restriction
+in safe audit snapshots; updates use `admin_key.updated` with `changed_fields` listing
 `permissions` and/or `allowed_listeners` as applicable.
 
 ## Protected accounts
