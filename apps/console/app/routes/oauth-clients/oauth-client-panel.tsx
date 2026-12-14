@@ -11,7 +11,12 @@ import {
   type RotateOAuthClientSecretResponse,
   type UpdateOAuthClientRequest,
 } from "@/services/types";
-import { CodeBox, EntityPanel, type EntityPanelTab } from "@/components";
+import {
+  CodeBox,
+  EntityPanel,
+  type EntityPanelAction,
+  type EntityPanelTab,
+} from "@/components";
 import {
   oauthClientToFormValues,
   toCreateOAuthClientRequest,
@@ -71,7 +76,6 @@ const OAuthClientPanel: React.FC<Props> = ({
     clientId: string;
     value: string;
   } | null>(null);
-  const [statusPending, setStatusPending] = useState(false);
 
   const form = useForm<OAuthClientFormValues>({
     initialValues: oauthClientToFormValues(oauthClient),
@@ -92,7 +96,6 @@ const OAuthClientPanel: React.FC<Props> = ({
   useEffect(() => {
     if (opened) return;
     setSecret(null);
-    setStatusPending(false);
   }, [opened]);
 
   const rebase = (client: OAuthClient) => {
@@ -119,15 +122,16 @@ const OAuthClientPanel: React.FC<Props> = ({
     return true;
   };
 
-  const toggleStatus = async () => {
-    if (!oauthClient) return;
-    setStatusPending(true);
-    try {
-      if (oauthClient.enabled) await onDisable(oauthClient.clientId);
-      else await onEnable(oauthClient.clientId);
-    } finally {
-      setStatusPending(false);
-    }
+  const statusAction: EntityPanelAction = {
+    label: oauthClient?.enabled ? t("disable") : t("enable"),
+    onClick: async () => {
+      if (!oauthClient) return false;
+      const updated = oauthClient.enabled
+        ? await onDisable(oauthClient.clientId)
+        : await onEnable(oauthClient.clientId);
+      // Changing status leaves the current form values and dirty state intact.
+      return updated !== null;
+    },
   };
 
   const rotate = async (clientId: string) => {
@@ -171,7 +175,7 @@ const OAuthClientPanel: React.FC<Props> = ({
       "jwks",
       "scopes",
     ]),
-    content: (
+    content: ({ pending, run }) => (
       <Stack gap="md">
         {oauthClient && (
           <>
@@ -184,10 +188,11 @@ const OAuthClientPanel: React.FC<Props> = ({
                   type="button"
                   variant="light"
                   color={oauthClient.enabled ? "red" : "teal"}
-                  loading={statusPending}
-                  onClick={() => void toggleStatus()}
+                  disabled={pending}
+                  loading={pending}
+                  onClick={() => void run(statusAction)}
                 >
-                  {oauthClient.enabled ? t("disable") : t("enable")}
+                  {statusAction.label}
                 </Button>
               )}
             </Group>
@@ -235,7 +240,6 @@ const OAuthClientPanel: React.FC<Props> = ({
       tabs={[details, endpoints, attributes]}
       primary={{
         label: t("save"),
-        disabled: statusPending,
         onClick: async () => {
           if (form.validate().hasErrors) return false;
           return save(form.values);
