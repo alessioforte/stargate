@@ -1,16 +1,22 @@
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { useEffect, useState } from "react";
+import { Button } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
+import { LuPlus } from "react-icons/lu";
 import { Page, Panel, Table, SearchInput } from "@/components";
 import { useTranslations } from "@/i18n";
-import type { OAuthClient } from "@/services/types";
+import type {
+  CreateOAuthClientRequest,
+  OAuthClient,
+  UpdateOAuthClientRequest,
+} from "@/services/types";
 import useStore from "@/store";
 import { columns } from "./columns";
-import CreateOAuthClient from "./create-oauth-client";
-import EditOAuthClient from "./edit-oauth-client";
+import OAuthClientPanel from "./oauth-client-panel";
 
 const OAuthClientsPage = () => {
   const {
+    language,
     oauthClients,
     getOAuthClients,
     createOAuthClient,
@@ -43,11 +49,47 @@ const OAuthClientsPage = () => {
     reset();
   };
 
+  const handleNew = () => {
+    setSelectedOAuthClient(null);
+    open();
+  };
+
+  const handleCreate = async (oauthClient: CreateOAuthClientRequest) => {
+    const created = await createOAuthClient(oauthClient);
+    if (created) setSelectedOAuthClient(created);
+    return created;
+  };
+
+  const handleUpdate = async (
+    clientId: string,
+    oauthClient: UpdateOAuthClientRequest,
+  ) => {
+    const updated = await updateOAuthClient(clientId, oauthClient);
+    if (updated) setSelectedOAuthClient(updated);
+    return updated;
+  };
+
+  const handleEnable = async (clientId: string) => {
+    const updated = await enableOAuthClient(clientId);
+    if (updated) setSelectedOAuthClient(updated);
+    return updated;
+  };
+
+  const handleDisable = async (clientId: string) => {
+    const updated = await disableOAuthClient(clientId);
+    if (updated) setSelectedOAuthClient(updated);
+    return updated;
+  };
+
   return (
     <Page
       title={t("oauthClients")}
       description={t("pages.oauthClients")}
-      actions={<CreateOAuthClient onSave={createOAuthClient} />}
+      actions={
+        <Button leftSection={<LuPlus size={16} />} onClick={handleNew}>
+          {t("newOAuthClient")}
+        </Button>
+      }
     >
       <Panel
         toolbar={
@@ -58,7 +100,7 @@ const OAuthClientsPage = () => {
           pagination
           paginationOptions={options}
           onPaginationChange={change}
-          columns={columns}
+          columns={columns(language)}
           data={oauthClients?.data?.data ?? []}
           empty={oauthClients?.data?.data?.length === 0}
           loading={oauthClients?.isLoading() ?? false}
@@ -68,16 +110,17 @@ const OAuthClientsPage = () => {
           }}
         />
       </Panel>
-      <EditOAuthClient
+      <OAuthClientPanel
         opened={opened}
         oauthClient={selectedOAuthClient}
         onClose={() => {
           setSelectedOAuthClient(null);
           close();
         }}
-        onSave={updateOAuthClient}
-        onEnable={enableOAuthClient}
-        onDisable={disableOAuthClient}
+        onCreate={handleCreate}
+        onUpdate={handleUpdate}
+        onEnable={handleEnable}
+        onDisable={handleDisable}
         onDelete={deleteOAuthClient}
         onRotateSecret={rotateOAuthClientSecret}
       />
