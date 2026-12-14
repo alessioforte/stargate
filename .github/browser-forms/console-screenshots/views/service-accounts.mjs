@@ -2,7 +2,7 @@ import { view, openRow } from "./shared.mjs";
 
 const ready = async (page) => {
   await page
-    .getByRole("heading", { name: "Service Accounts", exact: true })
+    .getByRole("heading", { name: "Service accounts", exact: true })
     .waitFor();
   await page
     .getByRole("cell", { name: "Catalog Publisher", exact: true })
@@ -23,8 +23,8 @@ export default [
     "/stargate/service-accounts",
     ready,
     async (page) => {
-      await page.getByRole("button", { name: "New Service Account" }).click();
-      await page.getByRole("dialog", { name: "New Service Account" }).waitFor();
+      await page.getByRole("button", { name: "New service account" }).click();
+      await page.getByRole("dialog", { name: "New service account" }).waitFor();
     },
   ),
   view(

@@ -23,7 +23,7 @@ export default [
     "/stargate/organizations",
     ready,
     async (page) => {
-      await page.getByRole("button", { name: "New Organization" }).click();
+      await page.getByRole("button", { name: "New organization" }).click();
       await page.getByRole("dialog").waitFor();
     },
   ),

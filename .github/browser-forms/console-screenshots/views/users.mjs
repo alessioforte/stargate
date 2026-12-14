@@ -13,8 +13,8 @@ const openDetails = async (page, data) => {
 };
 
 const openCreation = async (page) => {
-  await page.getByRole("button", { name: "New User" }).click();
-  await page.getByRole("dialog", { name: "New User" }).waitFor();
+  await page.getByRole("button", { name: "New user" }).click();
+  await page.getByRole("dialog", { name: "New user" }).waitFor();
 };
 
 export default [

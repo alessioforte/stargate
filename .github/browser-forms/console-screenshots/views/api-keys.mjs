@@ -1,15 +1,15 @@
 import { view, openRow } from "./shared.mjs";
 
 const ready = async (page) => {
-  await page.getByRole("heading", { name: "API Keys", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "API keys", exact: true }).waitFor();
   await page
     .getByRole("cell", { name: "Mira development", exact: true })
     .waitFor();
 };
 const openDetails = (page) => openRow(page, "Mira development");
 const openCreate = async (page) => {
-  await page.getByRole("button", { name: "New API Key" }).click();
-  await page.getByRole("dialog", { name: "New API Key" }).waitFor();
+  await page.getByRole("button", { name: "New API key" }).click();
+  await page.getByRole("dialog", { name: "New API key" }).waitFor();
 };
 const openAttributes = async (page, open) => {
   await open(page);

@@ -2,7 +2,7 @@ import { view, openRow } from "./shared.mjs";
 
 const ready = async (page) => {
   await page
-    .getByRole("heading", { name: "OAuth Clients", exact: true })
+    .getByRole("heading", { name: "OAuth clients", exact: true })
     .waitFor();
   await page
     .getByRole("cell", { name: "Workspace Portal", exact: true })
@@ -50,7 +50,7 @@ export default [
     ready,
     async (page) => {
       await page
-        .getByRole("button", { name: "New OAuth Client", exact: true })
+        .getByRole("button", { name: "New OAuth client", exact: true })
         .click();
       await page.getByRole("dialog").waitFor();
     },
@@ -76,7 +76,7 @@ export default [
     async (page) => {
       await openRow(page, "Ledger Desk");
       await page
-        .getByRole("button", { name: "Rotate Secret", exact: true })
+        .getByRole("button", { name: "Rotate secret", exact: true })
         .click();
       await page.getByText(/Rotate the secret for Ledger Desk/).waitFor();
     },
