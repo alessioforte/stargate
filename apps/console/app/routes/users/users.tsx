@@ -6,6 +6,7 @@ import { LuPlus } from "react-icons/lu";
 import useStore from "@/store";
 import {
   AsyncSearchSelect,
+  type AsyncSearchSelectOption,
   Page,
   Panel,
   Table,
@@ -58,7 +59,8 @@ const UsersPage = () => {
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [search, setSearch] = useState("");
-  const [organizationId, setOrganizationId] = useState<string | null>(null);
+  const [organization, setOrganization] =
+    useState<AsyncSearchSelectOption | null>(null);
   const [invitationSearch, setInvitationSearch] = useState("");
   // Remounting the invitation search box empties it.
   const [invitationSearchKey, setInvitationSearchKey] = useState(0);
@@ -78,11 +80,11 @@ const UsersPage = () => {
   useEffect(() => {
     getUsers({
       q: search || undefined,
-      organizationId: organizationId ?? undefined,
+      organizationId: organization?.value,
       limit: pageSize,
       cursor,
     });
-  }, [getUsers, search, organizationId, cursor, pageSize]);
+  }, [getUsers, search, organization, cursor, pageSize]);
 
   useEffect(() => {
     getSuperAdminUsers();
@@ -139,8 +141,8 @@ const UsersPage = () => {
     reset();
   };
 
-  const handleOrganization = (id: string | null) => {
-    setOrganizationId(id);
+  const handleOrganization = (option: AsyncSearchSelectOption | null) => {
+    setOrganization(option);
     reset();
   };
 
@@ -226,10 +228,10 @@ const UsersPage = () => {
                 {/* As wide as the search box beside it. */}
                 <Box w={280} maw="100%">
                   <AsyncSearchSelect
-                    label=""
+                    aria-label={t("filterByOrganization")}
                     placeholder={t("filterByOrganization")}
                     fetchFn={searchOrganizationOptions}
-                    value={organizationId}
+                    value={organization}
                     onChange={handleOrganization}
                   />
                 </Box>

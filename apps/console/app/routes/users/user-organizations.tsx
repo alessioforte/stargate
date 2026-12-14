@@ -19,8 +19,7 @@ import {
 import { FiEdit2 } from "react-icons/fi";
 import { useTranslations } from "@/i18n";
 import useStore from "@/store";
-import { AsyncSearchSelect } from "@/components";
-import type { AsyncSearchSelectOption } from "@/components/async-search-select/async-search-select";
+import { AsyncSearchSelect, type AsyncSearchSelectOption } from "@/components";
 import { formatDate } from "@/lib/format-date";
 import {
   MEMBERSHIP_ROLE_SUGGESTIONS,
@@ -104,7 +103,7 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
     removeUserOrganization,
     searchOrganizationOptions,
   } = useStore();
-  const [newOrgId, setNewOrgId] = useState<string | null>(null);
+  const [newOrg, setNewOrg] = useState<AsyncSearchSelectOption | null>(null);
   const [newRole, setNewRole] = useState<string>(DEFAULT_ROLE);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingRole, setEditingRole] = useState<string>("");
@@ -128,14 +127,14 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
   };
 
   const handleAdd = async () => {
-    if (!newOrgId) return false;
+    if (!newOrg) return false;
     const error = membershipRoleError(newRole, t);
     if (error) {
       setRoleError({ field: "add", message: error });
       return false;
     }
-    if (await upsertMembership(newOrgId, newRole)) {
-      setNewOrgId(null);
+    if (await upsertMembership(newOrg.value, newRole)) {
+      setNewOrg(null);
       setNewRole(DEFAULT_ROLE);
       setRoleError(null);
       return true;
@@ -305,14 +304,14 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
 
       {isAdding ? (
         <InlineEditor
-          disabled={saving || !newOrgId}
+          disabled={saving || !newOrg}
           onSave={async () => {
             if (await handleAdd()) {
               setIsAdding(false);
             }
           }}
           onCancel={() => {
-            setNewOrgId(null);
+            setNewOrg(null);
             setNewRole(DEFAULT_ROLE);
             setRoleError(null);
             setIsAdding(false);
@@ -323,8 +322,8 @@ const UserOrganizations: React.FC<Props> = ({ userId }) => {
               label={t("organization")}
               placeholder={t("selectOrganization")}
               fetchFn={fetchOrganizations}
-              value={newOrgId}
-              onChange={setNewOrgId}
+              value={newOrg}
+              onChange={setNewOrg}
             />
           </div>
           <Autocomplete

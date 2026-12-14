@@ -1,6 +1,5 @@
-import { useCallback, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  Box,
   Combobox,
   Loader,
   ScrollArea,
@@ -8,147 +7,118 @@ import {
   useCombobox,
 } from "@mantine/core";
 import { useTranslations } from "@/i18n";
-import useDebounce from "@/hooks/use-debounce";
 
 export interface AsyncSearchSelectOption {
   value: string;
   label: string;
 }
 
-interface AsyncSearchSelectProps {
-  size?: "xs" | "sm" | "md" | "lg";
-  label: string;
+type AsyncSearchSelectProps = (
+  | { label: string; "aria-label"?: string }
+  | { label?: never; "aria-label": string }
+) & {
   placeholder: string;
-  fetchFn: (
-    query: string,
-  ) => Promise<{ data: AsyncSearchSelectOption[] } | AsyncSearchSelectOption[]>;
-  value: string | null;
-  onChange: (value: string | null) => void;
+  fetchFn: (query: string) => Promise<AsyncSearchSelectOption[]>;
+  value: AsyncSearchSelectOption | null;
+  onChange: (option: AsyncSearchSelectOption | null) => void;
   error?: React.ReactNode;
-  clearable?: boolean;
-}
+};
 
 export default function AsyncSearchSelect({
-  size,
   label,
+  "aria-label": ariaLabel,
   placeholder,
   fetchFn,
   value,
   onChange,
   error,
-  clearable = true,
 }: AsyncSearchSelectProps) {
   const t = useTranslations();
-  const [search, setSearch] = useState("");
-  const [options, setOptions] = useState<AsyncSearchSelectOption[]>([]);
-  const [loading, setLoading] = useState(false);
-  const selectedLabelRef = useRef("");
-
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState<AsyncSearchSelectOption[] | null>(
+    null,
+  );
   const combobox = useCombobox({
+    opened: Boolean(query),
     onDropdownClose: () => {
-      if (selectedLabelRef.current) {
-        setSearch(selectedLabelRef.current);
-      } else {
-        setSearch("");
-        setOptions([]);
-      }
+      combobox.resetSelectedOption();
+      setQuery("");
     },
   });
 
-  const doFetch = useCallback(
-    async (query: string) => {
-      if (!query.trim()) return;
+  useEffect(() => {
+    if (!query) return;
 
-      setLoading(true);
-      try {
-        const result = await fetchFn(query);
-        const items = Array.isArray(result)
-          ? result
-          : ((result as any).data ?? []);
-        setOptions(items);
-      } catch {
-        // request failed — ignore
-      } finally {
-        setLoading(false);
-      }
-    },
-    [fetchFn],
-  );
+    // Invalidate the previous request as soon as the query changes, including
+    // the time the next search spends waiting for the user to finish typing.
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const results = await fetchFn(query);
+      if (!cancelled) setOptions(results);
+    }, 900);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [query, fetchFn]);
 
-  const { debounce: debouncedFetch } = useDebounce(doFetch, 900);
-
-  const handleSearchChange = (value: string) => {
-    setSearch(value);
-    combobox.openDropdown();
-
-    if (!value.trim()) {
-      setOptions([]);
-      setLoading(false);
-    } else {
-      debouncedFetch(value);
-    }
-  };
-
-  const handleOpen = () => {
-    combobox.openDropdown();
-    if (!search.trim()) {
-      setOptions([]);
-    }
-  };
-
-  const handleOptionSubmit = (val: string) => {
-    const option = options.find((o) => o.value === val);
-    if (option) {
-      selectedLabelRef.current = option.label;
-      setSearch(option.label);
-    }
-    onChange(val);
-    combobox.closeDropdown();
-  };
-
-  const handleClear = () => {
-    setSearch("");
-    selectedLabelRef.current = "";
-    setOptions([]);
-    onChange(null);
-    combobox.openDropdown();
+  const handleSearchChange = (text: string) => {
+    combobox.resetSelectedOption();
+    setOptions(null);
+    const nextQuery = text.trim() ? text : "";
+    setQuery(nextQuery);
+    if (!nextQuery && value) onChange(null);
   };
 
   return (
     <Combobox
       store={combobox}
-      onOptionSubmit={handleOptionSubmit}
+      onOptionSubmit={(id) => {
+        const option = options?.find((item) => item.value === id);
+        if (option) onChange(option);
+        combobox.closeDropdown();
+      }}
       floatingHeight="viewport"
     >
-      <Combobox.Target>
+      <Combobox.Target withExpandedAttribute>
         <TextInput
-          size={size}
           variant="filled"
           label={label}
+          aria-label={ariaLabel}
           placeholder={placeholder}
-          value={search}
-          onChange={(e) => handleSearchChange(e.target.value)}
-          onClick={handleOpen}
-          onFocus={handleOpen}
+          value={query || value?.label || ""}
+          onChange={(event) => handleSearchChange(event.currentTarget.value)}
+          onBlur={() => combobox.closeDropdown()}
           error={error}
           rightSection={
-            clearable && value ? (
-              <Combobox.ClearButton onClear={handleClear} />
+            value ? (
+              <Combobox.ClearButton
+                tabIndex={0}
+                aria-hidden={false}
+                aria-label={t("clearSelection")}
+                onClear={() => {
+                  handleSearchChange("");
+                  combobox.focusTarget();
+                }}
+              />
             ) : undefined
           }
         />
       </Combobox.Target>
 
       <Combobox.Dropdown>
-        <Combobox.Options>
+        <Combobox.Options
+          aria-label={ariaLabel ?? label}
+          aria-busy={options === null}
+        >
           <ScrollArea.Autosize
             type="scroll"
             mah="var(--combobox-floating-options-max-height)"
           >
-            {loading ? (
-              <Box p="sm" style={{ textAlign: "center" }}>
-                <Loader size="sm" />
-              </Box>
+            {options === null ? (
+              <Combobox.Empty>
+                <Loader />
+              </Combobox.Empty>
             ) : options.length === 0 ? (
               <Combobox.Empty>{t("nothingFound")}</Combobox.Empty>
             ) : (
