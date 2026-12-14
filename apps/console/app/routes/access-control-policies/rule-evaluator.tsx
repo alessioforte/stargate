@@ -137,7 +137,11 @@ const RuleEvaluator: React.FC<Props> = ({
           </Alert>
         )}
 
-        <SimpleGrid p="md" cols={{ base: 1, sm: 3 }} spacing="sm">
+        <SimpleGrid
+          p="var(--app-panel-padding)"
+          cols={{ base: 1, sm: 3 }}
+          spacing="sm"
+        >
           <TextInput
             withAsterisk
             label={t("subject")}

@@ -7,7 +7,7 @@ import { Page, Panel, Table, SearchInput } from "@/components";
 import { useTranslations } from "@/i18n";
 import type { ApiKey } from "@/services/types";
 import useStore from "@/store";
-import { columns } from "./columns";
+import { createColumns } from "./columns";
 import ApiKeyPanel from "./api-key-panel";
 
 const APIKeysPage = () => {
@@ -21,7 +21,7 @@ const APIKeysPage = () => {
   } = useStore();
   const t = useTranslations();
   const language = useStore((state) => state.language);
-  const tableColumns = useMemo(() => columns(language), [language]);
+  const tableColumns = useMemo(() => createColumns(language), [language]);
 
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedApiKey, setSelectedApiKey] = useState<ApiKey | null>(null);
