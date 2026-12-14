@@ -83,7 +83,8 @@ const FIRST_FIELD_SELECTOR = [
   'input:not([type="hidden"]):not([disabled]):not([readonly])',
   "textarea:not([disabled]):not([readonly])",
   "select:not([disabled])",
-  '[contenteditable="true"]',
+  // A read-only code editor is still editable to the browser.
+  '[contenteditable="true"]:not([aria-readonly="true"])',
 ].join(", ");
 
 const EntityPanel: React.FC<Props> = ({
@@ -101,6 +102,8 @@ const EntityPanel: React.FC<Props> = ({
   title,
 }) => {
   const t = useTranslations();
+  // The form, or the confirmation that replaces it. Nothing inside the form may
+  // hold this ref: its body is rebuilt when tabs come or go.
   const bodyRef = useRef<HTMLElement | null>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>("form");
@@ -111,11 +114,14 @@ const EntityPanel: React.FC<Props> = ({
     destructiveChoice === "primary" ? destructive : secondaryDestructive;
   const [word, setWord] = useState("");
   const [pending, setPending] = useState(false);
-  const [activeTab, setActiveTab] = useState(tabs?.[0]?.value ?? "");
+  const [activeTab, setActiveTab] = useState("");
   const setBody = useCallback((node: HTMLElement | null) => {
     bodyRef.current = node;
   }, []);
-  const firstTab = tabs?.[0]?.value ?? "";
+  // The tab on show: none without tabs, the first one until another is chosen.
+  const currentTab = tabs?.some((tab) => tab.value === activeTab)
+    ? activeTab
+    : (tabs?.[0]?.value ?? "");
 
   useEffect(() => {
     if (opened) return;
@@ -123,14 +129,8 @@ const EntityPanel: React.FC<Props> = ({
     setWord("");
     setDestructiveChoice("primary");
     setPending(false);
-    setActiveTab(firstTab);
-  }, [firstTab, opened]);
-
-  // Keep the selected tab valid when the panel switches between entities.
-  useEffect(() => {
-    if (!tabs || tabs.some((tab) => tab.value === activeTab)) return;
-    setActiveTab(firstTab);
-  }, [activeTab, firstTab, tabs]);
+    setActiveTab("");
+  }, [opened]);
 
   const run = useCallback(
     async (action: EntityPanelAction) => {
@@ -192,7 +192,7 @@ const EntityPanel: React.FC<Props> = ({
       field?.focus();
     }, 60);
     return () => window.clearTimeout(handle);
-  }, [activeTab, opened, secret, view]);
+  }, [currentTab, opened, secret, view]);
 
   // The panel owns Escape: its confirm views must not be closed by the drawer,
   // and a dirty form asks before it closes.
@@ -341,8 +341,8 @@ const EntityPanel: React.FC<Props> = ({
               {tabs ? (
                 <Tabs
                   keepMounted={false}
-                  value={activeTab}
-                  onChange={(value) => setActiveTab(value ?? firstTab)}
+                  value={currentTab}
+                  onChange={(value) => setActiveTab(value ?? "")}
                   className={classes.tabs}
                 >
                   <Tabs.List className={classes.tabsList}>
@@ -369,9 +369,7 @@ const EntityPanel: React.FC<Props> = ({
                   ))}
                 </Tabs>
               ) : (
-                <div ref={setBody} className={classes.body}>
-                  {children}
-                </div>
+                <div className={classes.body}>{children}</div>
               )}
 
               <div className={classes.footer}>
