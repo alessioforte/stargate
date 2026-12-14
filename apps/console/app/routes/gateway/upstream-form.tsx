@@ -1,7 +1,4 @@
-import { useEffect, useState } from "react";
 import {
-  ActionIcon,
-  Box,
   Checkbox,
   Divider,
   Group,
@@ -11,19 +8,17 @@ import {
   Switch,
   Text,
   TextInput,
-  Tooltip,
 } from "@mantine/core";
-import { FaPlus } from "react-icons/fa6";
-import { IoCloseSharp } from "react-icons/io5";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
 import { isRecord, type JsonRecord } from "./config-utils";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
-  getObjectNameErrorKey,
   optionalPositiveInteger,
+  type BuildResult,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
+import { FieldRow, FieldRows } from "./field-rows";
 import {
   isLoadBalancerStrategy,
   isUpstreamProtocol,
@@ -33,6 +28,7 @@ import {
   type LoadBalancerStrategy,
   type UpstreamProtocol,
 } from "./schema-options";
+import { useObjectForm } from "./use-object-form";
 
 interface TargetValues {
   id: string;
@@ -59,11 +55,6 @@ interface FormValues {
   internalContextEnabled: boolean;
   audience: string;
   forwardCredentials: boolean;
-}
-
-interface BuildResult {
-  errorKey: string | null;
-  value: JsonValue | null;
 }
 
 const targetWeightMax = 65_535;
@@ -295,31 +286,10 @@ function formValuesToUpstream(values: FormValues): BuildResult {
   return { errorKey: null, value: upstream };
 }
 
-const UpstreamForm: React.FC<GatewayNamedFormProps> = ({
-  canDelete,
-  existingNames,
-  selectedName,
-  selectedValue,
-  onApply,
-  onDelete,
-}) => {
+const UpstreamForm: React.FC<GatewayNamedFormProps> = (props) => {
   const t = useTranslations();
-  const [values, setValues] = useState<FormValues>(() =>
-    upstreamToFormValues(selectedName, selectedValue),
-  );
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setValues(upstreamToFormValues(selectedName, selectedValue));
-    setError(null);
-  }, [selectedName, selectedValue]);
-
-  const setField = <Key extends keyof FormValues>(
-    key: Key,
-    value: FormValues[Key],
-  ) => {
-    setValues((current) => ({ ...current, [key]: value }));
-  };
+  const form = useObjectForm(props, upstreamToFormValues, formValuesToUpstream);
+  const { values, setField, setValues } = form;
 
   const updateTarget = (id: string, patch: Partial<TargetValues>) => {
     setValues((current) => ({
@@ -337,121 +307,54 @@ const UpstreamForm: React.FC<GatewayNamedFormProps> = ({
     }));
   };
 
-  const handleApply = () => {
-    const trimmedName = values.name.trim();
-    const nameErrorKey = getObjectNameErrorKey(
-      trimmedName,
-      selectedName,
-      existingNames,
-    );
-    if (nameErrorKey) {
-      setError(t(nameErrorKey));
-      return;
-    }
-
-    const result = formValuesToUpstream(values);
-    if (!result.value) {
-      setError(t(result.errorKey ?? "invalidUpstreamConfig"));
-      return;
-    }
-
-    setError(null);
-    onApply(selectedName, trimmedName, result.value);
-  };
-
   return (
-    <GatewayEntityForm
-      canDelete={canDelete}
-      error={error}
-      selectedName={selectedName}
-      onApply={handleApply}
-      onDelete={onDelete}
-    >
-      <Stack p="xs" gap="xs">
-        <TextInput
-          variant="filled"
-          label={t("objectName")}
-          value={values.name}
-          onChange={(event) => setField("name", event.currentTarget.value)}
-        />
+    <GatewayEntityForm form={form} panel={props}>
+      <TextInput
+        variant="filled"
+        label={t("objectName")}
+        value={values.name}
+        onChange={(event) => setField("name", event.currentTarget.value)}
+      />
 
-        <Stack gap="xs">
-          <Group justify="space-between">
-            <Text fw={700}>{t("targets")}</Text>
-            <Tooltip label={t("addTarget")} position="left" offset={10}>
-              <ActionIcon
-                size="sm"
-                onClick={() =>
-                  setField("targets", [...values.targets, createTarget()])
-                }
-              >
-                <FaPlus />
-              </ActionIcon>
-            </Tooltip>
-          </Group>
-          {values.targets.map((target, index) => (
-            <Box
-              p="xs"
-              key={target.id}
-              style={{
-                border: "1px solid var(--mantine-color-default-border)",
-                borderRadius: 6,
-              }}
-            >
-              <Group align="center" wrap="nowrap">
-                <Group
-                  justify="space-between"
-                  wrap="nowrap"
-                  style={{ flex: 1 }}
-                >
-                  <TextInput
-                    size="xs"
-                    style={{ flex: 1 }}
-                    variant="filled"
-                    label={`${t("targetUrl")} ${index + 1}`}
-                    value={target.url}
-                    onChange={(event) =>
-                      updateTarget(target.id, {
-                        url: event.currentTarget.value,
-                      })
-                    }
-                  />
-                  <NumberInput
-                    size="xs"
-                    step={1}
-                    min={1}
-                    style={{ maxWidth: 80 }}
-                    max={targetWeightMax}
-                    allowDecimal={false}
-                    variant="filled"
-                    label={t("weight")}
-                    value={target.weight}
-                    onChange={(weight) => updateTarget(target.id, { weight })}
-                  />
-                </Group>
-                <Tooltip label={t("delete")} position="left">
-                  <ActionIcon
-                    mt={25}
-                    size="md"
-                    type="button"
-                    color="red"
-                    variant="transparent"
-                    disabled={values.targets.length === 1}
-                    onClick={() => removeTarget(target.id)}
-                  >
-                    <IoCloseSharp />
-                  </ActionIcon>
-                </Tooltip>
-              </Group>
-            </Box>
-          ))}
-        </Stack>
-      </Stack>
+      <FieldRows
+        addLabel={t("addTarget")}
+        title={t("targets")}
+        onAdd={() => setField("targets", [...values.targets, createTarget()])}
+      >
+        {values.targets.map((target, index) => (
+          <FieldRow
+            key={target.id}
+            removeDisabled={values.targets.length === 1}
+            onRemove={() => removeTarget(target.id)}
+          >
+            <TextInput
+              style={{ flex: 1 }}
+              variant="filled"
+              label={`${t("targetUrl")} ${index + 1}`}
+              value={target.url}
+              onChange={(event) =>
+                updateTarget(target.id, { url: event.currentTarget.value })
+              }
+            />
+            <NumberInput
+              step={1}
+              min={1}
+              w={80}
+              max={targetWeightMax}
+              allowDecimal={false}
+              variant="filled"
+              label={t("weight")}
+              value={target.weight}
+              onChange={(weight) => updateTarget(target.id, { weight })}
+            />
+          </FieldRow>
+        ))}
+      </FieldRows>
 
-      <Divider size={3} />
+      <Divider />
 
-      <Stack p="xs" gap="xs">
-        <Text fw={700}>{t("loadBalancer")}</Text>
+      <Stack gap="md">
+        <Text fw={600}>{t("loadBalancer")}</Text>
         <Select
           allowDeselect={false}
           variant="filled"
@@ -467,9 +370,9 @@ const UpstreamForm: React.FC<GatewayNamedFormProps> = ({
         />
       </Stack>
 
-      <Divider size={3} />
+      <Divider />
 
-      <Stack p="xs" gap="xs">
+      <Stack gap="md">
         <Switch
           label={t("enableLivenessProbe")}
           checked={values.livenessEnabled}
@@ -529,9 +432,9 @@ const UpstreamForm: React.FC<GatewayNamedFormProps> = ({
         )}
       </Stack>
 
-      <Divider size={3} />
+      <Divider />
 
-      <Stack p="xs" gap="xs">
+      <Stack gap="md">
         <Switch
           label={t("enableCircuitBreaker")}
           checked={values.circuitBreakerEnabled}
@@ -562,9 +465,9 @@ const UpstreamForm: React.FC<GatewayNamedFormProps> = ({
         )}
       </Stack>
 
-      <Divider size={3} />
+      <Divider />
 
-      <Stack p="xs" gap="xs">
+      <Stack gap="md">
         <Switch
           label={t("enableTransport")}
           checked={values.transportEnabled}
@@ -603,9 +506,9 @@ const UpstreamForm: React.FC<GatewayNamedFormProps> = ({
         )}
       </Stack>
 
-      <Divider size={3} />
+      <Divider />
 
-      <Stack p="xs" gap="xs">
+      <Stack gap="md">
         <Switch
           label={t("forwardCredentials")}
           description={t("forwardCredentialsDescription")}

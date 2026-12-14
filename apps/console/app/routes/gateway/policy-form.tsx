@@ -1,5 +1,5 @@
 import OnStoreErrorSelect, { type OnStoreError } from "./on-store-error-select";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   Checkbox,
   Divider,
@@ -13,8 +13,8 @@ import type { JsonValue } from "@/services/types";
 import { isRecord, type JsonRecord } from "./config-utils";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
-  getObjectNameErrorKey,
   nameOptions,
+  type BuildResult,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
 import {
@@ -34,6 +34,7 @@ import {
   type PolicyKind,
   type PolicyScope,
 } from "./schema-options";
+import { useObjectForm } from "./use-object-form";
 
 interface Props extends GatewayNamedFormProps {
   rateLimitNames: string[];
@@ -57,11 +58,6 @@ interface FormValues {
 interface BuildContext {
   rateLimitNames: string[];
   quotaLimitNames: string[];
-}
-
-interface BuildResult {
-  errorKey: string | null;
-  value: JsonValue | null;
 }
 
 const defaultValues: FormValues = {
@@ -202,236 +198,175 @@ function formValuesToPolicy(
   }
 }
 
-const PolicyForm: React.FC<Props> = ({
-  canDelete,
-  existingNames,
-  rateLimitNames,
-  quotaLimitNames,
-  selectedName,
-  selectedValue,
-  onApply,
-  onDelete,
-}) => {
+const PolicyForm: React.FC<Props> = (props) => {
+  const { rateLimitNames, quotaLimitNames } = props;
   const t = useTranslations();
-  const [values, setValues] = useState<FormValues>(() =>
-    policyToFormValues(selectedName, selectedValue),
+  const form = useObjectForm(props, policyToFormValues, (values) =>
+    formValuesToPolicy(values, { rateLimitNames, quotaLimitNames }),
   );
-  const [error, setError] = useState<string | null>(null);
+  const { values, setField } = form;
   const limitOptions = useMemo(
     () =>
       nameOptions(values.kind === "quota" ? quotaLimitNames : rateLimitNames),
     [values.kind, rateLimitNames, quotaLimitNames],
   );
 
-  useEffect(() => {
-    setValues(policyToFormValues(selectedName, selectedValue));
-    setError(null);
-  }, [selectedName, selectedValue]);
-
-  const setField = <Key extends keyof FormValues>(
-    key: Key,
-    value: FormValues[Key],
-  ) => {
-    setValues((current) => ({ ...current, [key]: value }));
-  };
-
-  const handleApply = () => {
-    const trimmedName = values.name.trim();
-    const nameErrorKey = getObjectNameErrorKey(
-      trimmedName,
-      selectedName,
-      existingNames,
-    );
-    if (nameErrorKey) {
-      setError(t(nameErrorKey));
-      return;
-    }
-
-    const result = formValuesToPolicy(values, {
-      rateLimitNames,
-      quotaLimitNames,
-    });
-    if (!result.value) {
-      setError(t(result.errorKey ?? "invalidPolicyConfig"));
-      return;
-    }
-
-    setError(null);
-    onApply(selectedName, trimmedName, result.value);
-  };
-
   return (
-    <GatewayEntityForm
-      canDelete={canDelete}
-      error={error}
-      selectedName={selectedName}
-      onApply={handleApply}
-      onDelete={onDelete}
-    >
-      <Stack p="xs" gap="xs">
-        <TextInput
-          variant="filled"
-          label={t("objectName")}
-          value={values.name}
-          onChange={(event) => setField("name", event.currentTarget.value)}
-        />
-        <Select
-          allowDeselect={false}
-          variant="filled"
-          label={t("kind")}
-          data={policyKindOptions}
-          value={values.kind}
-          onChange={(kind) =>
-            setField("kind", (kind ?? values.kind) as PolicyKind)
-          }
-        />
-      </Stack>
+    <GatewayEntityForm form={form} panel={props}>
+      <TextInput
+        variant="filled"
+        label={t("objectName")}
+        value={values.name}
+        onChange={(event) => setField("name", event.currentTarget.value)}
+      />
+      <Select
+        allowDeselect={false}
+        variant="filled"
+        label={t("kind")}
+        data={policyKindOptions}
+        value={values.kind}
+        onChange={(kind) =>
+          setField("kind", (kind ?? values.kind) as PolicyKind)
+        }
+      />
 
-      <Divider size={3} />
+      <Divider />
 
-      <Stack p="xs" gap="xs">
-        {values.kind === "auth" && (
-          <Stack gap="xs">
-            <Checkbox.Group
-              label={t("authStrategies")}
-              value={values.authStrategies}
-              onChange={(strategies) =>
-                setField("authStrategies", strategies.filter(isAuthStrategy))
-              }
-            >
-              <Stack mt="xs" gap="xs">
-                {authStrategyOptions.map((strategy) => (
-                  <Checkbox
-                    key={strategy.value}
-                    value={strategy.value}
-                    label={strategy.label}
-                  />
-                ))}
-              </Stack>
-            </Checkbox.Group>
-            {values.authStrategies.includes("oauth") && (
-              <TextInput
-                variant="filled"
-                label={t("audience")}
-                value={values.audience}
-                onChange={(event) =>
-                  setField("audience", event.currentTarget.value)
-                }
-              />
-            )}
-          </Stack>
-        )}
-
-        {values.kind === "access_control" && (
-          <Stack gap="xs">
+      {values.kind === "auth" && (
+        <Stack gap="md">
+          <Checkbox.Group
+            label={t("authStrategies")}
+            value={values.authStrategies}
+            onChange={(strategies) =>
+              setField("authStrategies", strategies.filter(isAuthStrategy))
+            }
+          >
+            <Stack mt="xs" gap="xs">
+              {authStrategyOptions.map((strategy) => (
+                <Checkbox
+                  key={strategy.value}
+                  value={strategy.value}
+                  label={strategy.label}
+                />
+              ))}
+            </Stack>
+          </Checkbox.Group>
+          {values.authStrategies.includes("oauth") && (
             <TextInput
               variant="filled"
-              label={t("resource")}
-              value={values.resource}
+              label={t("audience")}
+              value={values.audience}
               onChange={(event) =>
-                setField("resource", event.currentTarget.value)
+                setField("audience", event.currentTarget.value)
               }
             />
+          )}
+        </Stack>
+      )}
+
+      {values.kind === "access_control" && (
+        <Stack gap="md">
+          <TextInput
+            variant="filled"
+            label={t("resource")}
+            value={values.resource}
+            onChange={(event) =>
+              setField("resource", event.currentTarget.value)
+            }
+          />
+          <Select
+            allowDeselect={false}
+            variant="filled"
+            label={t("envProfile")}
+            data={envProfileOptions}
+            value={values.env}
+            onChange={(env) =>
+              setField("env", (env ?? values.env) as EnvProfile)
+            }
+          />
+        </Stack>
+      )}
+
+      {(values.kind === "rate_limit" || values.kind === "quota") && (
+        <OnStoreErrorSelect
+          value={values.onStoreError}
+          onChange={(mode) => setField("onStoreError", mode)}
+        />
+      )}
+
+      {values.kind === "rate_limit" && (
+        <Stack gap="md">
+          <Select
+            searchable
+            variant="filled"
+            label={t("limit")}
+            placeholder={t("selectLimit")}
+            data={limitOptions}
+            value={values.rateLimit || null}
+            onChange={(limit) => setField("rateLimit", limit ?? "")}
+          />
+          <Select
+            allowDeselect={false}
+            variant="filled"
+            label={t("scope")}
+            data={policyScopeOptions}
+            value={values.scope}
+            onChange={(scope) =>
+              setField("scope", (scope ?? values.scope) as PolicyScope)
+            }
+          />
+          {values.scope === "org" && (
             <Select
               allowDeselect={false}
               variant="filled"
-              label={t("envProfile")}
-              data={envProfileOptions}
-              value={values.env}
-              onChange={(env) =>
-                setField("env", (env ?? values.env) as EnvProfile)
+              label={t("onMissing")}
+              data={onMissingOptions}
+              value={values.onMissing}
+              onChange={(value) =>
+                setField("onMissing", (value ?? values.onMissing) as OnMissing)
               }
             />
-          </Stack>
-        )}
+          )}
+        </Stack>
+      )}
 
-        {(values.kind === "rate_limit" || values.kind === "quota") && (
-          <OnStoreErrorSelect
-            value={values.onStoreError}
-            onChange={(mode) => setField("onStoreError", mode)}
-          />
-        )}
-
-        {values.kind === "rate_limit" && (
-          <Stack gap="xs">
+      {values.kind === "quota" && (
+        <Stack gap="md">
+          <Group grow align="flex-start">
             <Select
               searchable
               variant="filled"
               label={t("limit")}
               placeholder={t("selectLimit")}
               data={limitOptions}
-              value={values.rateLimit || null}
-              onChange={(limit) => setField("rateLimit", limit ?? "")}
+              value={values.quotaLimit || null}
+              onChange={(limit) => setField("quotaLimit", limit ?? "")}
             />
+          </Group>
+          <Select
+            allowDeselect={false}
+            variant="filled"
+            label={t("scope")}
+            data={policyScopeOptions}
+            value={values.scope}
+            onChange={(scope) =>
+              setField("scope", (scope ?? values.scope) as PolicyScope)
+            }
+          />
+          {values.scope === "org" && (
             <Select
               allowDeselect={false}
               variant="filled"
-              label={t("scope")}
-              data={policyScopeOptions}
-              value={values.scope}
-              onChange={(scope) =>
-                setField("scope", (scope ?? values.scope) as PolicyScope)
+              label={t("onMissing")}
+              data={onMissingOptions}
+              value={values.onMissing}
+              onChange={(value) =>
+                setField("onMissing", (value ?? values.onMissing) as OnMissing)
               }
             />
-            {values.scope === "org" && (
-              <Select
-                allowDeselect={false}
-                variant="filled"
-                label={t("onMissing")}
-                data={onMissingOptions}
-                value={values.onMissing}
-                onChange={(value) =>
-                  setField(
-                    "onMissing",
-                    (value ?? values.onMissing) as OnMissing,
-                  )
-                }
-              />
-            )}
-          </Stack>
-        )}
-
-        {values.kind === "quota" && (
-          <Stack gap="xs">
-            <Group grow align="flex-start">
-              <Select
-                searchable
-                variant="filled"
-                label={t("limit")}
-                placeholder={t("selectLimit")}
-                data={limitOptions}
-                value={values.quotaLimit || null}
-                onChange={(limit) => setField("quotaLimit", limit ?? "")}
-              />
-            </Group>
-            <Select
-              allowDeselect={false}
-              variant="filled"
-              label={t("scope")}
-              data={policyScopeOptions}
-              value={values.scope}
-              onChange={(scope) =>
-                setField("scope", (scope ?? values.scope) as PolicyScope)
-              }
-            />
-            {values.scope === "org" && (
-              <Select
-                allowDeselect={false}
-                variant="filled"
-                label={t("onMissing")}
-                data={onMissingOptions}
-                value={values.onMissing}
-                onChange={(value) =>
-                  setField(
-                    "onMissing",
-                    (value ?? values.onMissing) as OnMissing,
-                  )
-                }
-              />
-            )}
-          </Stack>
-        )}
-      </Stack>
+          )}
+        </Stack>
+      )}
     </GatewayEntityForm>
   );
 };

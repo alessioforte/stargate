@@ -1,5 +1,6 @@
 import type { JsonValue } from "@/services/types";
 import { isRecord } from "./config-utils";
+import type { BuildResult } from "./gateway-form-utils";
 import {
   isMatchKind,
   pathOperatorOptions,
@@ -22,11 +23,6 @@ export interface MatchValues {
   present: boolean;
   cidrs: string[];
   children: MatchValues[];
-}
-
-interface BuildResult {
-  errorKey: string | null;
-  value: JsonValue | null;
 }
 
 let matchId = 0;

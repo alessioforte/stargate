@@ -8,7 +8,7 @@ import {
 } from "@/components";
 import { useTranslations } from "@/i18n";
 import useStore from "@/store";
-import GatewayEditorDrawer from "./gateway-editor-drawer";
+import GatewayObjectPanel from "./gateway-object-panel";
 import GatewaySectionTable from "./gateway-section-table";
 import GatewayToolbar from "./gateway-toolbar";
 import GatewayIngressSettings from "./gateway-ingress-settings";
@@ -130,13 +130,13 @@ const GatewayPage = () => {
         onSelect={builder.selectObject}
       />
 
-      <GatewayEditorDrawer
+      <GatewayObjectPanel
         config={builder.config}
-        drawerMode={builder.drawerMode}
+        creating={builder.creating}
         existingNames={builder.selectedNames}
-        opened={builder.drawerOpened}
+        opened={builder.panelOpened}
+        section={builder.selectedSection}
         selectedName={builder.editorName}
-        selectedSection={builder.selectedSection}
         selectedValue={builder.editorValue}
         onApply={builder.applyObject}
         onClose={builder.closeEditor}

@@ -1,8 +1,9 @@
 import OnStoreErrorSelect from "./on-store-error-select";
-import { Select, SimpleGrid, TextInput } from "@mantine/core";
+import { Select, TextInput } from "@mantine/core";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
 import { getPathRecord, isRecord, type JsonRecord } from "./config-utils";
+import classes from "./gateway-ingress-settings.module.css";
 
 interface Props {
   config: JsonValue | null;
@@ -23,7 +24,7 @@ const GatewayIngressSettings: React.FC<Props> = ({ config, onChange }) => {
     .sort();
 
   return (
-    <SimpleGrid cols={{ base: 1, md: 3 }} spacing="lg">
+    <div className={classes.fields}>
       <Select
         label={t("ingressLimit")}
         description={t("ingressLimitDescription")}
@@ -51,7 +52,7 @@ const GatewayIngressSettings: React.FC<Props> = ({ config, onChange }) => {
           onChange({ ...ingress, timeout: event.currentTarget.value })
         }
       />
-    </SimpleGrid>
+    </div>
   );
 };
 
