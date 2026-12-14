@@ -9,21 +9,26 @@ network hop to an auth service.
 [![Dependency audit](https://github.com/alessioforte/stargate/actions/workflows/dependency-audit.yml/badge.svg)](https://github.com/alessioforte/stargate/actions/workflows/dependency-audit.yml)
 [![License: ELv2](https://img.shields.io/badge/license-ELv2%20(free%20to%20self--host)-blue)](#license)
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/home-dark.png">
-    <img src="docs/assets/screenshots/home-light.png" alt="Stargate Console overview with identity counts, gateway runtime, system health, audit delivery and recent activity">
-  </picture>
-</p>
-<p align="center">Console</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/login-dark.png">
-    <img src="docs/assets/screenshots/login-light.png" alt="Stargate hosted login page with username and password fields">
-  </picture>
-</p>
-<p align="center">Hosted login</p>
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/home-dark.png">
+        <img src="docs/assets/screenshots/home-light.png" alt="Stargate Console overview with identity counts, gateway runtime, system health, audit delivery and recent activity">
+      </picture>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/login-dark.png">
+        <img src="docs/assets/screenshots/login-light.png" alt="Stargate hosted login page with username and password fields">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">Console</td>
+    <td align="center">Hosted login</td>
+  </tr>
+</table>
 
 Stargate manages users, organizations, sessions, and API keys; acts as an
 OAuth 2.0 and OpenID Connect provider; and routes traffic to your services with
