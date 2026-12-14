@@ -13,6 +13,7 @@ export default function SessionsPage() {
   const {
     adminSessions,
     getAdminSessions,
+    language,
     revokeAdminSession,
     revokeUserSessions,
   } = useStore();
@@ -119,7 +120,7 @@ export default function SessionsPage() {
             hasNextPage: nextCursor !== null,
           }}
           onPaginationChange={changePage}
-          columns={columns}
+          columns={columns(language)}
           data={adminSessions.data?.data ?? []}
           empty={adminSessions.data?.data?.length === 0}
           meta={{

@@ -14,4 +14,13 @@ export default [
       .click();
     await page.getByRole("dialog").waitFor();
   }),
+  view("sessions-revoke-all", "/stargate/sessions", ready, async (page) => {
+    const row = page
+      .getByRole("row")
+      .filter({ hasText: "leo.rowan@example.com" });
+    await row
+      .getByRole("button", { name: "Revoke all user sessions", exact: true })
+      .click();
+    await page.getByRole("dialog").waitFor();
+  }),
 ];

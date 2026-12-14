@@ -191,5 +191,19 @@ export async function seed(api, token) {
       attrs: { team: "Operations" },
     });
   }
+  await create("oauth/clients", {
+    clientId: "ledger-desk",
+    name: "Ledger Desk",
+    description: "Ledger Desk back office",
+    tokenEndpointAuthMethod: "client_secret_basic",
+    grantTypes: ["authorization_code", "refresh_token"],
+    responseTypes: ["code"],
+    redirectUris: ["https://ledger-desk.example.com/auth/callback"],
+    postLogoutRedirectUris: ["https://ledger-desk.example.com/signed-out"],
+    initiateLoginUri: "https://ledger-desk.example.com/login",
+    scopes: ["openid", "email", "profile", "offline_access"],
+    audiences: ["https://api.example.com"],
+    attrs: { team: "Finance" },
+  });
   return { userEmail: users[0].email, organizationName: organizations[0].name };
 }

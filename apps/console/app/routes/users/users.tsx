@@ -1,18 +1,35 @@
 import { useCursorPagination } from "@/hooks/use-cursor-pagination";
 import { useState, useEffect } from "react";
-import { Alert } from "@mantine/core";
+import { Alert, Box, Button, Stack, Tabs } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
+import { LuPlus } from "react-icons/lu";
 import useStore from "@/store";
-import { Page, Panel, Table, SearchInput, useConfirmModal } from "@/components";
-import type { User, UserInvitation } from "@/services/types";
+import {
+  AsyncSearchSelect,
+  Page,
+  Panel,
+  Table,
+  SearchInput,
+  useConfirmModal,
+} from "@/components";
+import type {
+  CreateUserInvitationRequest,
+  CreateUserRequest,
+  JsonValue,
+  UpdateUserRequest,
+  User,
+  UserInvitation,
+} from "@/services/types";
 import { useTranslations } from "@/i18n";
-import CreateUser from "./create-user";
-import EditUser from "./edit-user";
+import UserPanel from "./user-panel";
 import { columns } from "./columns";
 import { invitationColumns } from "./invitation-columns";
 
+type PageTab = "users" | "invitations";
+
 const UsersPage = () => {
   const {
+    language,
     adminHealth,
     getAdminHealth,
     users,
@@ -23,6 +40,7 @@ const UsersPage = () => {
     getUsers,
     getUserInvitations,
     getOrganizations,
+    searchOrganizationOptions,
     getOAuthClients,
     getSuperAdminUsers,
     createUser,
@@ -36,9 +54,14 @@ const UsersPage = () => {
   const t = useTranslations();
   const { confirm, confirmModal } = useConfirmModal();
 
+  const [tab, setTab] = useState<PageTab>("users");
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [search, setSearch] = useState("");
+  const [organizationId, setOrganizationId] = useState<string | null>(null);
+  const [invitationSearch, setInvitationSearch] = useState("");
+  // Remounting the invitation search box empties it.
+  const [invitationSearchKey, setInvitationSearchKey] = useState(0);
   const { cursor, pageSize, options, reset, change } = useCursorPagination(
     users.isSuccess() ? users.data?.nextCursor : null,
   );
@@ -46,6 +69,7 @@ const UsersPage = () => {
     cursor: invitationCursor,
     pageSize: invitationPageSize,
     options: invitationOptions,
+    reset: resetInvitations,
     change: changeInvitations,
   } = useCursorPagination(
     userInvitations.isSuccess() ? userInvitations.data?.nextCursor : null,
@@ -54,10 +78,11 @@ const UsersPage = () => {
   useEffect(() => {
     getUsers({
       q: search || undefined,
+      organizationId: organizationId ?? undefined,
       limit: pageSize,
       cursor,
     });
-  }, [getUsers, search, cursor, pageSize]);
+  }, [getUsers, search, organizationId, cursor, pageSize]);
 
   useEffect(() => {
     getSuperAdminUsers();
@@ -76,21 +101,24 @@ const UsersPage = () => {
   const invitationsKnown = adminHealth.data != null || adminHealth.isError();
 
   // Users and invitations are separate cursor-paginated collections, so they
-  // load and paginate independently; the page shows them in two sections.
+  // load, search and paginate independently; each has its own tab.
   useEffect(() => {
     if (!invitationsEnabled || !invitationsKnown) return;
     void getUserInvitations({
+      q: invitationSearch || undefined,
       limit: invitationPageSize,
       cursor: invitationCursor,
     });
   }, [
     getUserInvitations,
+    invitationSearch,
     invitationCursor,
     invitationPageSize,
     invitationsEnabled,
     invitationsKnown,
   ]);
 
+  // Choices for the initial organization of a new user.
   useEffect(() => {
     getOrganizations({ limit: 100 });
   }, [getOrganizations]);
@@ -111,6 +139,52 @@ const UsersPage = () => {
     reset();
   };
 
+  const handleOrganization = (id: string | null) => {
+    setOrganizationId(id);
+    reset();
+  };
+
+  const handleInvitationSearch = (query: string) => {
+    setInvitationSearch(query);
+    resetInvitations();
+  };
+
+  const handleNew = () => {
+    setSelectedUser(null);
+    open();
+  };
+
+  const handleCreate = async (user: CreateUserRequest) => {
+    const created = await createUser(user);
+    if (created) setSelectedUser(created);
+    return created;
+  };
+
+  const handleUpdate = async (id: string, user: UpdateUserRequest) => {
+    const updated = await updateUser(id, user);
+    if (updated) setSelectedUser(updated);
+    return updated;
+  };
+
+  const handleUpdateAttrs = async (id: string, attrs: JsonValue) => {
+    const updated = await updateUserAttrs(id, attrs);
+    if (updated) setSelectedUser(updated);
+    return updated;
+  };
+
+  // A new invitation is the newest one: show the unfiltered first page.
+  const handleInvite = async (invitation: CreateUserInvitationRequest) => {
+    const sent = await inviteUser(invitation);
+    if (sent) {
+      close();
+      setTab("invitations");
+      setInvitationSearch("");
+      setInvitationSearchKey((key) => key + 1);
+      resetInvitations();
+    }
+    return sent;
+  };
+
   const confirmInvitationRevocation = async (invitation: UserInvitation) => {
     const confirmed = await confirm({
       title: t("revokeInvitation"),
@@ -125,69 +199,115 @@ const UsersPage = () => {
       title={t("users")}
       description={t("pages.users")}
       actions={
-        <CreateUser
-          organizations={organizations?.data?.data ?? []}
-          apps={apps}
-          onSave={createUser}
-          onInvite={inviteUser}
-          invitationsEnabled={invitationsEnabled}
-        />
+        <Button leftSection={<LuPlus size={16} />} onClick={handleNew}>
+          {t("newUser")}
+        </Button>
       }
     >
-      {invitationsEnabled && userInvitations.isError() && (
-        <Alert color="red">{userInvitations.message}</Alert>
-      )}
-      {invitationsEnabled && (
-        <Panel title={t("invitations")}>
-          <Table
-            pagination
-            paginationOptions={invitationOptions}
-            onPaginationChange={changeInvitations}
-            columns={invitationColumns}
-            data={userInvitations.data?.data ?? []}
-            empty={userInvitations.data?.data?.length === 0}
-            loading={!invitationsKnown || userInvitations.isLoading()}
-            meta={{
-              onResendInvitation: (invitation: UserInvitation) => {
-                void resendUserInvitation(invitation.id);
-              },
-              onRevokeInvitation: (invitation: UserInvitation) => {
-                void confirmInvitationRevocation(invitation);
-              },
-            }}
-          />
-        </Panel>
-      )}
-      <Panel
-        toolbar={
-          <SearchInput placeholder={t("search")} onSearch={handleSearch} />
-        }
+      <Tabs
+        value={invitationsEnabled ? tab : "users"}
+        onChange={(value) => value && setTab(value as PageTab)}
       >
-        <Table
-          pagination
-          paginationOptions={options}
-          onPaginationChange={change}
-          columns={columns}
-          data={users?.data?.data ?? []}
-          empty={users?.data?.data?.length === 0}
-          loading={users?.isLoading() ?? false}
-          meta={{
-            open,
-            superAdminUsers: superAdminUsers?.data ?? [],
-            setSelectedItem: setSelectedUser,
-          }}
-        />
-      </Panel>
-      <EditUser
+        {invitationsEnabled && (
+          <Tabs.List mb="md">
+            <Tabs.Tab value="users">{t("users")}</Tabs.Tab>
+            <Tabs.Tab value="invitations">{t("invitations")}</Tabs.Tab>
+          </Tabs.List>
+        )}
+
+        <Tabs.Panel value="users">
+          <Panel
+            toolbar={
+              <>
+                <SearchInput
+                  placeholder={t("search")}
+                  onSearch={handleSearch}
+                />
+                {/* As wide as the search box beside it. */}
+                <Box w={280} maw="100%">
+                  <AsyncSearchSelect
+                    label=""
+                    placeholder={t("filterByOrganization")}
+                    fetchFn={searchOrganizationOptions}
+                    value={organizationId}
+                    onChange={handleOrganization}
+                  />
+                </Box>
+              </>
+            }
+          >
+            <Table
+              pagination
+              paginationOptions={options}
+              onPaginationChange={change}
+              columns={columns}
+              data={users?.data?.data ?? []}
+              empty={users?.data?.data?.length === 0}
+              loading={users?.isLoading() ?? false}
+              meta={{
+                open,
+                language,
+                superAdminUsers: superAdminUsers?.data ?? [],
+                setSelectedItem: setSelectedUser,
+              }}
+            />
+          </Panel>
+        </Tabs.Panel>
+
+        {invitationsEnabled && (
+          <Tabs.Panel value="invitations">
+            <Stack gap="md">
+              {userInvitations.isError() && (
+                <Alert color="red">{userInvitations.message}</Alert>
+              )}
+              <Panel
+                toolbar={
+                  <SearchInput
+                    key={invitationSearchKey}
+                    placeholder={t("search")}
+                    onSearch={handleInvitationSearch}
+                  />
+                }
+              >
+                {/* Narrower than its columns, the badge and actions get cut:
+                    scroll instead. */}
+                <Table
+                  minWidth={690}
+                  pagination
+                  paginationOptions={invitationOptions}
+                  onPaginationChange={changeInvitations}
+                  columns={invitationColumns}
+                  data={userInvitations.data?.data ?? []}
+                  empty={userInvitations.data?.data?.length === 0}
+                  loading={!invitationsKnown || userInvitations.isLoading()}
+                  meta={{
+                    language,
+                    onResendInvitation: (invitation: UserInvitation) => {
+                      void resendUserInvitation(invitation.id);
+                    },
+                    onRevokeInvitation: (invitation: UserInvitation) => {
+                      void confirmInvitationRevocation(invitation);
+                    },
+                  }}
+                />
+              </Panel>
+            </Stack>
+          </Tabs.Panel>
+        )}
+      </Tabs>
+      {/* Closing keeps the selection, so the closing animation shows it. */}
+      <UserPanel
+        apps={apps}
+        invitationsEnabled={invitationsEnabled}
         opened={opened}
+        organizations={organizations?.data?.data ?? []}
         user={selectedUser}
-        onClose={() => {
-          setSelectedUser(null);
-          close();
-        }}
-        onSave={updateUser}
+        onClose={close}
+        onCreate={handleCreate}
         onDelete={deleteUser}
-        onAttrsSave={updateUserAttrs}
+        onInvite={handleInvite}
+        onUpdate={handleUpdate}
+        onUpdateAttrs={handleUpdateAttrs}
       />
       {confirmModal}
     </Page>
