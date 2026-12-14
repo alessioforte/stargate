@@ -41,6 +41,8 @@ export interface EntityPanelConfirmation {
 
 export interface EntityPanelDestructiveAction extends EntityPanelAction {
   confirmation: EntityPanelConfirmation;
+  /** The entity outlives the action: confirming returns to the form. */
+  keepOpen?: boolean;
 }
 
 export interface EntityPanelTab {
@@ -184,9 +186,10 @@ const EntityPanel: React.FC<Props> = ({
       word !== selectedDestructive.confirmation.word
     )
       return;
-    const confirmed = await run(selectedDestructive);
-    if (confirmed) onClose();
-  }, [selectedDestructive, onClose, run, word]);
+    if (!(await run(selectedDestructive))) return;
+    if (selectedDestructive.keepOpen) backToForm();
+    else onClose();
+  }, [backToForm, selectedDestructive, onClose, run, word]);
 
   const closeAfterDiscard = useCallback(() => {
     setView("form");
