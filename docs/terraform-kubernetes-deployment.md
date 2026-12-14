@@ -424,7 +424,7 @@ semantics and shutdown timing.
 
 ## Chart guarantees
 
-Chart `0.2.0` provides:
+Chart `0.3.0` provides:
 
 - release-scoped ConfigMaps, Secrets, PVCs, and workload names;
 - ConfigMap rejection for known sensitive keys;
