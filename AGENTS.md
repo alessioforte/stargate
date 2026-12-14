@@ -1884,9 +1884,10 @@ createOrganization: async (organization) => {
 - `EntityPanel` owns the form, compact header, scrolling body, tabs and fixed
   action footer. Create and edit share one panel and one Save; a successful save
   keeps it open. Destructive confirmations and one-time secrets stay inside it.
-  `dirty` guards closing an unsaved draft, Escape closes or returns to the form,
-  and Cmd/Ctrl+Enter submits. Attribute editors use a `flush` tab. Pages pass
-  fields and callbacks, never a nested form.
+  `dirty` guards closing an unsaved draft. Escape closes the form or returns from
+  a confirmation; a one-time secret ignores Escape and outside clicks until its
+  explicit Close. Cmd/Ctrl+Enter submits. Attribute editors use a `flush` tab.
+  Pages pass fields and callbacks, never a nested form.
 - Props/children only; no store, services, or domain-type imports. A component
   that needs `@/store` or `@/services` belongs in `app/routes/`.
 
