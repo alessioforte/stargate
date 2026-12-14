@@ -71,13 +71,21 @@ const OAuthClientsPage = () => {
 
   const handleEnable = async (clientId: string) => {
     const updated = await enableOAuthClient(clientId);
-    if (updated) setSelectedOAuthClient(updated);
+    if (updated) {
+      setSelectedOAuthClient((current) =>
+        current?.clientId === clientId ? updated : current,
+      );
+    }
     return updated;
   };
 
   const handleDisable = async (clientId: string) => {
     const updated = await disableOAuthClient(clientId);
-    if (updated) setSelectedOAuthClient(updated);
+    if (updated) {
+      setSelectedOAuthClient((current) =>
+        current?.clientId === clientId ? updated : current,
+      );
+    }
     return updated;
   };
 

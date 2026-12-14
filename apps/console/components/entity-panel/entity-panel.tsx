@@ -45,8 +45,14 @@ export interface EntityPanelDestructiveAction extends EntityPanelAction {
   keepOpen?: boolean;
 }
 
+interface EntityPanelControls {
+  pending: boolean;
+  run: (action: EntityPanelAction) => Promise<boolean>;
+}
+
 export interface EntityPanelTab {
-  content: ReactNode;
+  /** Render a tab action through `run` to share the panel's pending state. */
+  content: ReactNode | ((controls: EntityPanelControls) => ReactNode);
   /** Validation message shown beside the tab label. */
   error?: ReactNode;
   /** Lets the content fill the body edge to edge instead of scrolling. */
@@ -384,7 +390,9 @@ const EntityPanel: React.FC<Props> = ({
                       value={tab.value}
                       className={`${classes.tabBody}${tab.flush ? ` ${classes.tabBodyFlush}` : ""}`}
                     >
-                      {tab.content}
+                      {typeof tab.content === "function"
+                        ? tab.content({ pending, run })
+                        : tab.content}
                     </Tabs.Panel>
                   ))}
                 </Tabs>
