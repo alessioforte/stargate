@@ -1,7 +1,8 @@
-import { Alert, Box, Stack, Text } from "@mantine/core";
+import { Alert, Stack, Text } from "@mantine/core";
 import { CodeBox } from "@/components";
 import { useTranslations } from "@/i18n";
 import type { PolicyDiagnostic } from "@/services/types";
+import classes from "./access-control-policies.module.css";
 
 interface Props {
   content: string;
@@ -17,23 +18,24 @@ const DocumentEditor: React.FC<Props> = ({
   const t = useTranslations();
 
   return (
-    <Stack gap="sm">
+    <>
+      <div className={classes.editor}>
+        <CodeBox language="yaml" value={content} onChange={onChange} />
+      </div>
+
+      {/* Below the editor, so the text does not move when they appear. */}
       {diagnostics.length > 0 && (
-        <Alert color="red" variant="light">
+        <Alert color="red" radius={0} className={classes.diagnostics}>
           <Stack gap={4}>
             {diagnostics.slice(0, 5).map((diagnostic) => (
-              <Text key={`${diagnostic.line}-${diagnostic.message}`} size="sm">
+              <Text key={`${diagnostic.line}-${diagnostic.message}`}>
                 {t("line")} {diagnostic.line}: {diagnostic.message}
               </Text>
             ))}
           </Stack>
         </Alert>
       )}
-
-      <Box>
-        <CodeBox language="yaml" value={content} onChange={onChange} />
-      </Box>
-    </Stack>
+    </>
   );
 };
 

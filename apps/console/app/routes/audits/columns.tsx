@@ -5,7 +5,7 @@ import { getTranslation } from "@/i18n";
 import { createDetailsColumn } from "@/components";
 import { formatDate } from "@/lib/format-date";
 
-export const columns: ColumnDef<OutboxEvent>[] = [
+export const createColumns = (language: string): ColumnDef<OutboxEvent>[] => [
   {
     accessorKey: "seq",
     header: () => getTranslation("seq").toLowerCase(),
@@ -14,16 +14,14 @@ export const columns: ColumnDef<OutboxEvent>[] = [
   {
     accessorKey: "eventId",
     header: () => getTranslation("eventId").toLowerCase(),
-    cell: ({ row }) => (
-      <Code style={{ fontSize: 12 }}>{row.original.eventId}</Code>
-    ),
+    cell: ({ row }) => <Code>{row.original.eventId}</Code>,
   },
   {
     accessorKey: "operationId",
     header: () => getTranslation("operationId").toLowerCase(),
     cell: ({ row }) =>
       row.original.operationId ? (
-        <Code style={{ fontSize: 12 }}>{row.original.operationId}</Code>
+        <Code>{row.original.operationId}</Code>
       ) : (
         <span style={{ color: "var(--mantine-color-dimmed)" }}>—</span>
       ),
@@ -56,14 +54,14 @@ export const columns: ColumnDef<OutboxEvent>[] = [
   {
     accessorKey: "createdAt",
     header: () => getTranslation("createdAt").toLowerCase(),
-    cell: (props) => formatDate(props.row.original.createdAt),
+    cell: (props) => formatDate(props.row.original.createdAt, null, language),
   },
   {
     accessorKey: "publishedAt",
     header: () => getTranslation("publishedAt").toLowerCase(),
     cell: (props) =>
       props.row.original.publishedAt ? (
-        formatDate(props.row.original.publishedAt)
+        formatDate(props.row.original.publishedAt, null, language)
       ) : (
         <span style={{ color: "var(--mantine-color-dimmed)" }}>—</span>
       ),

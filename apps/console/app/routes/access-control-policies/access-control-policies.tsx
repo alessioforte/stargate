@@ -14,6 +14,7 @@ import type {
   EvaluateAccessControlCapabilitiesRequest,
   EvaluateAccessControlRequest,
 } from "@/services/types";
+import classes from "./access-control-policies.module.css";
 import AccessControlToolbar from "./access-control-toolbar";
 import CapabilityEvaluator from "./capability-evaluator";
 import { accessControlRuleColumns } from "./columns";
@@ -46,6 +47,10 @@ const AccessControlPolicies = () => {
   const [content, setContent] = useState("");
   const [syncedRevision, setSyncedRevision] = useState<string | null>(null);
   const [validatedContent, setValidatedContent] = useState<string | null>(null);
+  const [tab, setTab] = useState("list");
+
+  // Only the shown tab stretches: the hidden ones stay mounted.
+  const fill = (value: string) => (tab === value ? classes.fill : undefined);
 
   useEffect(() => {
     getAccessControlRules();
@@ -205,14 +210,12 @@ const AccessControlPolicies = () => {
         <Alert color="red">{accessControlRules.message}</Alert>
       )}
 
-      <Tabs defaultValue="list">
+      <Tabs value={tab} onChange={(value) => setTab(value ?? "list")}>
         <Tabs.List mb="md">
           <Tabs.Tab value="list">
             <Group gap={6}>
               {t("rules")}
-              <Badge size="sm" color="gray">
-                {rows.length}
-              </Badge>
+              <Badge color="gray">{rows.length}</Badge>
             </Group>
           </Tabs.Tab>
           <Tabs.Tab value="document">{t("document")}</Tabs.Tab>
@@ -242,7 +245,7 @@ const AccessControlPolicies = () => {
           </Stack>
         </Tabs.Panel>
 
-        <Tabs.Panel value="document">
+        <Tabs.Panel value="document" className={fill("document")}>
           <Panel>
             <DocumentEditor
               content={content}
@@ -254,34 +257,30 @@ const AccessControlPolicies = () => {
           </Panel>
         </Tabs.Panel>
 
-        <Tabs.Panel value="evaluator">
-          <Panel padded>
-            <RuleEvaluator
-              error={accessControlEvaluation.message}
-              loading={accessControlEvaluation.isLoading()}
-              result={accessControlEvaluation.data}
-              onEvaluate={handleEvaluate}
-            />
-          </Panel>
+        <Tabs.Panel value="evaluator" className={fill("evaluator")}>
+          <RuleEvaluator
+            error={accessControlEvaluation.message}
+            loading={accessControlEvaluation.isLoading()}
+            result={accessControlEvaluation.data}
+            onEvaluate={handleEvaluate}
+          />
         </Tabs.Panel>
 
-        <Tabs.Panel value="capabilities">
-          <Panel padded>
-            <CapabilityEvaluator
-              error={
-                accessControlCapabilitiesEvaluation.isError()
-                  ? accessControlCapabilitiesEvaluation.message
-                  : undefined
-              }
-              loading={accessControlCapabilitiesEvaluation.isLoading()}
-              result={
-                accessControlCapabilitiesEvaluation.isSuccess()
-                  ? accessControlCapabilitiesEvaluation.data
-                  : null
-              }
-              onEvaluate={handleEvaluateCapabilities}
-            />
-          </Panel>
+        <Tabs.Panel value="capabilities" className={fill("capabilities")}>
+          <CapabilityEvaluator
+            error={
+              accessControlCapabilitiesEvaluation.isError()
+                ? accessControlCapabilitiesEvaluation.message
+                : undefined
+            }
+            loading={accessControlCapabilitiesEvaluation.isLoading()}
+            result={
+              accessControlCapabilitiesEvaluation.isSuccess()
+                ? accessControlCapabilitiesEvaluation.data
+                : null
+            }
+            onEvaluate={handleEvaluateCapabilities}
+          />
         </Tabs.Panel>
       </Tabs>
     </Page>

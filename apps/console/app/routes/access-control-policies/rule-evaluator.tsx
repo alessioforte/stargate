@@ -8,7 +8,6 @@ import {
   SimpleGrid,
   Text,
   TextInput,
-  Title,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { GoShieldCheck, GoShieldX } from "react-icons/go";
@@ -20,7 +19,8 @@ import type {
   EvaluateAccessControlResponse,
   JsonValue,
 } from "@/services/types";
-import { CodeBox } from "@/components";
+import { CodeBox, Panel } from "@/components";
+import classes from "./access-control-policies.module.css";
 
 interface FormValues {
   action: AccessControlResourceAction | "";
@@ -66,6 +66,21 @@ function parseContext(value: string): Record<string, JsonValue> {
   return parsed as Record<string, JsonValue>;
 }
 
+const Metric = ({
+  label,
+  value,
+}: {
+  label: string;
+  value: React.ReactNode;
+}) => (
+  <Box>
+    <Text size="xs" c="dimmed">
+      {label}
+    </Text>
+    <Text fw={700}>{value}</Text>
+  </Box>
+);
+
 const RuleEvaluator: React.FC<Props> = ({
   error,
   loading,
@@ -107,109 +122,84 @@ const RuleEvaluator: React.FC<Props> = ({
 
   return (
     <form onSubmit={form.onSubmit(handleSubmit)}>
-      <Group p="xs" justify="space-between">
-        <Box>
-          <Title order={5}>{t("ruleEvaluator")}</Title>
-          <Text size="sm" c="dimmed">
-            {t("ruleEvaluatorHint")}
-          </Text>
-        </Box>
-        <Button
-          type="submit"
-          leftSection={<LuTestTube />}
-          loading={loading}
-          size="compact-sm"
-        >
-          {t("evaluate")}
-        </Button>
-      </Group>
+      <Panel
+        title={t("ruleEvaluator")}
+        toolbar={<Text c="dimmed">{t("ruleEvaluatorHint")}</Text>}
+        actions={
+          <Button type="submit" leftSection={<LuTestTube />} loading={loading}>
+            {t("evaluate")}
+          </Button>
+        }
+      >
+        {error && (
+          <Alert color="red" radius={0}>
+            {error}
+          </Alert>
+        )}
 
-      {error && (
-        <Alert color="red" variant="light">
-          {error}
-        </Alert>
-      )}
+        <SimpleGrid p="md" cols={{ base: 1, sm: 3 }} spacing="sm">
+          <TextInput
+            withAsterisk
+            label={t("subject")}
+            {...form.getInputProps("subject")}
+          />
+          <TextInput
+            withAsterisk
+            label={t("resource")}
+            {...form.getInputProps("resource")}
+          />
+          <Select
+            clearable
+            label={t("action")}
+            data={actionOptions}
+            value={form.values.action || null}
+            onChange={(value) =>
+              form.setFieldValue(
+                "action",
+                (value as AccessControlResourceAction | null) ?? "",
+              )
+            }
+          />
+        </SimpleGrid>
 
-      <SimpleGrid p="xs" cols={{ base: 1, sm: 3 }} spacing="xs">
-        <TextInput
-          withAsterisk
-          label={t("subject")}
-          {...form.getInputProps("subject")}
-        />
-        <TextInput
-          withAsterisk
-          label={t("resource")}
-          {...form.getInputProps("resource")}
-        />
-        <Select
-          clearable
-          label={t("action")}
-          data={actionOptions}
-          value={form.values.action || null}
-          onChange={(value) =>
-            form.setFieldValue(
-              "action",
-              (value as AccessControlResourceAction | null) ?? "",
-            )
-          }
-        />
-      </SimpleGrid>
-
-      <Group mt="xl" p="xs" justify="space-between">
-        <Text size="sm" fw={700}>
+        <div className={classes.label}>
           {t("contextJson")}
-        </Text>
-        {form.errors.context && (
-          <Text size="xs" c="red">
-            {form.errors.context}
-          </Text>
-        )}
-      </Group>
-      <CodeBox
-        value={form.values.context}
-        onChange={(value) => form.setFieldValue("context", value)}
-      />
-
-      <Group mt="xl" px="xs" justify="space-between" h={60}>
-        <Group style={{ flex: 1 }} grow>
-          {result && (
-            <SimpleGrid cols={{ base: 1, sm: 4 }} spacing="sm">
-              <Box>
-                <Text size="xs" c="dimmed">
-                  {t("allowCount")}
-                </Text>
-                <Text fw={700}>{result.allowCount}</Text>
-              </Box>
-              <Box>
-                <Text size="xs" c="dimmed">
-                  {t("denyCount")}
-                </Text>
-                <Text fw={700}>{result.denyCount}</Text>
-              </Box>
-              <Box>
-                <Text size="xs" c="dimmed">
-                  {t("matchedPolicies")}
-                </Text>
-                <Text fw={700}>{result.matchedPolicies.join(", ") || "-"}</Text>
-              </Box>
-              <Box>
-                <Text size="xs" c="dimmed">
-                  {t("appliedPolicies")}
-                </Text>
-                <Text fw={700}>{result.appliedPolicies.join(", ") || "-"}</Text>
-              </Box>
-            </SimpleGrid>
+          {form.errors.context && (
+            <Text size="xs" c="red">
+              {form.errors.context}
+            </Text>
           )}
-        </Group>
+        </div>
+        <div className={classes.editor}>
+          <CodeBox
+            value={form.values.context}
+            onChange={(value) => form.setFieldValue("context", value)}
+          />
+        </div>
+
         {result && (
-          <Badge
-            color={result.allowed ? "teal" : "red"}
-            leftSection={result.allowed ? <GoShieldCheck /> : <GoShieldX />}
-          >
-            {result.allowed ? t("allowed") : t("denied")}
-          </Badge>
+          <div className={classes.results}>
+            <Group gap="xl">
+              <Metric label={t("allowCount")} value={result.allowCount} />
+              <Metric label={t("denyCount")} value={result.denyCount} />
+              <Metric
+                label={t("matchedPolicies")}
+                value={result.matchedPolicies.join(", ") || "-"}
+              />
+              <Metric
+                label={t("appliedPolicies")}
+                value={result.appliedPolicies.join(", ") || "-"}
+              />
+            </Group>
+            <Badge
+              color={result.allowed ? "teal" : "red"}
+              leftSection={result.allowed ? <GoShieldCheck /> : <GoShieldX />}
+            >
+              {result.allowed ? t("allowed") : t("denied")}
+            </Badge>
+          </div>
         )}
-      </Group>
+      </Panel>
     </form>
   );
 };
