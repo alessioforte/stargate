@@ -78,14 +78,16 @@ const APIKeysPage = () => {
           }}
         />
       </Panel>
+      {/* Closing keeps the selection, so the closing animation shows it. */}
       <ApiKeyPanel
         opened={opened}
         apiKey={selectedApiKey}
-        onClose={() => {
-          setSelectedApiKey(null);
-          close();
+        onClose={close}
+        onCreate={async (values) => {
+          const created = await createApiKey(values);
+          if (created) setSelectedApiKey(created);
+          return created;
         }}
-        onCreate={createApiKey}
         onUpdate={async (id, attrs) => {
           const updated = await updateApiKeyAttrs(id, attrs);
           if (updated) setSelectedApiKey(updated);

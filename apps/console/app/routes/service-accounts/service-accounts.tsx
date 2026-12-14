@@ -84,14 +84,12 @@ const ServiceAccountsPage = () => {
           }}
         />
       </Panel>
+      {/* Closing keeps the selection, so the closing animation shows it. */}
       <ServiceAccountPanel
         opened={opened}
         organizations={organizations?.data?.data ?? []}
         serviceAccount={selectedServiceAccount}
-        onClose={() => {
-          setSelectedServiceAccount(null);
-          close();
-        }}
+        onClose={close}
         onCreate={async (values) => {
           const created = await createServiceAccount(values);
           if (created) setSelectedServiceAccount(created);

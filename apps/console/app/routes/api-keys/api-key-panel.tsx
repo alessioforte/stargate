@@ -62,7 +62,10 @@ export default function ApiKeyPanel({
   const getUserOrganizationOptions = useStore(
     (state) => state.getUserOrganizationOptions,
   );
-  const [secret, setSecret] = useState<string | null>(null);
+  const [secret, setSecret] = useState<{
+    apiKeyId: string;
+    value: string;
+  } | null>(null);
   const [userOrgOptions, setUserOrgOptions] = useState<
     AsyncSearchSelectOption[]
   >([]);
@@ -128,12 +131,20 @@ export default function ApiKeyPanel({
           values.ownerType === "user" && values.orgId ? values.orgId : null,
       });
       if (!saved) return false;
-      setSecret(saved.apiKey);
+      setSecret({ apiKeyId: saved.id, value: saved.apiKey });
       form.resetDirty();
     }
     return true;
   };
 
+  const createdSecret =
+    secret && apiKey?.id === secret.apiKeyId
+      ? {
+          label: t("apiKey"),
+          value: secret.value,
+          warning: t("apiKeyOneTimeWarning"),
+        }
+      : null;
   const ownerTypeLabel = t(ownerType === "user" ? "user" : "serviceAccount");
   const setOwner = (option: AsyncSearchSelectOption | null) => {
     form.setFieldValue("owner", option);
@@ -144,19 +155,13 @@ export default function ApiKeyPanel({
     <EntityPanel
       opened={opened}
       onClose={onClose}
-      title={secret ? t("apiKeyCreated") : (apiKey?.label ?? t("newApiKey"))}
+      title={
+        createdSecret ? t("apiKeyCreated") : (apiKey?.label ?? t("newApiKey"))
+      }
       creating={!apiKey}
       dirty={form.isDirty()}
       primary={{ label: t("save"), onClick: save }}
-      secret={
-        secret
-          ? {
-              label: t("apiKey"),
-              value: secret,
-              warning: t("apiKeyOneTimeWarning"),
-            }
-          : null
-      }
+      secret={createdSecret}
       destructive={
         apiKey
           ? {

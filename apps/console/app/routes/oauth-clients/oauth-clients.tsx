@@ -110,13 +110,11 @@ const OAuthClientsPage = () => {
           }}
         />
       </Panel>
+      {/* Closing keeps the selection, so the closing animation shows it. */}
       <OAuthClientPanel
         opened={opened}
         oauthClient={selectedOAuthClient}
-        onClose={() => {
-          setSelectedOAuthClient(null);
-          close();
-        }}
+        onClose={close}
         onCreate={handleCreate}
         onUpdate={handleUpdate}
         onEnable={handleEnable}

@@ -104,14 +104,16 @@ const AdminKeysPage = () => {
           }}
         />
       </Panel>
+      {/* Closing keeps the selection, so the closing animation shows it. */}
       <AdminKeyPanel
         opened={opened}
         adminKey={selectedAdminKey}
-        onClose={() => {
-          setSelectedAdminKey(null);
-          close();
+        onClose={close}
+        onCreate={async (values) => {
+          const created = await createAdminKey(values);
+          if (created) setSelectedAdminKey(created);
+          return created;
         }}
-        onCreate={createAdminKey}
         onUpdate={async (id, values) => {
           const updated = await updateAdminKey(id, values);
           if (updated) setSelectedAdminKey(updated);

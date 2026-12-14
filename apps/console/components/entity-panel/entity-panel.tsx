@@ -63,7 +63,7 @@ export interface EntityPanelSecret {
 
 interface Props {
   children?: ReactNode;
-  /** Closes the panel; callers clear their selection here. */
+  /** Closes the panel; callers keep the selection, so it stays visible while closing. */
   onClose: () => void;
   opened: boolean;
   /** Absent on a read-only panel, whose footer only closes it. */
@@ -161,6 +161,7 @@ const EntityPanel: React.FC<Props> = ({
   }, [primary, run, saveDisabled]);
 
   const requestClose = useCallback(() => {
+    if (pending) return;
     if (view !== "form") {
       setView("form");
       setWord("");
@@ -172,7 +173,7 @@ const EntityPanel: React.FC<Props> = ({
       return;
     }
     onClose();
-  }, [dirty, onClose, view]);
+  }, [dirty, onClose, pending, view]);
 
   const backToForm = useCallback(() => {
     setView("form");
@@ -224,6 +225,7 @@ const EntityPanel: React.FC<Props> = ({
           return;
         event.preventDefault();
         event.stopPropagation();
+        if (pending) return;
         if (view === "form") requestClose();
         else backToForm();
         return;
@@ -239,7 +241,7 @@ const EntityPanel: React.FC<Props> = ({
     };
     document.addEventListener("keydown", handleKeyDown, true);
     return () => document.removeEventListener("keydown", handleKeyDown, true);
-  }, [backToForm, opened, requestClose, secret, submit, view]);
+  }, [backToForm, opened, pending, requestClose, secret, submit, view]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -249,7 +251,7 @@ const EntityPanel: React.FC<Props> = ({
   let primaryLabel: ReactNode;
   let primaryOnClick: (() => void) | undefined;
   let primaryType: "button" | "submit" = "button";
-  let primaryDisabled = false;
+  let primaryDisabled = pending;
   let primaryLoading = pending;
   if (secret) {
     primaryLabel = t("close");
@@ -257,13 +259,14 @@ const EntityPanel: React.FC<Props> = ({
   } else if (view === "form") {
     primaryLabel = primary?.label;
     primaryType = "submit";
-    primaryDisabled = saveDisabled;
+    primaryDisabled = saveDisabled || pending;
     primaryLoading = pending || primary?.loading === true;
   } else if (view === "delete") {
     const confirmation = selectedDestructive?.confirmation;
     primaryLabel =
       confirmation?.confirmLabel ?? selectedDestructive?.label ?? t("confirm");
     primaryDisabled =
+      pending ||
       selectedDestructive?.disabled === true ||
       (confirmation?.word !== undefined && word !== confirmation.word);
     primaryLoading = pending || selectedDestructive?.loading === true;
@@ -292,7 +295,7 @@ const EntityPanel: React.FC<Props> = ({
       onClose={requestClose}
       position={position}
       closeOnEscape={false}
-      closeOnClickOutside={!secret && view === "form"}
+      closeOnClickOutside={!secret && view === "form" && !pending}
     >
       <Drawer.Overlay />
       <Drawer.Content ref={drawerRef} p={0}>
@@ -304,7 +307,11 @@ const EntityPanel: React.FC<Props> = ({
           >
             <Drawer.Title className={classes.title}>{title}</Drawer.Title>
             {!secret && view === "form" && (
-              <CloseButton aria-label={t("close")} onClick={requestClose} />
+              <CloseButton
+                aria-label={t("close")}
+                disabled={pending}
+                onClick={requestClose}
+              />
             )}
           </Group>
 
@@ -414,6 +421,7 @@ const EntityPanel: React.FC<Props> = ({
                   <Button
                     type="button"
                     variant="default"
+                    disabled={pending}
                     onClick={requestClose}
                   >
                     {primary ? t("cancel") : t("close")}
@@ -447,7 +455,12 @@ const EntityPanel: React.FC<Props> = ({
               <div className={classes.footer}>
                 <div />
                 <div className={classes.footerActions}>
-                  <Button type="button" variant="default" onClick={backToForm}>
+                  <Button
+                    type="button"
+                    variant="default"
+                    disabled={pending}
+                    onClick={backToForm}
+                  >
                     {t("cancel")}
                   </Button>
                   {primaryButton}

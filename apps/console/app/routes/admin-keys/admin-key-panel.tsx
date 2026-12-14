@@ -49,7 +49,10 @@ export default function AdminKeyPanel({
 }: Props) {
   const t = useTranslations();
   const language = useStore((state) => state.language);
-  const [secret, setSecret] = useState<string | null>(null);
+  const [secret, setSecret] = useState<{
+    adminKeyId: string;
+    value: string;
+  } | null>(null);
   const form = useForm({
     initialValues: formValues(adminKey),
     validate: {
@@ -88,33 +91,34 @@ export default function AdminKeyPanel({
         label: form.values.label.trim() || null,
       });
       if (!saved) return false;
-      setSecret(saved.apiKey);
+      setSecret({ adminKeyId: saved.id, value: saved.apiKey });
       form.resetDirty();
     }
     return true;
   };
+
+  const createdSecret =
+    secret && adminKey?.id === secret.adminKeyId
+      ? {
+          label: t("apiKey"),
+          value: secret.value,
+          warning: t("adminKeyOneTimeWarning"),
+        }
+      : null;
 
   return (
     <EntityPanel
       opened={opened}
       onClose={onClose}
       title={
-        secret
+        createdSecret
           ? t("adminKeyCreated")
           : adminKey?.label || t(adminKey ? "adminKey" : "newAdminKey")
       }
       creating={!adminKey}
       dirty={form.isDirty()}
       primary={{ label: t("save"), onClick: save }}
-      secret={
-        secret
-          ? {
-              label: t("apiKey"),
-              value: secret,
-              warning: t("adminKeyOneTimeWarning"),
-            }
-          : null
-      }
+      secret={createdSecret}
       destructive={
         adminKey && !adminKey.revoked
           ? {
