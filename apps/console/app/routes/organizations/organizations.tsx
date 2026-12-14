@@ -94,13 +94,11 @@ const OrganizationsPage = () => {
           }}
         />
       </Panel>
+      {/* Closing keeps the selection, so the closing animation shows it. */}
       <OrganizationPanel
         opened={opened}
         organization={selectedOrganization}
-        onClose={() => {
-          setSelectedOrganization(null);
-          close();
-        }}
+        onClose={close}
         onCreate={handleCreate}
         onUpdate={handleUpdate}
         onDelete={deleteOrganization}
