@@ -38,6 +38,11 @@ export interface SearchQuery {
   q?: string;
 }
 
+export interface UsersQuery extends SearchQuery {
+  /** Only members of this organization; omit to list everyone. */
+  organizationId?: string;
+}
+
 export interface PaginationQuery {
   limit?: number;
   offset?: number;

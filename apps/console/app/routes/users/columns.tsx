@@ -1,13 +1,14 @@
 import { type ColumnDef } from "@tanstack/react-table";
-import { Tooltip, Text } from "@mantine/core";
+import { Tooltip } from "@mantine/core";
 import { BsFillShieldFill } from "react-icons/bs";
 import { type User } from "@/services/types";
 import { getTranslation } from "@/i18n";
 import { createDetailsColumn } from "@/components";
 import { formatDate } from "@/lib/format-date";
 
-interface DetailsColumnMeta<T> {
-  superAdminUsers: T[];
+interface UsersTableMeta {
+  language: string;
+  superAdminUsers: User[];
 }
 
 export const columns: ColumnDef<User>[] = [
@@ -16,7 +17,7 @@ export const columns: ColumnDef<User>[] = [
     size: 30,
     header: () => <></>,
     cell: ({ row, table }) => {
-      const { superAdminUsers } = table.options.meta as DetailsColumnMeta<User>;
+      const { superAdminUsers } = table.options.meta as UsersTableMeta;
       const isSuperAdmin = superAdminUsers.some(
         (user) => user.id === row.original.id,
       );
@@ -32,27 +33,12 @@ export const columns: ColumnDef<User>[] = [
   },
   {
     accessorKey: "id",
-    cell: ({ row }) => (
-      <Text size="xs" truncate>
-        {row.original.id}
-      </Text>
-    ),
   },
   {
     accessorKey: "email",
-    cell: ({ row }) => (
-      <Text size="xs" truncate>
-        {row.original.email}
-      </Text>
-    ),
   },
   {
     accessorKey: "nickname",
-    cell: ({ row }) => (
-      <Text size="xs" truncate>
-        {row.original.nickname}
-      </Text>
-    ),
   },
   {
     accessorKey: "givenName",
@@ -65,12 +51,22 @@ export const columns: ColumnDef<User>[] = [
   {
     accessorKey: "createdAt",
     header: () => getTranslation("createdAt").toLowerCase(),
-    cell: (props) => formatDate(props.row.original.createdAt),
+    cell: ({ row, table }) =>
+      formatDate(
+        row.original.createdAt,
+        null,
+        (table.options.meta as UsersTableMeta).language,
+      ),
   },
   {
     accessorKey: "updatedAt",
     header: () => getTranslation("updatedAt").toLowerCase(),
-    cell: (props) => formatDate(props.row.original.updatedAt),
+    cell: ({ row, table }) =>
+      formatDate(
+        row.original.updatedAt,
+        null,
+        (table.options.meta as UsersTableMeta).language,
+      ),
   },
   createDetailsColumn<User>(),
 ];

@@ -42,6 +42,7 @@ import type {
   UserInvitation,
   Query,
   SearchQuery,
+  UsersQuery,
   CursorList,
   JsonValue,
   CreateOrganizationRequest,
@@ -626,7 +627,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     const adminKeys = get().adminKeys;
     set({ adminKeys: adminKeys.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.updateAdminKey(id, adminKey),
     );
@@ -639,7 +640,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "adminKeyUpdateFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -649,6 +650,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getAdminKeys();
+    return data;
   },
 
   revokeAdminKey: async (id: string) => {
@@ -668,7 +670,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "adminKeyRevokeFailed"),
       );
-      return;
+      return false;
     }
 
     showStoreNotification(
@@ -680,6 +682,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getAdminKeys();
+    return true;
   },
 
   getApiKeys: async (query?: ApiKeyQuery) => {
@@ -733,7 +736,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     const apiKeys = get().apiKeys;
     set({ apiKeys: apiKeys.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.updateApiKeyAttrs(id, { attrs }),
     );
@@ -746,7 +749,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "apiKeyAttrsUpdateFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -756,6 +759,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getApiKeys();
+    return data;
   },
 
   revokeApiKey: async (id: string) => {
@@ -775,7 +779,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "apiKeyRevokeFailed"),
       );
-      return;
+      return false;
     }
 
     showStoreNotification(
@@ -787,6 +791,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getApiKeys();
+    return true;
   },
 
   deleteApiKey: async (id: string) => {
@@ -806,7 +811,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "apiKeyDeleteFailed"),
       );
-      return;
+      return false;
     }
 
     showStoreNotification(
@@ -818,6 +823,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getApiKeys();
+    return true;
   },
 
   resolveActorEmail: (actorId?: string | null) => {
@@ -1481,7 +1487,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     const serviceAccounts = get().serviceAccounts;
     set({ serviceAccounts: serviceAccounts.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.createServiceAccount(serviceAccount),
     );
@@ -1495,7 +1501,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         message ??
           notificationText(get().language, "serviceAccountCreateFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -1504,6 +1510,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       notificationText(get().language, "serviceAccountCreated"),
     );
     get().getServiceAccounts();
+    return data;
   },
 
   updateServiceAccount: async (
@@ -1513,7 +1520,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     const serviceAccounts = get().serviceAccounts;
     set({ serviceAccounts: serviceAccounts.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.updateServiceAccount(id, serviceAccount),
     );
@@ -1527,7 +1534,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         message ??
           notificationText(get().language, "serviceAccountUpdateFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -1537,6 +1544,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getServiceAccounts();
+    return data;
   },
 
   deleteServiceAccount: async (id: string) => {
@@ -1557,7 +1565,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         message ??
           notificationText(get().language, "serviceAccountDeleteFailed"),
       );
-      return;
+      return false;
     }
 
     showStoreNotification(
@@ -1569,9 +1577,10 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getServiceAccounts();
+    return true;
   },
 
-  getUsers: async (query?: SearchQuery) => {
+  getUsers: async (query?: UsersQuery) => {
     const usersQuery = { ...(query ?? get().usersQuery) };
     const users = get().users;
     set({ users: users.setLoading(), usersQuery });
@@ -1621,7 +1630,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     const users = get().users;
     set({ users: users.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.createUser(user),
     );
@@ -1634,7 +1643,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "userCreateFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -1643,26 +1652,22 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       notificationText(get().language, "userCreated"),
     );
     get().getUsers(get().usersQuery);
+    return data ?? null;
   },
 
   inviteUser: async (user: CreateUserInvitationRequest) => {
-    const users = get().users;
-    set({ users: users.setLoading() });
-
     const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.inviteUser(user),
     );
 
     if (error) {
-      set({ users: users.setError(message) });
-
       showStoreNotification(
         get().language,
         "error",
         message ?? notificationText(get().language, "userInvitationSendFailed"),
       );
-      return;
+      return false;
     }
 
     showStoreNotification(
@@ -1672,8 +1677,8 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         message ??
         notificationText(get().language, "userInvitationSent"),
     );
-    get().getUsers(get().usersQuery);
     get().getUserInvitations(get().userInvitationsQuery);
+    return true;
   },
 
   getUserInvitations: async (query?: SearchQuery) => {
@@ -1757,7 +1762,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     const users = get().users;
     set({ users: users.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.updateUser(id, user),
     );
@@ -1770,7 +1775,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "userUpdateFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -1780,6 +1785,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getUsers(get().usersQuery);
+    return data ?? null;
   },
 
   deleteUser: async (id: string) => {
@@ -1799,7 +1805,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "userDeleteFailed"),
       );
-      return;
+      return false;
     }
 
     showStoreNotification(
@@ -1811,13 +1817,14 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getUsers(get().usersQuery);
+    return true;
   },
 
   updateUserAttrs: async (id: string, attrs: JsonValue) => {
     const users = get().users;
     set({ users: users.setLoading() });
 
-    const { error, message } = await localizedApiResponse(
+    const { data, error, message } = await localizedApiResponse(
       get().language,
       services.admin.updateUserAttrs(id, { attrs }),
     );
@@ -1830,7 +1837,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
         "error",
         message ?? notificationText(get().language, "userAttrsUpdateFailed"),
       );
-      return;
+      return null;
     }
 
     showStoreNotification(
@@ -1840,6 +1847,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     get().getUsers(get().usersQuery);
+    return data ?? null;
   },
 
   getUserOrganizations: async (id: string) => {
