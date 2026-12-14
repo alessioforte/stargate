@@ -20,7 +20,7 @@ const DocumentEditor: React.FC<Props> = ({
   return (
     <>
       <div className={classes.editor}>
-        <CodeBox language="yaml" value={content} onChange={onChange} />
+        <CodeBox language="ace" value={content} onChange={onChange} />
       </div>
 
       {/* Below the editor, so the text does not move when they appear. */}

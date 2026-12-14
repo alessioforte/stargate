@@ -68,7 +68,7 @@ export default function AdminKeyPanel({
   }, [opened, adminKey?.id]);
 
   const save = async () => {
-    if (adminKey?.revoked || form.validate().hasErrors) return false;
+    if (form.validate().hasErrors) return false;
     const payload = {
       permissions: form.values.permissions,
       allowedListeners: form.values.allowedListeners.length
@@ -103,8 +103,9 @@ export default function AdminKeyPanel({
           ? t("adminKeyCreated")
           : adminKey?.label || t(adminKey ? "adminKey" : "newAdminKey")
       }
+      creating={!adminKey}
       dirty={form.isDirty()}
-      primary={{ label: t("save"), onClick: save, disabled: adminKey?.revoked }}
+      primary={{ label: t("save"), onClick: save }}
       secret={
         secret
           ? {
