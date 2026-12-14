@@ -12,15 +12,15 @@ import {
 export const createColumns = (language: string): ColumnDef<OAuthClient>[] => [
   {
     accessorKey: "clientId",
-    header: () => getTranslation("clientId").toLowerCase(),
+    header: () => getTranslation("clientId"),
   },
   {
     accessorKey: "name",
-    header: () => getTranslation("name").toLowerCase(),
+    header: () => getTranslation("name"),
   },
   {
     accessorKey: "tokenEndpointAuthMethod",
-    header: () => getTranslation("tokenEndpointAuthMethod").toLowerCase(),
+    header: () => getTranslation("tokenEndpointAuthMethod"),
     cell: ({ row }) =>
       getOAuthTokenEndpointAuthMethodLabel(
         row.original.tokenEndpointAuthMethod,
@@ -28,7 +28,7 @@ export const createColumns = (language: string): ColumnDef<OAuthClient>[] => [
   },
   {
     accessorKey: "grantTypes",
-    header: () => getTranslation("grantTypes").toLowerCase(),
+    header: () => getTranslation("grantTypes"),
     cell: ({ row }) => (
       <Group gap={4}>
         {row.original.grantTypes.map((grantType) => (
@@ -41,17 +41,17 @@ export const createColumns = (language: string): ColumnDef<OAuthClient>[] => [
   },
   {
     accessorKey: "createdAt",
-    header: () => getTranslation("createdAt").toLowerCase(),
+    header: () => getTranslation("createdAt"),
     cell: (props) => formatDate(props.row.original.createdAt, null, language),
   },
   {
     accessorKey: "updatedAt",
-    header: () => getTranslation("updatedAt").toLowerCase(),
+    header: () => getTranslation("updatedAt"),
     cell: (props) => formatDate(props.row.original.updatedAt, null, language),
   },
   {
     accessorKey: "enabled",
-    header: () => getTranslation("status").toLowerCase(),
+    header: () => getTranslation("status"),
     cell: ({ row }) => (
       <Badge color={row.original.enabled ? "teal" : "red"}>
         {row.original.enabled

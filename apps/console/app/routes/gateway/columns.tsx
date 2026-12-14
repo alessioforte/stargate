@@ -6,15 +6,15 @@ import type { GatewayObjectRow } from "./gateway-table-utils";
 export const columns: ColumnDef<GatewayObjectRow>[] = [
   {
     accessorKey: "name",
-    header: () => getTranslation("name").toLowerCase(),
+    header: () => getTranslation("name"),
   },
   {
     accessorKey: "type",
-    header: () => getTranslation("kind").toLowerCase(),
+    header: () => getTranslation("kind"),
   },
   {
     accessorKey: "summary",
-    header: () => getTranslation("summary").toLowerCase(),
+    header: () => getTranslation("summary"),
   },
   createDetailsColumn<GatewayObjectRow>(),
 ];

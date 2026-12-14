@@ -14,12 +14,12 @@ export const invitationColumns: ColumnDef<UserInvitation>[] = [
   {
     accessorKey: "email",
     size: 260,
-    header: () => getTranslation("email").toLowerCase(),
+    header: () => getTranslation("email"),
   },
   {
     accessorKey: "status",
     size: 100,
-    header: () => getTranslation("status").toLowerCase(),
+    header: () => getTranslation("status"),
     cell: ({ row }) => {
       const expired = row.original.status === "expired";
       return (
@@ -36,7 +36,7 @@ export const invitationColumns: ColumnDef<UserInvitation>[] = [
   {
     accessorKey: "expiresAt",
     size: 160,
-    header: () => getTranslation("expiresAt").toLowerCase(),
+    header: () => getTranslation("expiresAt"),
     cell: ({ row, table }) => (
       <Text c={row.original.status === "expired" ? "red" : undefined}>
         {formatDate(

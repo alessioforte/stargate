@@ -34,7 +34,7 @@ const AUTHENTICATION_METHOD_LABELS: Record<string, string> = {
 export const createColumns = (language: string): ColumnDef<AdminSession>[] => [
   {
     accessorKey: "current",
-    header: () => getTranslation("status").toLowerCase(),
+    header: () => getTranslation("status"),
     size: 80,
     cell: ({ row }) =>
       row.original.current ? (
@@ -49,7 +49,7 @@ export const createColumns = (language: string): ColumnDef<AdminSession>[] => [
   },
   {
     accessorKey: "user",
-    header: () => getTranslation("user").toLowerCase(),
+    header: () => getTranslation("user"),
     size: 210,
     cell: ({ row }) => (
       <Stack gap={0}>
@@ -64,7 +64,7 @@ export const createColumns = (language: string): ColumnDef<AdminSession>[] => [
   },
   {
     accessorKey: "authenticationMethods",
-    header: () => getTranslation("authenticationMethods").toLowerCase(),
+    header: () => getTranslation("authenticationMethods"),
     size: 170,
     cell: ({ row }) =>
       row.original.authenticationMethods.length > 0 ? (
@@ -87,13 +87,13 @@ export const createColumns = (language: string): ColumnDef<AdminSession>[] => [
   },
   {
     accessorKey: "id",
-    header: () => getTranslation("sessionId").toLowerCase(),
+    header: () => getTranslation("sessionId"),
     size: 210,
     cell: ({ row }) => <Code fz={11}>{row.original.id}</Code>,
   },
   {
     accessorKey: "organizationId",
-    header: () => getTranslation("organizationId").toLowerCase(),
+    header: () => getTranslation("organizationId"),
     size: 170,
     cell: ({ row }) =>
       row.original.organizationId ? (
@@ -104,7 +104,7 @@ export const createColumns = (language: string): ColumnDef<AdminSession>[] => [
   },
   {
     accessorKey: "clientIds",
-    header: () => getTranslation("linkedClients").toLowerCase(),
+    header: () => getTranslation("linkedClients"),
     size: 180,
     cell: ({ row }) =>
       row.original.clientIds.length > 0 ? (
@@ -121,19 +121,19 @@ export const createColumns = (language: string): ColumnDef<AdminSession>[] => [
   },
   {
     accessorKey: "authenticatedAt",
-    header: () => getTranslation("authenticatedAt").toLowerCase(),
+    header: () => getTranslation("authenticatedAt"),
     size: 155,
     cell: ({ row }) => formatDate(row.original.authenticatedAt, null, language),
   },
   {
     accessorKey: "lastSeenAt",
-    header: () => getTranslation("lastSeenAt").toLowerCase(),
+    header: () => getTranslation("lastSeenAt"),
     size: 155,
     cell: ({ row }) => formatDate(row.original.lastSeenAt, null, language),
   },
   {
     accessorKey: "expiresAt",
-    header: () => getTranslation("expiresAt").toLowerCase(),
+    header: () => getTranslation("expiresAt"),
     size: 155,
     cell: ({ row }) => formatDate(row.original.expiresAt, null, language),
   },

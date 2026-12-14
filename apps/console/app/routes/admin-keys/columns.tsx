@@ -8,24 +8,25 @@ import { formatDate } from "@/lib/format-date";
 export const createColumns = (language: string): ColumnDef<AdminKey>[] => [
   {
     accessorKey: "id",
+    header: () => getTranslation("id"),
   },
   {
     accessorKey: "label",
-    header: () => getTranslation("label").toLowerCase(),
+    header: () => getTranslation("label"),
   },
   {
     accessorKey: "createdAt",
-    header: () => getTranslation("createdAt").toLowerCase(),
+    header: () => getTranslation("createdAt"),
     cell: (props) => formatDate(props.row.original.createdAt, null, language),
   },
   {
     accessorKey: "updatedAt",
-    header: () => getTranslation("updatedAt").toLowerCase(),
+    header: () => getTranslation("updatedAt"),
     cell: (props) => formatDate(props.row.original.updatedAt, null, language),
   },
   {
     accessorKey: "revoked",
-    header: () => getTranslation("status").toLowerCase(),
+    header: () => getTranslation("status"),
     cell: ({ row }) => (
       <Badge color={row.original.revoked ? "red" : "teal"}>
         {row.original.revoked

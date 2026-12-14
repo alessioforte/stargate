@@ -8,12 +8,12 @@ export const accessControlCapabilityColumns: ColumnDef<AccessControlCapability>[
     {
       size: 80,
       accessorKey: "resource",
-      header: () => getTranslation("resource").toLowerCase(),
+      header: () => getTranslation("resource"),
     },
     {
       size: 80,
       accessorKey: "unscopedAllowed",
-      header: () => getTranslation("unscopedAccess").toLowerCase(),
+      header: () => getTranslation("unscopedAccess"),
       cell: ({ row }) => (
         <Badge color={row.original.unscopedAllowed ? "teal" : "gray"}>
           {row.original.unscopedAllowed
@@ -24,7 +24,7 @@ export const accessControlCapabilityColumns: ColumnDef<AccessControlCapability>[
     },
     {
       accessorKey: "actions",
-      header: () => getTranslation("actions").toLowerCase(),
+      header: () => getTranslation("actions"),
       cell: ({ row }) =>
         row.original.actions.length > 0 ? (
           <Group gap={4}>

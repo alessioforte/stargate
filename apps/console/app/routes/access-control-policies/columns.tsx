@@ -7,7 +7,7 @@ export const accessControlRuleColumns: ColumnDef<AccessControlRule>[] = [
   {
     size: 80,
     accessorKey: "effect",
-    header: () => getTranslation("effect").toLowerCase(),
+    header: () => getTranslation("effect"),
     cell: ({ row }) => (
       <Badge color={row.original.effect === "allow" ? "teal" : "red"}>
         {row.original.effect}
@@ -17,12 +17,12 @@ export const accessControlRuleColumns: ColumnDef<AccessControlRule>[] = [
   {
     size: 80,
     accessorKey: "subject",
-    header: () => getTranslation("subject").toLowerCase(),
+    header: () => getTranslation("subject"),
   },
   {
     size: 120,
     accessorKey: "resource",
-    header: () => getTranslation("resource").toLowerCase(),
+    header: () => getTranslation("resource"),
     cell: ({ row }) => (
       <Text size="sm">
         {row.original.resource}
@@ -32,7 +32,7 @@ export const accessControlRuleColumns: ColumnDef<AccessControlRule>[] = [
   },
   {
     accessorKey: "condition",
-    header: () => getTranslation("condition").toLowerCase(),
+    header: () => getTranslation("condition"),
     cell: ({ row }) => (
       <Text size="sm" maw={520} lineClamp={2}>
         {row.original.condition ?? "-"}

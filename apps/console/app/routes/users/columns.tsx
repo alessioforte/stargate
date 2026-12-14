@@ -33,24 +33,27 @@ export const columns: ColumnDef<User>[] = [
   },
   {
     accessorKey: "id",
+    header: () => getTranslation("id"),
   },
   {
     accessorKey: "email",
+    header: () => getTranslation("email"),
   },
   {
     accessorKey: "nickname",
+    header: () => getTranslation("nickname"),
   },
   {
     accessorKey: "givenName",
-    header: () => getTranslation("givenName").toLowerCase(),
+    header: () => getTranslation("givenName"),
   },
   {
     accessorKey: "familyName",
-    header: () => getTranslation("familyName").toLowerCase(),
+    header: () => getTranslation("familyName"),
   },
   {
     accessorKey: "createdAt",
-    header: () => getTranslation("createdAt").toLowerCase(),
+    header: () => getTranslation("createdAt"),
     cell: ({ row, table }) =>
       formatDate(
         row.original.createdAt,
@@ -60,7 +63,7 @@ export const columns: ColumnDef<User>[] = [
   },
   {
     accessorKey: "updatedAt",
-    header: () => getTranslation("updatedAt").toLowerCase(),
+    header: () => getTranslation("updatedAt"),
     cell: ({ row, table }) =>
       formatDate(
         row.original.updatedAt,
