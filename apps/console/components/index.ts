@@ -24,5 +24,8 @@ export { default as showNotification } from "./notification/notification";
 export { default as SparkleSpinner } from "./sparkle-loader/sparkle-loader";
 export { default as Loader } from "./loader/loader";
 export { default as SearchInput } from "./search-input/search-input";
-export { default as AsyncSearchSelect } from "./async-search-select/async-search-select";
+export {
+  default as AsyncSearchSelect,
+  type AsyncSearchSelectOption,
+} from "./async-search-select/async-search-select";
 export { default as RevisionConflictDialog } from "./revision-conflict-dialog/revision-conflict-dialog";

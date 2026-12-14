@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Badge,
-  CloseButton,
   SegmentedControl,
   Select,
   Stack,
   TextInput,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { AsyncSearchSelect, CodeBox, EntityPanel } from "@/components";
-import type { AsyncSearchSelectOption } from "@/components/async-search-select/async-search-select";
+import {
+  AsyncSearchSelect,
+  type AsyncSearchSelectOption,
+  CodeBox,
+  EntityPanel,
+} from "@/components";
 import { useTranslations } from "@/i18n";
 import { formatDate } from "@/lib/format-date";
 import useStore from "@/store";
@@ -36,7 +39,7 @@ function formValues(key: ApiKey | null) {
     label: key?.label ?? "",
     attrs: JSON.stringify(key?.attrs ?? {}, null, 2),
     ownerType: "user" as ApiKeyOwnerType,
-    ownerId: "",
+    owner: null as AsyncSearchSelectOption | null,
     orgId: "",
   };
 }
@@ -60,9 +63,6 @@ export default function ApiKeyPanel({
     (state) => state.getUserOrganizationOptions,
   );
   const [secret, setSecret] = useState<string | null>(null);
-  // Tab content unmounts, so keep the selected owner label outside the search field.
-  const [ownerLabel, setOwnerLabel] = useState("");
-  const ownerOptions = useRef<AsyncSearchSelectOption[]>([]);
   const [userOrgOptions, setUserOrgOptions] = useState<
     AsyncSearchSelectOption[]
   >([]);
@@ -70,7 +70,7 @@ export default function ApiKeyPanel({
     initialValues: formValues(apiKey),
     validate: {
       label: (value) => (value.trim() ? null : t("labelRequired")),
-      ownerId: (value) => (apiKey || value ? null : t("ownerRequired")),
+      owner: (value) => (apiKey || value ? null : t("ownerRequired")),
       attrs: (value) => {
         try {
           JSON.parse(value);
@@ -88,13 +88,12 @@ export default function ApiKeyPanel({
     form.setValues(values);
     form.resetDirty();
     form.clearErrors();
-    setOwnerLabel("");
-    ownerOptions.current = [];
     if (!opened) setSecret(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, apiKey?.id]);
 
-  const { ownerId, ownerType } = form.values;
+  const { owner, ownerType } = form.values;
+  const ownerId = owner?.value;
   useEffect(() => {
     setUserOrgOptions([]);
     if (!opened || apiKey || ownerType !== "user" || !ownerId) return;
@@ -122,9 +121,9 @@ export default function ApiKeyPanel({
       const saved = await onCreate({
         label: values.label.trim(),
         attrs,
-        userId: values.ownerType === "user" ? values.ownerId : null,
+        userId: values.ownerType === "user" ? ownerId : null,
         serviceAccountId:
-          values.ownerType === "service_account" ? values.ownerId : null,
+          values.ownerType === "service_account" ? ownerId : null,
         orgId:
           values.ownerType === "user" && values.orgId ? values.orgId : null,
       });
@@ -136,11 +135,9 @@ export default function ApiKeyPanel({
   };
 
   const ownerTypeLabel = t(ownerType === "user" ? "user" : "serviceAccount");
-  const clearOwner = () => {
-    form.setFieldValue("ownerId", "");
+  const setOwner = (option: AsyncSearchSelectOption | null) => {
+    form.setFieldValue("owner", option);
     form.setFieldValue("orgId", "");
-    setOwnerLabel("");
-    ownerOptions.current = [];
   };
 
   return (
@@ -185,7 +182,7 @@ export default function ApiKeyPanel({
         {
           value: "details",
           label: t("details"),
-          error: form.errors.label || form.errors.ownerId,
+          error: form.errors.label || form.errors.owner,
           content: (
             <Stack>
               {apiKey ? (
@@ -206,7 +203,7 @@ export default function ApiKeyPanel({
                     aria-label={t("ownerType")}
                     value={ownerType}
                     onChange={(value) => {
-                      clearOwner();
+                      setOwner(null);
                       form.setFieldValue("ownerType", value as ApiKeyOwnerType);
                     }}
                     data={[
@@ -214,48 +211,23 @@ export default function ApiKeyPanel({
                       { value: "service_account", label: t("serviceAccount") },
                     ]}
                   />
-                  {ownerId ? (
-                    <TextInput
-                      readOnly
-                      variant="filled"
-                      label={ownerTypeLabel}
-                      value={ownerLabel}
-                      rightSection={
-                        <CloseButton
-                          aria-label={t("clearOwner")}
-                          onClick={clearOwner}
-                        />
-                      }
-                    />
-                  ) : (
-                    <AsyncSearchSelect
-                      key={ownerType}
-                      label={ownerTypeLabel}
-                      placeholder={t(
-                        ownerType === "user"
-                          ? "selectUser"
-                          : "selectServiceAccount",
-                      )}
-                      fetchFn={async (query) => {
-                        const options = await (ownerType === "user"
-                          ? searchUserOptions(query)
-                          : searchServiceAccountOptions(query));
-                        ownerOptions.current = options;
-                        return options;
-                      }}
-                      value={null}
-                      error={form.errors.ownerId}
-                      onChange={(value) => {
-                        form.setFieldValue("ownerId", value ?? "");
-                        form.setFieldValue("orgId", "");
-                        setOwnerLabel(
-                          ownerOptions.current.find(
-                            (option) => option.value === value,
-                          )?.label ?? "",
-                        );
-                      }}
-                    />
-                  )}
+                  <AsyncSearchSelect
+                    key={ownerType}
+                    label={ownerTypeLabel}
+                    placeholder={t(
+                      ownerType === "user"
+                        ? "selectUser"
+                        : "selectServiceAccount",
+                    )}
+                    fetchFn={
+                      ownerType === "user"
+                        ? searchUserOptions
+                        : searchServiceAccountOptions
+                    }
+                    value={owner}
+                    error={form.errors.owner}
+                    onChange={setOwner}
+                  />
                   {ownerType === "user" &&
                     ownerId &&
                     userOrgOptions.length > 0 && (

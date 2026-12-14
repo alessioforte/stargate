@@ -50,7 +50,7 @@ const syntax = HighlightStyle.define([
   { tag: tags.string, color: "var(--app-code-string)" },
   { tag: tags.number, color: "var(--app-code-number)" },
   {
-    tag: [tags.bool, tags.null, tags.keyword],
+    tag: [tags.bool, tags.null, tags.keyword, tags.operator],
     color: "var(--app-code-keyword)",
   },
   { tag: tags.punctuation, color: "var(--app-text-muted)" },
