@@ -27,6 +27,12 @@ export default [
     openClient("Workspace Portal"),
   ),
   view(
+    "oauth-clients-confidential-detail",
+    "/stargate/oauth-clients",
+    ready,
+    openClient("Ledger Desk"),
+  ),
+  view(
     "oauth-clients-endpoints",
     "/stargate/oauth-clients",
     ready,

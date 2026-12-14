@@ -610,7 +610,7 @@
   "eventId": "ID Evento",
   "operationId": "ID Operazione",
   "seq": "Seq",
-  "publishedAt": "Pubblicato Il",
+  "publishedAt": "Pubblicato il",
   "payload": "Payload",
   "language": "Lingua",
   "settings": "Impostazioni",

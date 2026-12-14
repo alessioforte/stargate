@@ -41,6 +41,8 @@ export interface EntityPanelConfirmation {
 
 export interface EntityPanelDestructiveAction extends EntityPanelAction {
   confirmation: EntityPanelConfirmation;
+  /** The entity outlives the action: confirming returns to the form. */
+  keepOpen?: boolean;
 }
 
 export interface EntityPanelTab {
@@ -64,7 +66,10 @@ interface Props {
   /** Closes the panel; callers clear their selection here. */
   onClose: () => void;
   opened: boolean;
-  primary: EntityPanelAction;
+  /** Absent on a read-only panel, whose footer only closes it. */
+  primary?: EntityPanelAction;
+  /** A new entity can always be saved, an existing one only once `dirty`. */
+  creating?: boolean;
   /** Marks the form as changed so closing asks for confirmation. */
   dirty?: boolean;
   destructive?: EntityPanelDestructiveAction;
@@ -83,11 +88,13 @@ const FIRST_FIELD_SELECTOR = [
   'input:not([type="hidden"]):not([disabled]):not([readonly])',
   "textarea:not([disabled]):not([readonly])",
   "select:not([disabled])",
-  '[contenteditable="true"]',
+  // A read-only code editor is still editable to the browser.
+  '[contenteditable="true"]:not([aria-readonly="true"])',
 ].join(", ");
 
 const EntityPanel: React.FC<Props> = ({
   children,
+  creating = false,
   dirty = false,
   destructive,
   secondaryDestructive,
@@ -101,6 +108,8 @@ const EntityPanel: React.FC<Props> = ({
   title,
 }) => {
   const t = useTranslations();
+  // The form, or the confirmation that replaces it. Nothing inside the form may
+  // hold this ref: its body is rebuilt when tabs come or go.
   const bodyRef = useRef<HTMLElement | null>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>("form");
@@ -111,11 +120,14 @@ const EntityPanel: React.FC<Props> = ({
     destructiveChoice === "primary" ? destructive : secondaryDestructive;
   const [word, setWord] = useState("");
   const [pending, setPending] = useState(false);
-  const [activeTab, setActiveTab] = useState(tabs?.[0]?.value ?? "");
+  const [activeTab, setActiveTab] = useState("");
   const setBody = useCallback((node: HTMLElement | null) => {
     bodyRef.current = node;
   }, []);
-  const firstTab = tabs?.[0]?.value ?? "";
+  // The tab on show: none without tabs, the first one until another is chosen.
+  const currentTab = tabs?.some((tab) => tab.value === activeTab)
+    ? activeTab
+    : (tabs?.[0]?.value ?? "");
 
   useEffect(() => {
     if (opened) return;
@@ -123,14 +135,8 @@ const EntityPanel: React.FC<Props> = ({
     setWord("");
     setDestructiveChoice("primary");
     setPending(false);
-    setActiveTab(firstTab);
-  }, [firstTab, opened]);
-
-  // Keep the selected tab valid when the panel switches between entities.
-  useEffect(() => {
-    if (!tabs || tabs.some((tab) => tab.value === activeTab)) return;
-    setActiveTab(firstTab);
-  }, [activeTab, firstTab, tabs]);
+    setActiveTab("");
+  }, [opened]);
 
   const run = useCallback(
     async (action: EntityPanelAction) => {
@@ -147,6 +153,12 @@ const EntityPanel: React.FC<Props> = ({
     },
     [pending],
   );
+
+  // An existing entity has nothing to save until it changes.
+  const saveDisabled = primary?.disabled || (!creating && !dirty);
+  const submit = useCallback(() => {
+    if (primary && !saveDisabled) void run(primary);
+  }, [primary, run, saveDisabled]);
 
   const requestClose = useCallback(() => {
     if (view !== "form") {
@@ -174,9 +186,10 @@ const EntityPanel: React.FC<Props> = ({
       word !== selectedDestructive.confirmation.word
     )
       return;
-    const confirmed = await run(selectedDestructive);
-    if (confirmed) onClose();
-  }, [selectedDestructive, onClose, run, word]);
+    if (!(await run(selectedDestructive))) return;
+    if (selectedDestructive.keepOpen) backToForm();
+    else onClose();
+  }, [backToForm, selectedDestructive, onClose, run, word]);
 
   const closeAfterDiscard = useCallback(() => {
     setView("form");
@@ -192,7 +205,7 @@ const EntityPanel: React.FC<Props> = ({
       field?.focus();
     }, 60);
     return () => window.clearTimeout(handle);
-  }, [activeTab, opened, secret, view]);
+  }, [currentTab, opened, secret, view]);
 
   // The panel owns Escape: its confirm views must not be closed by the drawer,
   // and a dirty form asks before it closes.
@@ -221,16 +234,16 @@ const EntityPanel: React.FC<Props> = ({
         event.key === "Enter"
       ) {
         event.preventDefault();
-        void run(primary);
+        submit();
       }
     };
     document.addEventListener("keydown", handleKeyDown, true);
     return () => document.removeEventListener("keydown", handleKeyDown, true);
-  }, [backToForm, opened, primary, requestClose, run, secret, view]);
+  }, [backToForm, opened, requestClose, secret, submit, view]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void run(primary);
+    submit();
   };
 
   let primaryLabel: ReactNode;
@@ -242,10 +255,10 @@ const EntityPanel: React.FC<Props> = ({
     primaryLabel = t("close");
     primaryOnClick = onClose;
   } else if (view === "form") {
-    primaryLabel = primary.label;
+    primaryLabel = primary?.label;
     primaryType = "submit";
-    primaryDisabled = primary.disabled === true;
-    primaryLoading = pending || primary.loading === true;
+    primaryDisabled = saveDisabled;
+    primaryLoading = pending || primary?.loading === true;
   } else if (view === "delete") {
     const confirmation = selectedDestructive?.confirmation;
     primaryLabel =
@@ -341,8 +354,8 @@ const EntityPanel: React.FC<Props> = ({
               {tabs ? (
                 <Tabs
                   keepMounted={false}
-                  value={activeTab}
-                  onChange={(value) => setActiveTab(value ?? firstTab)}
+                  value={currentTab}
+                  onChange={(value) => setActiveTab(value ?? "")}
                   className={classes.tabs}
                 >
                   <Tabs.List className={classes.tabsList}>
@@ -369,9 +382,7 @@ const EntityPanel: React.FC<Props> = ({
                   ))}
                 </Tabs>
               ) : (
-                <div ref={setBody} className={classes.body}>
-                  {children}
-                </div>
+                <div className={classes.body}>{children}</div>
               )}
 
               <div className={classes.footer}>
@@ -405,9 +416,9 @@ const EntityPanel: React.FC<Props> = ({
                     variant="default"
                     onClick={requestClose}
                   >
-                    {t("cancel")}
+                    {primary ? t("cancel") : t("close")}
                   </Button>
-                  {primaryButton}
+                  {primary && primaryButton}
                 </div>
               </div>
             </form>

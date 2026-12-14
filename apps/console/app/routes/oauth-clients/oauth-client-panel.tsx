@@ -1,13 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Alert,
-  Badge,
-  Button,
-  Divider,
-  Group,
-  Stack,
-  Text,
-} from "@mantine/core";
+import { Badge, Button, Divider, Group, Stack } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { useTranslations } from "@/i18n";
 import { getConsoleAppConfig } from "@/lib/env";
@@ -70,10 +62,12 @@ const OAuthClientPanel: React.FC<Props> = ({
   opened,
 }) => {
   const t = useTranslations();
-  const consoleClientId = getConsoleAppConfig().oauthClientId;
+  // The Console's own client can be neither deleted, disabled, nor rotated.
+  const managedClient =
+    oauthClient?.clientId === getConsoleAppConfig().oauthClientId
+      ? null
+      : oauthClient;
   const [secret, setSecret] = useState<string | null>(null);
-  const [rotateOpen, setRotateOpen] = useState(false);
-  const [rotating, setRotating] = useState(false);
   const [statusPending, setStatusPending] = useState(false);
 
   const form = useForm<OAuthClientFormValues>({
@@ -95,8 +89,6 @@ const OAuthClientPanel: React.FC<Props> = ({
   useEffect(() => {
     if (opened) return;
     setSecret(null);
-    setRotateOpen(false);
-    setRotating(false);
     setStatusPending(false);
   }, [opened]);
 
@@ -133,17 +125,11 @@ const OAuthClientPanel: React.FC<Props> = ({
     }
   };
 
-  const rotate = async () => {
-    if (!oauthClient) return;
-    setRotating(true);
-    try {
-      const response = await onRotateSecret(oauthClient.clientId);
-      if (!response) return;
-      setRotateOpen(false);
-      setSecret(response.clientSecret);
-    } finally {
-      setRotating(false);
-    }
+  const rotate = async (clientId: string) => {
+    const response = await onRotateSecret(clientId);
+    if (!response) return false;
+    setSecret(response.clientSecret);
+    return true;
   };
 
   // The one-time secret closes back to the form; the close button and the
@@ -185,61 +171,18 @@ const OAuthClientPanel: React.FC<Props> = ({
               <Badge color={oauthClient.enabled ? "teal" : "red"}>
                 {oauthClient.enabled ? t("enabled") : t("disabled")}
               </Badge>
-              {oauthClient.clientId !== consoleClientId && (
-                <Group gap="sm">
-                  {clientIsConfidential(oauthClient) && !rotateOpen && (
-                    <Button
-                      type="button"
-                      variant="light"
-                      color="cyan"
-                      onClick={() => setRotateOpen(true)}
-                    >
-                      {t("rotateSecret")}
-                    </Button>
-                  )}
-                  {!rotateOpen && (
-                    <Button
-                      type="button"
-                      variant="light"
-                      color={oauthClient.enabled ? "red" : "teal"}
-                      loading={statusPending}
-                      onClick={() => void toggleStatus()}
-                    >
-                      {oauthClient.enabled ? t("disable") : t("enable")}
-                    </Button>
-                  )}
-                </Group>
+              {managedClient && (
+                <Button
+                  type="button"
+                  variant="light"
+                  color={oauthClient.enabled ? "red" : "teal"}
+                  loading={statusPending}
+                  onClick={() => void toggleStatus()}
+                >
+                  {oauthClient.enabled ? t("disable") : t("enable")}
+                </Button>
               )}
             </Group>
-
-            {rotateOpen && (
-              <Alert color="cyan" title={t("rotateSecret")}>
-                <Stack gap="sm">
-                  <Text size="sm">
-                    {t("confirmRotateOAuthClientSecret", {
-                      name: oauthClient.name,
-                    })}
-                  </Text>
-                  <Group justify="flex-end" gap="sm">
-                    <Button
-                      type="button"
-                      variant="default"
-                      onClick={() => setRotateOpen(false)}
-                    >
-                      {t("cancel")}
-                    </Button>
-                    <Button
-                      type="button"
-                      color="cyan"
-                      loading={rotating}
-                      onClick={() => void rotate()}
-                    >
-                      {t("rotateSecret")}
-                    </Button>
-                  </Group>
-                </Stack>
-              </Alert>
-            )}
 
             <Divider />
           </>
@@ -279,27 +222,42 @@ const OAuthClientPanel: React.FC<Props> = ({
       opened={opened}
       title={oauthClient?.name ?? t("newOAuthClient")}
       onClose={requestClose}
+      creating={!oauthClient}
       dirty={form.isDirty()}
       tabs={[details, endpoints, attributes]}
       primary={{
         label: t("save"),
-        disabled: rotating || statusPending,
+        disabled: statusPending,
         onClick: async () => {
           if (form.validate().hasErrors) return false;
           return save(form.values);
         },
       }}
       destructive={
-        oauthClient && oauthClient.clientId !== consoleClientId
+        managedClient
           ? {
               label: t("deleteOAuthClient"),
-              onClick: () => onDelete(oauthClient.clientId),
+              onClick: () => onDelete(managedClient.clientId),
               confirmation: {
                 message: t("confirmDeleteOAuthClient", {
-                  name: oauthClient.name,
+                  name: managedClient.name,
                 }),
                 word: "delete",
                 confirmLabel: t("deleteOAuthClient"),
+              },
+            }
+          : undefined
+      }
+      secondaryDestructive={
+        managedClient && clientIsConfidential(managedClient)
+          ? {
+              label: t("rotateSecret"),
+              keepOpen: true,
+              onClick: () => rotate(managedClient.clientId),
+              confirmation: {
+                message: t("confirmRotateOAuthClientSecret", {
+                  name: managedClient.name,
+                }),
               },
             }
           : undefined

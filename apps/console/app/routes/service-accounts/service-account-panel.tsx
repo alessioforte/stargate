@@ -83,6 +83,7 @@ export default function ServiceAccountPanel({
       opened={opened}
       title={serviceAccount?.name ?? t("newServiceAccount")}
       onClose={onClose}
+      creating={!serviceAccount}
       dirty={form.isDirty()}
       primary={{ label: t("save"), onClick: save }}
       destructive={

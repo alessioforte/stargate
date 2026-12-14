@@ -224,11 +224,11 @@ const UserPanel: React.FC<Props> = ({
       opened={opened}
       title={user?.email ?? t("newUser")}
       onClose={onClose}
+      creating={!user}
       dirty={dirty}
       tabs={[detailsTab, ...organizationsTabs, attributesTab]}
       primary={{
         label: t("save"),
-        disabled: user !== null && !dirty,
         onClick: async () => {
           const invalidDetails = details.validate().hasErrors;
           const invalidAttributes = attributes.validate().hasErrors;
