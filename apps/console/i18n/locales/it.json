@@ -301,7 +301,7 @@
     "missingOAuthAuthorizationCode": "Codice di autorizzazione OAuth mancante.",
     "oauthCallbackFailed": "Callback OAuth non riuscita.",
     "adminSessionCheckFailed": "Controllo della sessione admin non riuscito",
-    "adminSessionUnavailable": "Stargate è temporaneamente non disponibile. La sessione resta attiva; la Console riprova automaticamente.",
+    "adminSessionUnavailable": "Stargate è temporaneamente non disponibile. La sessione resta attiva.",
     "unableToStartAdminAuth": "Impossibile avviare l'autenticazione admin",
     "unableToRestartAdminAuth": "Impossibile riavviare l'autenticazione admin",
     "sessionRevokeFailed": "Impossibile revocare la sessione",

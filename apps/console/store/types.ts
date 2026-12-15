@@ -108,6 +108,7 @@ export interface State {
   accessControlEvaluation: StoreItem<EvaluateAccessControlResponse>;
   accessControlCapabilitiesEvaluation: StoreItem<EvaluateAccessControlCapabilitiesResponse>;
   adminKeys: StoreItem<List<AdminKey>>;
+  adminKeysQuery: Query;
   apiKeys: StoreItem<CursorList<ApiKey>>;
   apiKeysQuery: ApiKeyQuery;
   configuration: StoreItem<ConfigurationDocument>;

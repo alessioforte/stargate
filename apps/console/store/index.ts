@@ -108,6 +108,7 @@ const initialState: State = {
   accessControlCapabilitiesEvaluation:
     new StoreItem<EvaluateAccessControlCapabilitiesResponse>(null),
   adminKeys: new StoreItem<List<AdminKey>>(null),
+  adminKeysQuery: {},
   apiKeys: new StoreItem<CursorList<ApiKey>>(null),
   apiKeysQuery: {},
   configuration: new StoreItem<ConfigurationDocument>(null),
@@ -304,6 +305,50 @@ async function redirectToLogin(
   }
 }
 
+function reloadFailedLists(get: StoreGet) {
+  const state = get();
+  if (state.adminOverview.isError()) void state.getAdminOverview();
+  if (state.adminSessions.isError()) {
+    void state.getAdminSessions(state.adminSessionsQuery);
+  }
+  if (state.adminKeys.isError()) {
+    void state.getAdminKeys(state.adminKeysQuery);
+  }
+  if (state.apiKeys.isError()) {
+    void state.getApiKeys(state.apiKeysQuery);
+  }
+  if (state.oauthClients.isError()) {
+    void state.getOAuthClients(state.oauthClientsQuery);
+  }
+  if (state.organizations.isError()) {
+    void state.getOrganizations(state.organizationsQuery);
+  }
+  if (state.serviceAccounts.isError()) {
+    void state.getServiceAccounts(state.serviceAccountsQuery);
+  }
+  if (state.users.isError()) {
+    void state.getUsers(state.usersQuery);
+  }
+  if (state.userInvitations.isError()) {
+    void state.getUserInvitations(state.userInvitationsQuery);
+  }
+  if (state.superAdminUsers.isError()) {
+    void state.getSuperAdminUsers();
+  }
+  if (state.outboxEvents.isError()) {
+    void state.getOutboxEvents(state.outboxEventsQuery);
+  }
+  if (state.userOrganizations.isError() && state.userOrganizations.meta) {
+    void state.getUserOrganizations(state.userOrganizations.meta);
+  }
+  if (state.configuration.isError() && !state.configuration.data) {
+    void state.getConfigurations();
+  }
+  if (state.accessControlRules.isError() && !state.accessControlRules.data) {
+    void state.getAccessControlRules();
+  }
+}
+
 async function checkAdminSession(
   set: StoreSet,
   get: StoreGet,
@@ -404,6 +449,7 @@ async function checkAdminSession(
     return { status: "error", message: failureMessage };
   }
 
+  const recoveredWarning = get().adminSessionWarning;
   sessionRetryAttempts = 0;
   clearSessionRetry();
   set({
@@ -414,6 +460,7 @@ async function checkAdminSession(
     adminMe: data,
     adminSessionWarning: false,
   });
+  if (recoveredWarning) reloadFailedLists(get);
   return { status: "ready" };
 }
 
@@ -595,6 +642,13 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       adminHealth: adminHealth.setSuccess(data),
       adminStatus: mapAdminHealth(data),
     });
+    if (get().adminSessionWarning) {
+      void checkAdminSession(set, get, get().adminReturnPath, {
+        shellOpen:
+          get().adminSessionStatus === "ready" && get().adminMe !== null,
+        background: true,
+      });
+    }
   },
 
   getAdminOverview: async () => {
@@ -718,12 +772,14 @@ const store: StateCreator<State & Actions> = (set, get) => ({
   },
 
   getAdminKeys: async (query?: Query) => {
+    const adminKeysQuery = { ...(query ?? get().adminKeysQuery) };
     const adminKeys = get().adminKeys;
-    set({ adminKeys: adminKeys.setLoading() });
+    set({ adminKeys: adminKeys.setLoading(), adminKeysQuery });
     const { data, error, message } = await localizedApiResponse(
       get().language,
-      services.admin.getAdminKeys(query),
+      services.admin.getAdminKeys(adminKeysQuery),
     );
+    if (get().adminKeysQuery !== adminKeysQuery) return;
     if (error) {
       set({ adminKeys: adminKeys.setError(message) });
       return;

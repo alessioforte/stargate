@@ -63,8 +63,10 @@ network errors) keep the stored tokens: while the shell is open the Console
 shows a non-blocking warning, otherwise the error page explains the outage and
 offers Retry, and both retry the session check after `Retry-After` (10 seconds
 when the header is unreadable) with a bounded number of automatic attempts.
-Only definitive failures, such as a 401 after a renewal or an OAuth 400 like
-`invalid_grant`, clear the tokens and return to sign-in. The server serves the
+While the shell shows the warning, a successful health poll also rechecks the
+session once and reloads errored lists so the open page recovers without a
+reload. Only definitive failures, such as a 401 after a renewal or an OAuth 400
+like `invalid_grant`, clear the tokens and return to sign-in. The server serves the
 app with a strict Content-Security-Policy, so a script injected into the page
 cannot read the stored tokens.
 
