@@ -1,4 +1,9 @@
 import axios, { type AxiosInstance, type AxiosRequestConfig } from "axios";
+import {
+  isTransientFailure,
+  RequestError,
+  retryAfterFromHeaders,
+} from "@/lib/errors";
 import type { ApiMessageParams } from "./types";
 import type { TokenManager } from "./token-manager";
 
@@ -12,6 +17,7 @@ export interface Response<T> {
   type?: string;
   link?: string;
   params?: ApiMessageParams;
+  retryAfter?: number;
 }
 
 interface ErrorResponse {
@@ -22,6 +28,17 @@ interface ErrorResponse {
   type?: string;
   link?: string;
   params?: ApiMessageParams;
+}
+
+function failureResponse<T>(error: RequestError): Response<T> {
+  return {
+    error: true,
+    message: error.message,
+    data: null,
+    status: error.status,
+    code: error.code,
+    retryAfter: error.retryAfter,
+  };
 }
 
 export class Http {
@@ -38,7 +55,11 @@ export class Http {
 
   async authRequest<T>(config: AxiosRequestConfig): Promise<Response<T>> {
     try {
-      if (!(await this.tokenManager.ensureValidToken())) {
+      const token = await this.tokenManager.ensureValidToken();
+      if (!token.ok) {
+        if (isTransientFailure(token.error)) {
+          return failureResponse<T>(token.error);
+        }
         return {
           error: true,
           data: null,
@@ -55,14 +76,19 @@ export class Http {
 
       // Another request may already have refreshed the rejected token.
       const currentToken = this.tokenManager.getAccessToken();
-      if (
-        (currentToken && currentToken !== accessToken) ||
-        (await this.tokenManager.refresh())
-      ) {
+      if (currentToken && currentToken !== accessToken) {
+        return this.requestWithToken<T>(config, currentToken);
+      }
+
+      const refreshed = await this.tokenManager.refresh();
+      if (refreshed.ok) {
         return this.requestWithToken<T>(
           config,
           this.tokenManager.getAccessToken(),
         );
+      }
+      if (isTransientFailure(refreshed.error)) {
+        return failureResponse<T>(refreshed.error);
       }
 
       return response;
@@ -91,6 +117,10 @@ export class Http {
   }
 
   private handleError<T>(error: unknown): Response<T> {
+    if (error instanceof RequestError) {
+      return failureResponse<T>(error);
+    }
+
     const response = axios.isAxiosError<ErrorResponse>(error)
       ? error.response
       : undefined;
@@ -105,6 +135,7 @@ export class Http {
       data: null,
       status: response?.status,
       headers: response?.headers,
+      retryAfter: retryAfterFromHeaders(response?.headers),
       code: data?.code ?? data?.error,
       type: data?.type,
       link: data?.link,

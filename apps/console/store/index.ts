@@ -12,6 +12,7 @@ import {
   redirectToHostedLogin,
   storeTokens,
 } from "@/lib/oauth";
+import { DEFAULT_RETRY_AFTER_SECONDS, isTransientFailure } from "@/lib/errors";
 import services from "@/services";
 import type { Response as ApiResponse } from "@/services/http";
 import { getTokenExpiry } from "@/services/jwt";
@@ -19,6 +20,7 @@ import type {
   AccessControlRulesResponse,
   AdminKey,
   AdminHealth,
+  AdminMe,
   AdminOverview,
   AdminSessionPage,
   ApiKey,
@@ -67,6 +69,7 @@ import type {
 import { showNotification } from "@/components";
 import type {
   Actions,
+  AdminSessionResult,
   AdminStatus,
   OAuthCallbackParams,
   OAuthCallbackResult,
@@ -83,8 +86,10 @@ import { translate } from "@/i18n";
 
 const initialState: State = {
   adminError: null,
+  adminErrorTemporary: false,
   adminReturnPath: "/",
   adminSessionStatus: "checking",
+  adminSessionWarning: false,
   adminHealth: new StoreItem<AdminHealth>(null),
   adminMe: null,
   adminOverview: new StoreItem<AdminOverview>(null),
@@ -232,6 +237,186 @@ async function localizedApiResponse<T>(
   };
 }
 
+type StoreSet = Parameters<StateCreator<State & Actions>>[0];
+type StoreGet = Parameters<StateCreator<State & Actions>>[1];
+
+const MAX_AUTO_SESSION_RETRIES = 3;
+let sessionCheckSequence = 0;
+let sessionRetryTimer: number | null = null;
+let sessionRetryAttempts = 0;
+
+function clearSessionRetry() {
+  if (sessionRetryTimer !== null) {
+    window.clearTimeout(sessionRetryTimer);
+    sessionRetryTimer = null;
+  }
+}
+
+function scheduleSessionRetry(
+  set: StoreSet,
+  get: StoreGet,
+  returnPath: string,
+  delaySeconds: number,
+) {
+  clearSessionRetry();
+  if (sessionRetryAttempts >= MAX_AUTO_SESSION_RETRIES) return;
+  sessionRetryAttempts += 1;
+  sessionRetryTimer = window.setTimeout(() => {
+    sessionRetryTimer = null;
+    void checkAdminSession(set, get, returnPath, {
+      shellOpen: get().adminSessionStatus === "ready" && get().adminMe !== null,
+      background: true,
+    });
+  }, delaySeconds * 1000);
+}
+
+async function redirectToLogin(
+  set: StoreSet,
+  returnPath: string,
+  language: string,
+): Promise<AdminSessionResult> {
+  clearSessionRetry();
+  sessionRetryAttempts = 0;
+  clearTokens();
+  set({
+    adminError: null,
+    adminErrorTemporary: false,
+    adminReturnPath: returnPath,
+    adminSessionStatus: "redirecting",
+    adminMe: null,
+    adminStatus: null,
+    adminSessionWarning: false,
+  });
+  try {
+    await redirectToHostedLogin(returnPath);
+    return { status: "redirecting" };
+  } catch (error: unknown) {
+    const message = errorMessage(
+      error,
+      notificationText(language, "unableToStartAdminAuth"),
+    );
+    set({
+      adminError: message,
+      adminErrorTemporary: false,
+      adminSessionStatus: "error",
+    });
+    return { status: "error", message };
+  }
+}
+
+async function checkAdminSession(
+  set: StoreSet,
+  get: StoreGet,
+  returnPath: string,
+  options: { shellOpen: boolean; background: boolean },
+): Promise<AdminSessionResult> {
+  const sequence = ++sessionCheckSequence;
+  clearSessionRetry();
+  const language = get().language;
+
+  if (!options.background) {
+    set({
+      adminError: null,
+      adminErrorTemporary: false,
+      adminReturnPath: returnPath,
+      adminSessionStatus: "checking",
+      adminSessionWarning: false,
+    });
+  } else {
+    set({ adminReturnPath: returnPath });
+  }
+
+  const accessToken = getAccessToken();
+  const tokens = getStoredTokens();
+
+  // Without a usable access token the refresh token resumes the session;
+  // Http asks the token manager for a new one before its first call. Only
+  // when neither exists is the browser sent to sign in again.
+  if (!tokenIsValid(accessToken) && !tokens?.refresh_token) {
+    if (sequence !== sessionCheckSequence) return { status: "ready" };
+    return redirectToLogin(set, returnPath, language);
+  }
+
+  let response: ApiResponse<AdminMe>;
+  try {
+    response = await localizedApiResponse(
+      language,
+      services.admin.getAdminMe(),
+    );
+  } catch (error: unknown) {
+    response = {
+      error: true,
+      data: null,
+      message: errorMessage(
+        error,
+        notificationText(language, "adminSessionCheckFailed"),
+      ),
+    };
+  }
+
+  if (sequence !== sessionCheckSequence) return { status: "ready" };
+
+  const { data, error, message, status, retryAfter } = response;
+  if (error || !data) {
+    if (status === 401) {
+      return redirectToLogin(set, returnPath, language);
+    }
+
+    if (isTransientFailure({ status })) {
+      const retryDelay = retryAfter ?? DEFAULT_RETRY_AFTER_SECONDS;
+      if (options.shellOpen) {
+        set({
+          adminError: null,
+          adminErrorTemporary: false,
+          adminReturnPath: returnPath,
+          adminSessionStatus: "ready",
+          adminSessionWarning: true,
+        });
+        scheduleSessionRetry(set, get, returnPath, retryDelay);
+        return { status: "ready" };
+      }
+
+      const errorText = notificationText(language, "adminSessionUnavailable");
+      set({
+        adminError: errorText,
+        adminErrorTemporary: true,
+        adminReturnPath: returnPath,
+        adminSessionStatus: "error",
+        adminMe: null,
+        adminStatus: null,
+        adminSessionWarning: false,
+      });
+      scheduleSessionRetry(set, get, returnPath, retryDelay);
+      return { status: "error", message: errorText };
+    }
+
+    const failureMessage =
+      message ?? notificationText(language, "adminSessionCheckFailed");
+    set({
+      adminError: failureMessage,
+      adminErrorTemporary: false,
+      adminReturnPath: returnPath,
+      adminSessionStatus: "error",
+      adminMe: null,
+      adminStatus: null,
+      adminSessionWarning: false,
+    });
+    return { status: "error", message: failureMessage };
+  }
+
+  sessionRetryAttempts = 0;
+  clearSessionRetry();
+  set({
+    adminError: null,
+    adminErrorTemporary: false,
+    adminReturnPath: returnPath,
+    adminSessionStatus: "ready",
+    adminMe: data,
+    adminSessionWarning: false,
+  });
+  return { status: "ready" };
+}
+
 const store: StateCreator<State & Actions> = (set, get) => ({
   ...initialState,
 
@@ -312,89 +497,36 @@ const store: StateCreator<State & Actions> = (set, get) => ({
   },
 
   ensureAdminSession: async (returnPath) => {
-    set({
-      adminError: null,
-      adminReturnPath: returnPath,
-      adminSessionStatus: "checking",
+    sessionRetryAttempts = 0;
+    const shellOpen =
+      get().adminSessionStatus === "ready" && get().adminMe !== null;
+    return checkAdminSession(set, get, returnPath, {
+      shellOpen,
+      background: shellOpen,
     });
+  },
 
-    try {
-      const accessToken = getAccessToken();
-      const tokens = getStoredTokens();
-
-      // Without a usable access token the refresh token resumes the session;
-      // Http asks the token manager for a new one before its first call. Only
-      // when neither exists is the browser sent to sign in again.
-      if (!tokenIsValid(accessToken) && !tokens?.refresh_token) {
-        clearTokens();
-        set({
-          adminSessionStatus: "redirecting",
-          adminMe: null,
-          adminStatus: null,
-        });
-        await redirectToHostedLogin(returnPath);
-        return { status: "redirecting" };
-      }
-
-      const response = await localizedApiResponse(
-        get().language,
-        services.admin.getAdminMe(),
-      );
-
-      if (response.error) {
-        if (response.status === 401) {
-          clearTokens();
-          set({
-            adminSessionStatus: "redirecting",
-            adminMe: null,
-            adminStatus: null,
-          });
-          await redirectToHostedLogin(returnPath);
-          return { status: "redirecting" };
-        }
-
-        const message =
-          response.message ??
-          notificationText(get().language, "adminSessionCheckFailed");
-        set({
-          adminError: message,
-          adminReturnPath: returnPath,
-          adminSessionStatus: "error",
-          adminMe: null,
-          adminStatus: null,
-        });
-        return { status: "error", message };
-      }
-
-      set({
-        adminError: null,
-        adminSessionStatus: "ready",
-        adminMe: response.data,
-      });
-      return { status: "ready" };
-    } catch (error: unknown) {
-      const message = errorMessage(
-        error,
-        notificationText(get().language, "unableToStartAdminAuth"),
-      );
-      set({
-        adminError: message,
-        adminReturnPath: returnPath,
-        adminSessionStatus: "error",
-        adminMe: null,
-        adminStatus: null,
-      });
-      return { status: "error", message };
-    }
+  retryAdminSession: async () => {
+    sessionRetryAttempts = 0;
+    const { adminReturnPath, adminSessionStatus, adminMe } = get();
+    return checkAdminSession(set, get, adminReturnPath, {
+      shellOpen: adminSessionStatus === "ready" && adminMe !== null,
+      background: true,
+    });
   },
 
   logout: async (returnPath) => {
+    sessionCheckSequence += 1;
+    sessionRetryAttempts = 0;
+    clearSessionRetry();
     set({
       adminError: null,
+      adminErrorTemporary: false,
       adminReturnPath: returnPath,
       adminSessionStatus: "redirecting",
       adminMe: null,
       adminStatus: null,
+      adminSessionWarning: false,
     });
     try {
       await logoutAndRedirect(returnPath);
@@ -405,6 +537,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       );
       set({
         adminError: message,
+        adminErrorTemporary: false,
         adminReturnPath: returnPath,
         adminSessionStatus: "error",
         adminMe: null,
@@ -414,12 +547,17 @@ const store: StateCreator<State & Actions> = (set, get) => ({
   },
 
   signIn: async (returnPath) => {
+    sessionCheckSequence += 1;
+    sessionRetryAttempts = 0;
+    clearSessionRetry();
     set({
       adminError: null,
+      adminErrorTemporary: false,
       adminReturnPath: returnPath,
       adminSessionStatus: "redirecting",
       adminMe: null,
       adminStatus: null,
+      adminSessionWarning: false,
     });
     try {
       await redirectToHostedLogin(returnPath);
@@ -431,6 +569,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       );
       set({
         adminError: message,
+        adminErrorTemporary: false,
         adminReturnPath: returnPath,
         adminSessionStatus: "error",
         adminMe: null,

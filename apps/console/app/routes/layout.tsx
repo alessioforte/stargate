@@ -129,6 +129,7 @@ const Layout = () => {
 
   const adminMe = useStore((state) => state.adminMe);
   const adminSessionStatus = useStore((state) => state.adminSessionStatus);
+  const adminSessionWarning = useStore((state) => state.adminSessionWarning);
   const adminStatus = useStore((state) => state.adminStatus);
   const ensureAdminSession = useStore((state) => state.ensureAdminSession);
   const getAdminHealth = useStore((state) => state.getAdminHealth);
@@ -143,20 +144,17 @@ const Layout = () => {
   }, [language, loadApiMessages]);
 
   useEffect(() => {
-    let cancelled = false;
+    void ensureAdminSession(returnPath);
+  }, [ensureAdminSession, returnPath]);
 
-    ensureAdminSession(returnPath).then((result) => {
-      if (cancelled) return;
-
-      if (result.status === "error") {
-        navigate("/error", { replace: true });
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [ensureAdminSession, navigate, returnPath]);
+  useEffect(() => {
+    if (
+      adminSessionStatus === "error" &&
+      useStore.getState().adminSessionStatus === "error"
+    ) {
+      navigate("/error", { replace: true });
+    }
+  }, [adminSessionStatus, navigate]);
 
   useEffect(() => {
     if (adminSessionStatus !== "ready") return;
@@ -192,6 +190,7 @@ const Layout = () => {
         language={language}
         onLanguageChange={setLanguage}
         onLogout={() => void logout(returnPath)}
+        sessionUnavailable={adminSessionWarning}
       >
         {loading && <Loader />}
         {!loading && <Outlet />}
