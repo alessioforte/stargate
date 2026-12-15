@@ -41,6 +41,31 @@ function failureResponse<T>(error: RequestError): Response<T> {
   };
 }
 
+export function errorResponseFromPayload<T>(
+  payload: unknown,
+  status?: number,
+  headers?: unknown,
+  fallbackMessage = "Request failed",
+): Response<T> {
+  const data =
+    payload && typeof payload === "object"
+      ? (payload as ErrorResponse)
+      : undefined;
+
+  return {
+    error: true,
+    message: data?.error_description ?? data?.message ?? fallbackMessage,
+    data: null,
+    status,
+    headers,
+    retryAfter: retryAfterFromHeaders(headers),
+    code: data?.code ?? data?.error,
+    type: data?.type,
+    link: data?.link,
+    params: data?.params,
+  };
+}
+
 export class Http {
   private readonly client: AxiosInstance;
   private readonly tokenManager: TokenManager;
@@ -124,22 +149,12 @@ export class Http {
     const response = axios.isAxiosError<ErrorResponse>(error)
       ? error.response
       : undefined;
-    const data = response?.data;
 
-    return {
-      error: true,
-      message:
-        data?.error_description ??
-        data?.message ??
-        (error instanceof Error ? error.message : "Request failed"),
-      data: null,
-      status: response?.status,
-      headers: response?.headers,
-      retryAfter: retryAfterFromHeaders(response?.headers),
-      code: data?.code ?? data?.error,
-      type: data?.type,
-      link: data?.link,
-      params: data?.params,
-    };
+    return errorResponseFromPayload<T>(
+      response?.data,
+      response?.status,
+      response?.headers,
+      error instanceof Error ? error.message : "Request failed",
+    );
   }
 }

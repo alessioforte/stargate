@@ -1,4 +1,5 @@
 import type { AxiosRequestConfig } from "axios";
+import { errorResponseFromPayload } from "./http";
 import type { Http, Response as HttpResponse } from "./http";
 import type {
   AccessControlRulesResponse,
@@ -58,6 +59,14 @@ import type {
   ValidateAccessControlRulesResponse,
 } from "./types";
 
+function isHealthDocument(value: unknown): value is AdminHealth {
+  if (!value || typeof value !== "object" || !("database" in value)) {
+    return false;
+  }
+  const database = (value as { database?: unknown }).database;
+  return Boolean(database) && typeof database === "object";
+}
+
 export default class AdminApiService {
   private readonly http: Http;
   private readonly issuerHttp: Http;
@@ -87,12 +96,23 @@ export default class AdminApiService {
     });
   }
 
-  getAdminHealth() {
-    return this.request<AdminHealth>({
+  async getAdminHealth(): Promise<HttpResponse<AdminHealth>> {
+    const response = await this.request<unknown>({
       url: "/health",
       method: "GET",
       validateStatus: (status) => status === 200 || status === 503,
     });
+    if (response.error) {
+      return response as HttpResponse<AdminHealth>;
+    }
+    if (response.status === 503 && !isHealthDocument(response.data)) {
+      return errorResponseFromPayload<AdminHealth>(
+        response.data,
+        response.status,
+        response.headers,
+      );
+    }
+    return { ...response, data: response.data as AdminHealth | null };
   }
 
   getAdminMe() {
