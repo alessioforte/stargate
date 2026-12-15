@@ -58,17 +58,19 @@ authorization code flow.
 
 The access token lives only in the Console's memory. The refresh token and the
 ID token are kept in the tab's `sessionStorage`; reloading the page renews the
-access token from the refresh token. Transient failures (502, 503, 504 or
-network errors) keep the stored tokens: while the shell is open the Console
-shows a non-blocking warning, otherwise the error page explains the outage and
-offers Retry, and both retry the session check after `Retry-After` (10 seconds
-when the header is unreadable) with a bounded number of automatic attempts.
-While the shell shows the warning, a successful health poll also rechecks the
-session once and reloads errored lists so the open page recovers without a
-reload. Only definitive failures, such as a 401 after a renewal or an OAuth 400
-like `invalid_grant`, clear the tokens and return to sign-in. The server serves the
-app with a strict Content-Security-Policy, so a script injected into the page
-cannot read the stored tokens.
+access token from the refresh token. Only a 400 or 401 token response, or a
+missing refresh token, clears the stored tokens and returns to sign-in: every
+other renewal failure, including 429, 5xx and network errors, keeps them so the
+next request can retry. Admin API calls treat network errors, 429 and every 5xx
+as transient: while the shell is open the Console shows a non-blocking warning,
+otherwise the error page explains the outage and offers Retry, and both retry
+the session check after `Retry-After` (10 seconds when the header is unreadable)
+with a bounded number of automatic attempts. While the shell shows the warning,
+a successful health poll also rechecks the session once and reloads errored
+lists so the open page recovers without a reload. A definitive admin failure,
+such as a 401 or 403, shows the error page without automatic retries. The server
+serves the app with a strict Content-Security-Policy, so a script injected into
+the page cannot read the stored tokens.
 
 When opening the console from another device, serve it over HTTPS. Browsers
 expose `crypto.subtle` only in secure contexts, and the PKCE flow needs

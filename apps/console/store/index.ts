@@ -12,7 +12,10 @@ import {
   redirectToHostedLogin,
   storeTokens,
 } from "@/lib/oauth";
-import { DEFAULT_RETRY_AFTER_SECONDS, isTransientFailure } from "@/lib/errors";
+import {
+  DEFAULT_RETRY_AFTER_SECONDS,
+  isAdminApiTransientFailure,
+} from "@/lib/errors";
 import services from "@/services";
 import type { Response as ApiResponse } from "@/services/http";
 import { getTokenExpiry } from "@/services/jwt";
@@ -407,7 +410,7 @@ async function checkAdminSession(
       return redirectToLogin(set, returnPath, language);
     }
 
-    if (isTransientFailure({ status })) {
+    if (isAdminApiTransientFailure({ status })) {
       const retryDelay = retryAfter ?? DEFAULT_RETRY_AFTER_SECONDS;
       if (options.shellOpen) {
         set({

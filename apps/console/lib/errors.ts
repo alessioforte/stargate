@@ -21,16 +21,34 @@ export class RequestError extends Error {
 
 export const DEFAULT_RETRY_AFTER_SECONDS = 10;
 
-const TRANSIENT_STATUSES = new Set([502, 503, 504]);
+const REFRESH_DEFINITIVE_STATUSES = new Set([400, 401]);
 
 /**
- * Classifies failed requests in one place: a missing status is a network
- * failure and 502/503/504 are transient. Everything else, including 401 and
- * OAuth 400 responses, is definitive.
+ * Classifies a failed token refresh: a 400 or 401 response, or a missing
+ * refresh token, ends the session. Every other failure, including 429, server
+ * errors and network failures, is transient and keeps the stored tokens so the
+ * next request can retry.
  */
-export function isTransientFailure(failure: { status?: number }): boolean {
+export function isRefreshTransientFailure(failure: {
+  status?: number;
+  code?: string;
+}): boolean {
+  if (failure.code === "missing_refresh_token") return false;
   const status = failure.status;
-  return status === undefined || TRANSIENT_STATUSES.has(status);
+  return status === undefined || !REFRESH_DEFINITIVE_STATUSES.has(status);
+}
+
+/**
+ * Classifies a failed admin API call: network failures, 429 and every 5xx are
+ * transient. Every other status, including 401 and 403, is definitive.
+ */
+export function isAdminApiTransientFailure(failure: {
+  status?: number;
+}): boolean {
+  const status = failure.status;
+  return (
+    status === undefined || status === 429 || (status >= 500 && status <= 599)
+  );
 }
 
 export function parseRetryAfter(value: unknown): number | undefined {

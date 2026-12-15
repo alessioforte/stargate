@@ -1,6 +1,6 @@
 import axios, { type AxiosInstance, type AxiosRequestConfig } from "axios";
 import {
-  isTransientFailure,
+  isRefreshTransientFailure,
   RequestError,
   retryAfterFromHeaders,
 } from "@/lib/errors";
@@ -82,7 +82,7 @@ export class Http {
     try {
       const token = await this.tokenManager.ensureValidToken();
       if (!token.ok) {
-        if (isTransientFailure(token.error)) {
+        if (isRefreshTransientFailure(token.error)) {
           return failureResponse<T>(token.error);
         }
         return {
@@ -112,7 +112,7 @@ export class Http {
           this.tokenManager.getAccessToken(),
         );
       }
-      if (isTransientFailure(refreshed.error)) {
+      if (isRefreshTransientFailure(refreshed.error)) {
         return failureResponse<T>(refreshed.error);
       }
 
