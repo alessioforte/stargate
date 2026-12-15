@@ -89,8 +89,10 @@ export interface SelectOption {
 
 export interface State {
   adminError: string | null;
+  adminErrorTemporary: boolean;
   adminReturnPath: string;
   adminSessionStatus: AdminSessionStatus;
+  adminSessionWarning: boolean;
   adminHealth: StoreItem<AdminHealth>;
   adminMe: AdminMe | null;
   adminOverview: StoreItem<AdminOverview>;
@@ -106,6 +108,7 @@ export interface State {
   accessControlEvaluation: StoreItem<EvaluateAccessControlResponse>;
   accessControlCapabilitiesEvaluation: StoreItem<EvaluateAccessControlCapabilitiesResponse>;
   adminKeys: StoreItem<List<AdminKey>>;
+  adminKeysQuery: Query;
   apiKeys: StoreItem<CursorList<ApiKey>>;
   apiKeysQuery: ApiKeyQuery;
   configuration: StoreItem<ConfigurationDocument>;
@@ -134,6 +137,7 @@ export interface Actions {
     params: OAuthCallbackParams,
   ) => Promise<OAuthCallbackResult>;
   ensureAdminSession: (returnPath: string) => Promise<AdminSessionResult>;
+  retryAdminSession: () => Promise<AdminSessionResult>;
   getAdminHealth: () => Promise<void>;
   getAdminOverview: () => Promise<void>;
   getAdminSessions: (query?: ListAdminSessionsQuery) => Promise<void>;

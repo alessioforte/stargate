@@ -310,3 +310,12 @@
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
+
+.sessionWarning {
+  flex: 0 0 auto;
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-lg) 0;
+
+  @media (max-width: $mantine-breakpoint-sm) {
+    padding: var(--mantine-spacing-sm) var(--mantine-spacing-md) 0;
+  }
+}

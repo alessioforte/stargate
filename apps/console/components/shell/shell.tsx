@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Drawer } from "@mantine/core";
+import { Alert, Drawer } from "@mantine/core";
 import { useDisclosure, useLocalStorage } from "@mantine/hooks";
 import { useLocation } from "react-router";
 import { useTranslations } from "@/i18n";
@@ -17,6 +17,7 @@ interface Props {
   navigation?: NavigationGroup[];
   onLanguageChange: (language: "en" | "it") => void;
   onLogout: () => void;
+  sessionUnavailable?: boolean;
 }
 
 const Shell: React.FC<Props> = ({
@@ -27,6 +28,7 @@ const Shell: React.FC<Props> = ({
   navigation = [],
   onLanguageChange,
   onLogout,
+  sessionUnavailable = false,
 }) => {
   const t = useTranslations();
   const { pathname } = useLocation();
@@ -80,6 +82,13 @@ const Shell: React.FC<Props> = ({
           onLogout={onLogout}
           onMenuToggle={menu.toggle}
         />
+        {sessionUnavailable && (
+          <div className={styles.sessionWarning} role="status">
+            <Alert color="yellow" title={t("serviceUnavailable")}>
+              {t("notifications.adminSessionUnavailable")}
+            </Alert>
+          </div>
+        )}
         <main className={styles.main} ref={mainRef}>
           {children}
         </main>

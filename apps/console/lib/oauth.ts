@@ -1,4 +1,5 @@
 import { getConsoleAppConfig } from "@/lib/env";
+import { parseRetryAfter, RequestError } from "@/lib/errors";
 
 export interface OAuthConfig {
   issuerUrl: string;
@@ -208,13 +209,20 @@ async function postTokenRequest(
   config: OAuthConfig,
   body: URLSearchParams,
 ): Promise<OAuthTokenResponse> {
-  const response = await fetch(`${config.issuerUrl}/oauth/token`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${config.issuerUrl}/oauth/token`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body,
+    });
+  } catch (error: unknown) {
+    throw new RequestError(
+      error instanceof Error ? error.message : "OAuth token request failed",
+    );
+  }
 
   if (!response.ok) {
     const error = (await response.json().catch(() => null)) as {
@@ -222,11 +230,16 @@ async function postTokenRequest(
       error_description?: string;
       message?: string;
     } | null;
-    throw new Error(
+    throw new RequestError(
       error?.error_description ??
         error?.message ??
         error?.error ??
         "OAuth token request failed",
+      {
+        status: response.status,
+        code: error?.error,
+        retryAfter: parseRetryAfter(response.headers.get("Retry-After")),
+      },
     );
   }
 
