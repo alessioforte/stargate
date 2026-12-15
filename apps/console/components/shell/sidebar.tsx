@@ -7,10 +7,8 @@ import { isActiveItem, type NavigationGroup } from "./navigation";
 import styles from "./shell.module.css";
 
 export interface SidebarStatus {
-  databaseStatus: string;
   status: string;
-  storeStatus: string;
-  version: string;
+  version?: string;
 }
 
 interface Props {
@@ -102,7 +100,7 @@ const Sidebar: React.FC<Props> = ({
             />
             <div className={styles.statusText}>
               <div className={styles.statusTitle}>{statusTitle}</div>
-              {status && (
+              {status?.version && (
                 <div className={styles.statusDetail}>v{status.version}</div>
               )}
             </div>

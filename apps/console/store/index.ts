@@ -146,17 +146,11 @@ function tokenIsValid(
   return expiresAt - nowSeconds > 30;
 }
 
-function mapAdminHealth(health: AdminHealth | null): AdminStatus | null {
-  if (!health) return null;
+const UNKNOWN_ADMIN_STATUS: AdminStatus = { status: "unknown" };
 
-  const storeStatus =
-    health.redis?.status ?? (health.store ? "memory" : "unknown");
-
+function mapAdminHealth(health: AdminHealth): AdminStatus {
   return {
-    apiName: health.name,
-    databaseStatus: health.database?.status ?? "unknown",
     status: health.status,
-    storeStatus,
     version: health.version,
   };
 }
@@ -637,7 +631,10 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       services.admin.getAdminHealth(),
     );
     if (error || !data) {
-      set({ adminHealth: adminHealth.setError(message) });
+      set({
+        adminHealth: adminHealth.setError(message),
+        adminStatus: UNKNOWN_ADMIN_STATUS,
+      });
       return;
     }
 
