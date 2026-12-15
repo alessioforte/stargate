@@ -18,6 +18,7 @@ export interface Response<T> {
   link?: string;
   params?: ApiMessageParams;
   retryAfter?: number;
+  renewalFailed?: boolean;
 }
 
 interface ErrorResponse {
@@ -30,7 +31,10 @@ interface ErrorResponse {
   params?: ApiMessageParams;
 }
 
-function failureResponse<T>(error: RequestError): Response<T> {
+function failureResponse<T>(
+  error: RequestError,
+  renewalFailed = false,
+): Response<T> {
   return {
     error: true,
     message: error.message,
@@ -38,6 +42,7 @@ function failureResponse<T>(error: RequestError): Response<T> {
     status: error.status,
     code: error.code,
     retryAfter: error.retryAfter,
+    ...(renewalFailed ? { renewalFailed } : {}),
   };
 }
 
@@ -83,7 +88,7 @@ export class Http {
       const token = await this.tokenManager.ensureValidToken();
       if (!token.ok) {
         if (isRefreshTransientFailure(token.error)) {
-          return failureResponse<T>(token.error);
+          return failureResponse<T>(token.error, true);
         }
         return {
           error: true,
@@ -113,7 +118,7 @@ export class Http {
         );
       }
       if (isRefreshTransientFailure(refreshed.error)) {
-        return failureResponse<T>(refreshed.error);
+        return failureResponse<T>(refreshed.error, true);
       }
 
       return response;

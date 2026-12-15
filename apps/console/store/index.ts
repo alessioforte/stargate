@@ -398,13 +398,13 @@ async function checkAdminSession(
 
   if (sequence !== sessionCheckSequence) return { status: "ready" };
 
-  const { data, error, message, status, retryAfter } = response;
+  const { data, error, message, status, retryAfter, renewalFailed } = response;
   if (error || !data) {
     if (status === 401) {
       return redirectToLogin(set, returnPath, language);
     }
 
-    if (isAdminApiTransientFailure({ status })) {
+    if (renewalFailed || isAdminApiTransientFailure({ status })) {
       const retryDelay = retryAfter ?? DEFAULT_RETRY_AFTER_SECONDS;
       if (options.shellOpen) {
         set({
