@@ -18,7 +18,9 @@ export default function ErrorPage() {
   const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
-    if (sessionStatus === "ready") {
+    if (sessionStatus === "checking") {
+      navigate("/", { replace: true });
+    } else if (sessionStatus === "ready") {
       navigate(returnPath, { replace: true });
     }
   }, [navigate, returnPath, sessionStatus]);
@@ -31,6 +33,10 @@ export default function ErrorPage() {
     } finally {
       setRetrying(false);
     }
+  }
+
+  if (sessionStatus === "checking") {
+    return null;
   }
 
   return (
