@@ -7,7 +7,7 @@ This chart deploys Stargate in one of two explicit profiles:
 - `cluster`: horizontally scalable PostgreSQL and Redis state, without local
   persistence.
 
-Chart `0.3.0` targets Kubernetes 1.25 or newer.
+The chart targets Kubernetes 1.25 or newer.
 
 ## Image requirements
 
