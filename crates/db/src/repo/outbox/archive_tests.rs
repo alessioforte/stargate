@@ -1,5 +1,4 @@
 use super::*;
-#[cfg(feature = "postgres")]
 use crate::Timestamp;
 use crate::ent::{ArchiveAcknowledgement, ArchiveOutcome, OutboxPublishPolicy, OutboxStatus};
 use std::time::Duration;
@@ -54,13 +53,20 @@ impl Fixture {
                 migrations: std::borrow::Cow::Owned(
                     MIGRATOR
                         .iter()
-                        .take(MIGRATOR.iter().count() - 1)
+                        .take_while(|migration| migration.version < 20261216090000)
                         .cloned()
                         .collect(),
                 ),
                 ..sqlx::migrate::Migrator::DEFAULT
             };
             previous.run(&fixture.pool).await.unwrap();
+            // Fail before seeding if the upgrade fixture already includes acknowledgement columns.
+            assert!(
+                sqlx::query("SELECT ack_outcome FROM outbox_events")
+                    .fetch_all(&fixture.pool)
+                    .await
+                    .is_err()
+            );
             for n in 1..=2 {
                 let event = super::tests::validated_event(&format!("{n:026}"), None);
                 sqlx::query("INSERT INTO outbox_events (event_id, payload) VALUES ($1, $2)")
@@ -128,6 +134,19 @@ async fn archive_acknowledgements_preserve_payload_and_success_wins() {
         fixture.insert(n).await;
     }
     let original = fixture.row(1).await;
+    let mut tx = fixture.pool.begin().await.unwrap();
+    let mut oversized_id = ack(3, ArchiveOutcome::Stored);
+    oversized_id.event_id.push('0');
+    assert_eq!(
+        repo.acknowledge(&mut tx, &[oversized_id])
+            .await
+            .unwrap()
+            .unknown,
+        1
+    );
+    tx.commit().await.unwrap();
+    assert_eq!(fixture.row(3).await.status(), OutboxStatus::Pending);
+
     sqlx::query(
         "UPDATE outbox_events SET published_at = created_at, publish_attempts = 10 WHERE seq = 2",
     )
@@ -209,7 +228,7 @@ async fn archive_acknowledgements_preserve_payload_and_success_wins() {
             .is_err()
     );
     let backlog = repo.archive_backlog(&fixture.pool, 10).await.unwrap();
-    assert_eq!(backlog.unarchived_events, 2);
+    assert_eq!(backlog.unarchived_events, 1);
     assert_eq!(backlog.dead_lettered_events, 1);
     fixture.close().await;
 }
@@ -495,5 +514,156 @@ async fn archive_retention_keeps_pending_published_and_dead_lettered_rows() {
     );
     assert_eq!(fixture.row(3).await.status(), OutboxStatus::DeadLettered);
     assert_eq!(fixture.row(5).await.status(), OutboxStatus::Pending);
+    fixture.close().await;
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a live PostgreSQL test database"
+)]
+async fn archive_backlog_ignores_old_rejections_and_tracks_both_waiting_states() {
+    let fixture = Fixture::new(false).await;
+    let repo = OutboxRepository::new();
+    let empty = repo.archive_backlog(&fixture.pool, 10).await.unwrap();
+    assert_eq!(empty.unarchived_events, 0);
+    assert_eq!(empty.oldest_unarchived, None);
+    for n in 1..=3 {
+        fixture.insert(n).await;
+        sqlx::query("UPDATE outbox_events SET created_at = $1 WHERE seq = $2")
+            .bind(
+                format!("2026-01-0{n}T00:00:00Z")
+                    .parse::<Timestamp>()
+                    .unwrap(),
+            )
+            .bind(i64::from(n))
+            .execute(&fixture.pool)
+            .await
+            .unwrap();
+    }
+    let mut tx = fixture.pool.begin().await.unwrap();
+    repo.acknowledge(&mut tx, &[ack(1, ArchiveOutcome::DeadLettered)])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query(
+        "UPDATE outbox_events SET published_at = created_at, publish_attempts = 10 WHERE seq = 3",
+    )
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let backlog = repo.archive_backlog(&fixture.pool, 10).await.unwrap();
+    assert_eq!(backlog.unarchived_events, 2);
+    assert_eq!(
+        backlog.oldest_unarchived,
+        Some(fixture.row(2).await.created_at)
+    );
+    assert_eq!(backlog.dead_lettered_events, 1);
+    assert_eq!(backlog.exhausted_events, 1);
+    let mut tx = fixture.pool.begin().await.unwrap();
+    repo.acknowledge(&mut tx, &[ack(2, ArchiveOutcome::Stored)])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let backlog = repo.archive_backlog(&fixture.pool, 10).await.unwrap();
+    assert_eq!(backlog.unarchived_events, 1);
+    assert_eq!(
+        backlog.oldest_unarchived,
+        Some(fixture.row(3).await.created_at)
+    );
+    let mut tx = fixture.pool.begin().await.unwrap();
+    repo.acknowledge(&mut tx, &[ack(3, ArchiveOutcome::Duplicate)])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let backlog = repo.archive_backlog(&fixture.pool, 10).await.unwrap();
+    assert_eq!(backlog.unarchived_events, 0);
+    assert_eq!(backlog.oldest_unarchived, None);
+    assert_eq!(backlog.dead_lettered_events, 1);
+    fixture.close().await;
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+#[ignore = "requires a live PostgreSQL test database"]
+async fn prepared_republish_claim_survives_an_additive_table_change() {
+    use sqlx::Acquire;
+    let fixture = Fixture::new(false).await;
+    fixture.insert(1).await;
+    let repo = OutboxRepository::new();
+    let policy =
+        OutboxPublishPolicy::new(Duration::from_secs(900), Duration::from_secs(21600), 10).unwrap();
+    let mut connection = fixture.pool.acquire().await.unwrap();
+    sqlx::query("UPDATE outbox_events SET published_at = '2026-01-01'::timestamptz")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    let mut tx = connection.begin().await.unwrap();
+    assert_eq!(
+        repo.claim_republish(&mut tx, 10, &policy, None)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    tx.rollback().await.unwrap();
+    sqlx::query("ALTER TABLE outbox_events ADD COLUMN additional_metadata TEXT")
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    let mut tx = connection.begin().await.unwrap();
+    assert_eq!(
+        repo.claim_republish(&mut tx, 10, &policy, None)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    tx.rollback().await.unwrap();
+    drop(connection);
+    fixture.close().await;
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+#[ignore = "requires a live PostgreSQL test database"]
+async fn bulk_publication_preserves_each_rows_attempt_count_and_delay() {
+    let fixture = Fixture::new(false).await;
+    let repo = OutboxRepository::new();
+    let policy =
+        OutboxPublishPolicy::new(Duration::from_secs(900), Duration::from_secs(21600), 10).unwrap();
+    for n in 1..=3 {
+        fixture.insert(n).await;
+    }
+    sqlx::query(
+        "UPDATE outbox_events SET published_at = '2026-01-01'::timestamptz,
+        publish_attempts = CASE seq WHEN 1 THEN 0 WHEN 2 THEN 2 ELSE 5 END,
+        next_publish_at = CASE WHEN seq = 3 THEN '2026-01-02'::timestamptz ELSE NULL END",
+    )
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let mut tx = fixture.pool.begin().await.unwrap();
+    let rows = repo
+        .claim_republish(&mut tx, 10, &policy, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.iter().map(|row| row.seq).collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+    repo.mark_published_with_acknowledgements(&mut tx, &rows, &policy)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (n, attempts, seconds) in [(1, 2, 1800), (2, 3, 3600), (3, 6, 21600)] {
+        let row = fixture.row(n).await;
+        assert_eq!(row.publish_attempts, attempts);
+        assert_eq!(
+            (row.next_publish_at.unwrap() - row.published_at.unwrap()).as_secs(),
+            seconds
+        );
+        assert_eq!(row.payload, rows[n as usize - 1].payload);
+    }
     fixture.close().await;
 }

@@ -811,7 +811,8 @@ pub struct OutboxClaim {
 
 #[cfg(feature = "postgres")]
 impl OutboxClaim {
-    /// The claimed rows, ordered by ascending `seq`.
+    /// The claimed rows: initial publication orders by `seq`; republication by
+    /// effective deadline, then `seq`.
     pub fn rows(&self) -> &[crate::ent::OutboxEventRow] {
         &self.rows
     }
@@ -847,6 +848,8 @@ impl OutboxClaim {
 
 #[cfg(feature = "postgres")]
 impl Service {
+    /// Subtract a safety margin from the stream boundary before supplying
+    /// `published_before`: publication timestamps precede their Redis stream IDs.
     pub async fn claim_outbox_republish(
         &self,
         limit: i64,

@@ -83,7 +83,8 @@ pub struct ArchiveAcknowledgementResult {
     pub unknown: u64,
 }
 
-/// Counts use creation time, so repeated publication cannot hide archive lag.
+/// Only rows awaiting an archive outcome contribute to backlog and age;
+/// rejected rows are counted separately. Age uses creation time, not publication time.
 #[derive(Debug, sqlx::FromRow, PartialEq, Eq)]
 pub struct OutboxArchiveBacklog {
     pub unarchived_events: i64,

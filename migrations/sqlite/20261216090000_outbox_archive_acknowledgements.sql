@@ -6,7 +6,7 @@ ALTER TABLE outbox_events ADD COLUMN publish_attempts INTEGER NOT NULL DEFAULT 0
     CHECK (publish_attempts >= 0);
 ALTER TABLE outbox_events ADD COLUMN next_publish_at TEXT;
 
-CREATE INDEX idx_outbox_events_republish ON outbox_events (next_publish_at, published_at, seq)
+CREATE INDEX idx_outbox_events_republish ON outbox_events ((COALESCE(next_publish_at, published_at)), seq)
     WHERE published_at IS NOT NULL AND ack_outcome IS NULL;
 CREATE INDEX idx_outbox_events_archived ON outbox_events (acked_at, seq)
     WHERE ack_outcome IN ('stored', 'duplicate');

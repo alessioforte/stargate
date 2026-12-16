@@ -24,23 +24,26 @@ impl OutboxRepository {
             );
         }
         let mut query = sqlx::QueryBuilder::<crate::backend::Db>::new(
-            "SELECT event_id, ack_outcome FROM outbox_events WHERE event_id IN (",
+            "SELECT seq, event_id, ack_outcome FROM outbox_events WHERE event_id IN (",
         );
         let mut ids = query.separated(", ");
         for ack in acknowledgements {
             ids.push_bind(&ack.event_id);
+            #[cfg(feature = "postgres")]
+            ids.push_unseparated("::bpchar");
         }
         query
             .push(") ORDER BY seq ")
             .push(crate::backend::FOR_UPDATE);
-        let rows: Vec<(String, Option<ArchiveOutcome>)> =
+        let rows: Vec<(i64, String, Option<ArchiveOutcome>)> =
             query.build_query_as().fetch_all(&mut **tx).await?;
-        let known: std::collections::HashSet<_> = rows.iter().map(|(id, _)| id.as_str()).collect();
+        let known: std::collections::HashSet<_> =
+            rows.iter().map(|(_, id, _)| id.as_str()).collect();
         result.unknown = acknowledgements
             .iter()
             .filter(|ack| !known.contains(ack.event_id.as_str()))
             .count() as u64;
-        for (event_id, mut outcome) in rows {
+        for (seq, event_id, mut outcome) in rows {
             for ack in acknowledgements
                 .iter()
                 .filter(|ack| ack.event_id == event_id)
@@ -57,7 +60,7 @@ impl OutboxRepository {
                 sqlx::query(
                     "UPDATE outbox_events SET ack_outcome = $1, ack_reason = $2,
                     acked_at = $3, published_at = COALESCE(published_at, $3), next_publish_at = NULL
-                    WHERE event_id = $4",
+                    WHERE seq = $4",
                 )
                 .bind(ack.outcome)
                 .bind(if ack.outcome == ArchiveOutcome::DeadLettered {
@@ -66,7 +69,7 @@ impl OutboxRepository {
                     None
                 })
                 .bind(ack.acked_at)
-                .bind(&event_id)
+                .bind(seq)
                 .execute(&mut **tx)
                 .await?;
                 outcome = Some(ack.outcome);
@@ -89,13 +92,23 @@ impl OutboxRepository {
             "maximum publish attempts must be positive"
         );
         Ok(sqlx::query_as(
-            "SELECT
-            COUNT(CASE WHEN ack_outcome IS NULL OR ack_outcome = 'dead_lettered' THEN 1 END) AS unarchived_events,
-            MIN(CASE WHEN ack_outcome IS NULL OR ack_outcome = 'dead_lettered' THEN created_at END) AS oldest_unarchived,
-            COUNT(CASE WHEN ack_outcome = 'dead_lettered' THEN 1 END) AS dead_lettered_events,
-            COUNT(CASE WHEN ack_outcome IS NULL AND published_at IS NOT NULL
-                AND CASE WHEN publish_attempts < 1 THEN 1 ELSE publish_attempts END >= $1
-                THEN 1 END) AS exhausted_events FROM outbox_events",
+            "SELECT pending.events + published.events AS unarchived_events,
+                CASE WHEN pending.oldest IS NULL THEN published.oldest
+                     WHEN published.oldest IS NULL THEN pending.oldest
+                     WHEN pending.oldest < published.oldest THEN pending.oldest
+                     ELSE published.oldest END AS oldest_unarchived,
+                rejected.events AS dead_lettered_events, published.exhausted AS exhausted_events
+             FROM (
+                SELECT COUNT(*) AS events, MIN(created_at) AS oldest
+                FROM outbox_events WHERE published_at IS NULL AND ack_outcome IS NULL
+             ) pending CROSS JOIN (
+                SELECT COUNT(*) AS events, MIN(created_at) AS oldest,
+                    COUNT(CASE WHEN CASE WHEN publish_attempts < 1 THEN 1 ELSE publish_attempts END >= $1
+                        THEN 1 END) AS exhausted
+                FROM outbox_events WHERE published_at IS NOT NULL AND ack_outcome IS NULL
+             ) published CROSS JOIN (
+                SELECT COUNT(*) AS events FROM outbox_events WHERE ack_outcome = 'dead_lettered'
+             ) rejected",
         )
         .bind(max_attempts)
         .fetch_one(ex)
@@ -130,12 +143,15 @@ impl OutboxRepository {
     ) -> Result<Vec<crate::ent::OutboxEventRow>> {
         ensure!(limit > 0, "outbox claim limit must be greater than zero");
         let rows = sqlx::query_as(
-            "SELECT * FROM outbox_events
+            "SELECT event_id, payload, seq, operation_id, created_at, published_at,
+                ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
+            FROM outbox_events
             WHERE published_at IS NOT NULL AND ack_outcome IS NULL
             AND GREATEST(publish_attempts, 1) < $1
+            AND COALESCE(next_publish_at, published_at) <= NOW()
             AND COALESCE(next_publish_at, published_at + $2::bigint * INTERVAL '1 millisecond') <= NOW()
             AND ($3::timestamptz IS NULL OR published_at < $3)
-            ORDER BY seq LIMIT $4 FOR UPDATE SKIP LOCKED",
+            ORDER BY COALESCE(next_publish_at, published_at), seq LIMIT $4 FOR UPDATE SKIP LOCKED",
         )
         .bind(policy.max_attempts())
         .bind(policy.timeout_millis())
@@ -149,13 +165,20 @@ impl OutboxRepository {
         Ok(rows)
     }
 
-    // Transaction start precedes the Redis ID, preserving conservative stream-boundary checks.
+    // Transaction start precedes the Redis ID: callers must subtract a safety
+    // margin from the stream boundary passed as published_before to avoid copies still queued.
     pub async fn mark_published_with_acknowledgements(
         &self,
         tx: &mut crate::backend::Tx<'_>,
         rows: &[crate::ent::OutboxEventRow],
         policy: &crate::ent::OutboxPublishPolicy,
     ) -> Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let mut seqs = Vec::with_capacity(rows.len());
+        let mut attempts_per_row = Vec::with_capacity(rows.len());
+        let mut delays = Vec::with_capacity(rows.len());
         for row in rows {
             let attempts = if row.published_at.is_some() {
                 row.publish_attempts.max(1)
@@ -165,11 +188,18 @@ impl OutboxRepository {
             let attempts = attempts
                 .checked_add(1)
                 .ok_or_else(|| anyhow::anyhow!("publish attempt overflow"))?;
-            sqlx::query("UPDATE outbox_events SET published_at = NOW(), publish_attempts = $1,
-                next_publish_at = NOW() + $2::bigint * INTERVAL '1 millisecond' WHERE seq = $3 AND ack_outcome IS NULL")
-                .bind(attempts).bind(policy.delay_millis(attempts)).bind(row.seq)
-                .execute(&mut **tx).await?;
+            seqs.push(row.seq);
+            attempts_per_row.push(attempts);
+            delays.push(policy.delay_millis(attempts));
         }
+        sqlx::query(
+            "UPDATE outbox_events AS event SET published_at = NOW(), publish_attempts = batch.attempts,
+                next_publish_at = NOW() + batch.delay * INTERVAL '1 millisecond'
+             FROM UNNEST($1::bigint[], $2::int[], $3::bigint[]) AS batch(seq, attempts, delay)
+             WHERE event.seq = batch.seq AND event.ack_outcome IS NULL",
+        )
+        .bind(&seqs).bind(&attempts_per_row).bind(&delays)
+        .execute(&mut **tx).await?;
         Ok(())
     }
 }
