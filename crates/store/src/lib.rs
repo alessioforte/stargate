@@ -33,4 +33,4 @@ pub use redis::{
 pub use redis::{RedisConnection, with_request_budget, with_revocation_retries};
 
 #[cfg(feature = "redis")]
-pub use redis::{StreamGroupState, StreamId};
+pub use redis::{StreamAutoClaim, StreamGroupState, StreamId, StreamMessage};

@@ -585,6 +585,16 @@ application boundary.
   Cached audit diagnostics feed observable metrics, `/admin/health` and the Console,
   without changing readiness. Contract and consumer setup: `docs/audit-events.md`.
 
+The outbox schema also retains archive acknowledgements (`ack_outcome`, `ack_reason`,
+`acked_at`), publication attempts and the next publication deadline. `crates/db`
+provides ordered batch acknowledgement, bounded republish claims and archive-only
+retention; success (`stored` or `duplicate`) overrides a dead-letter outcome and
+rejected rows survive either retention mode. Row states are derived centrally as
+`pending`, `published`, `archived` or `dead_lettered`. These primitives are not yet
+used by the relay; the admin API still exposes its two existing delivery states.
+`crates/store` supplies single-stream group creation, reads, pending recovery and
+acknowledgement, with a distinct missing-group error.
+
 Super-admins read delivery state via `GET /admin/outbox-events[/{event_id}]` (read-only).
 
 ### Durable store cleanup

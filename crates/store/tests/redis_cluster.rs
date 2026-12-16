@@ -6,6 +6,7 @@
 //! one entity shares the tag, so an operation that works on a single instance
 //! must work here without `CROSSSLOT` or `non local key` errors.
 
+mod stream_groups;
 mod transactions;
 
 use redis::IntoConnectionInfo;
@@ -211,4 +212,11 @@ async fn the_audit_stream_is_one_key() -> TestResult {
     assert_eq!(store.stream_groups(stream, &[]).await?, Some(Vec::new()));
     assert_eq!(store.trim_stream_before(stream, zero).await?, 0);
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a Redis Cluster in REDIS_CLUSTER_NODES"]
+async fn archive_stream_consumer_groups() -> TestResult {
+    let store = cluster(RedisPoolConfig::default())?;
+    stream_groups::exercise(&store, "audit.acks.stargate").await
 }

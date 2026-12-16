@@ -35,7 +35,137 @@ pub struct StreamGroupState {
     pub oldest_pending: Option<StreamId>,
 }
 
+/// Fields stay raw so a malformed acknowledgement can be discarded individually.
+#[derive(Debug, Clone)]
+pub struct StreamMessage {
+    pub id: StreamId,
+    pub fields: HashMap<String, redis::Value>,
+}
+
+#[derive(Debug)]
+pub struct StreamAutoClaim {
+    pub next: StreamId,
+    pub messages: Vec<StreamMessage>,
+    pub deleted_ids: Vec<StreamId>,
+}
+
+fn messages(entries: Vec<redis::streams::StreamId>) -> StoreResult<Vec<StreamMessage>> {
+    entries
+        .into_iter()
+        .map(|entry| {
+            Ok(StreamMessage {
+                id: entry.id.parse()?,
+                fields: entry.map,
+            })
+        })
+        .collect()
+}
+
+fn positive_count(count: usize) -> StoreResult<()> {
+    if count == 0 {
+        return Err(StoreError::InvalidInput(
+            "Stream COUNT must be positive".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl RedisStore {
+    pub async fn create_stream_group(&self, stream: &str, group: &str) -> StoreResult<()> {
+        let mut con = self.stream_connection();
+        match redis::cmd("XGROUP")
+            .arg("CREATE")
+            .arg(stream)
+            .arg(group)
+            .arg("0")
+            .arg("MKSTREAM")
+            .query_async::<()>(&mut con)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) if error.code() == Some("BUSYGROUP") => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// One stream, no BLOCK: safe for a shared pool and Redis Cluster.
+    pub async fn read_stream_group(
+        &self,
+        stream: &str,
+        group: &str,
+        consumer: &str,
+        count: usize,
+    ) -> StoreResult<Vec<StreamMessage>> {
+        positive_count(count)?;
+        let mut con = self.stream_connection();
+        let reply: redis::streams::StreamReadReply = redis::cmd("XREADGROUP")
+            .arg("GROUP")
+            .arg(group)
+            .arg(consumer)
+            .arg("COUNT")
+            .arg(count)
+            .arg("STREAMS")
+            .arg(stream)
+            .arg(">")
+            .query_async(&mut con)
+            .await?;
+        messages(reply.keys.into_iter().flat_map(|key| key.ids).collect())
+    }
+
+    /// Redis 7+ returns trimmed pending IDs separately; they are not failures.
+    /// https://redis.io/docs/latest/commands/xautoclaim/
+    pub async fn auto_claim_stream(
+        &self,
+        stream: &str,
+        group: &str,
+        consumer: &str,
+        min_idle: std::time::Duration,
+        start: StreamId,
+        count: usize,
+    ) -> StoreResult<StreamAutoClaim> {
+        positive_count(count)?;
+        let millis = u64::try_from(min_idle.as_millis())
+            .map_err(|_| StoreError::InvalidInput("Stream idle duration overflow".into()))?;
+        let mut con = self.stream_connection();
+        let reply: redis::streams::StreamAutoClaimReply = redis::cmd("XAUTOCLAIM")
+            .arg(stream)
+            .arg(group)
+            .arg(consumer)
+            .arg(millis)
+            .arg(start.to_string())
+            .arg("COUNT")
+            .arg(count)
+            .query_async(&mut con)
+            .await?;
+        Ok(StreamAutoClaim {
+            next: reply.next_stream_id.parse()?,
+            messages: messages(reply.claimed)?,
+            deleted_ids: reply
+                .deleted_ids
+                .into_iter()
+                .map(|id| id.parse())
+                .collect::<StoreResult<_>>()?,
+        })
+    }
+
+    pub async fn acknowledge_stream(
+        &self,
+        stream: &str,
+        group: &str,
+        ids: &[StreamId],
+    ) -> StoreResult<u64> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut con = self.stream_connection();
+        Ok(redis::cmd("XACK")
+            .arg(stream)
+            .arg(group)
+            .arg(ids.iter().map(ToString::to_string).collect::<Vec<_>>())
+            .query_async(&mut con)
+            .await?)
+    }
+
     /// None means the stream is missing; absent groups are omitted from the result.
     /// Read delivery positions before pending summaries: concurrent delivery or
     /// acknowledgement can only make this older boundary more conservative.

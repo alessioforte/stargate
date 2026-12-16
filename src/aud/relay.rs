@@ -466,6 +466,11 @@ mod tests {
             operation_id: Some("01JZ000000000000000000000X".to_string()),
             created_at: Timestamp::now(),
             published_at: None,
+            ack_outcome: None,
+            ack_reason: None,
+            acked_at: None,
+            publish_attempts: 0,
+            next_publish_at: None,
         }
     }
 

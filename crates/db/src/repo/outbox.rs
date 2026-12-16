@@ -1,3 +1,7 @@
+mod acknowledgements;
+#[cfg(test)]
+mod archive_tests;
+
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
@@ -53,7 +57,7 @@ impl OutboxRepository {
                 seq,
                 operation_id,
                 created_at,
-                published_at
+                published_at, ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
             "#,
         )
         .bind(event.event_id().as_str())
@@ -82,7 +86,7 @@ impl OutboxRepository {
                 seq,
                 operation_id,
                 created_at,
-                published_at
+                published_at, ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
             FROM outbox_events
             WHERE event_id = $1
             "#,
@@ -118,14 +122,16 @@ impl OutboxRepository {
                 seq,
                 operation_id,
                 created_at,
-                published_at
+                published_at, ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
             FROM outbox_events
             WHERE ($1 IS NULL OR event_id = $1)
               AND ($2 IS NULL OR operation_id = $2)
               AND (
                     $3 IS NULL
-                    OR ($3 = TRUE AND published_at IS NOT NULL)
-                    OR ($3 = FALSE AND published_at IS NULL)
+                    OR ($3 = 'pending' AND published_at IS NULL AND ack_outcome IS NULL)
+                    OR ($3 = 'published' AND published_at IS NOT NULL AND ack_outcome IS NULL)
+                    OR ($3 = 'archived' AND ack_outcome IN ('stored', 'duplicate'))
+                    OR ($3 = 'dead_lettered' AND ack_outcome = 'dead_lettered')
                   )
             ORDER BY seq DESC
             LIMIT $4 OFFSET $5
@@ -133,7 +139,7 @@ impl OutboxRepository {
         )
         .bind(filter.event_id.as_deref())
         .bind(filter.operation_id.as_deref())
-        .bind(filter.published)
+        .bind(filter.status.map(crate::ent::OutboxStatus::as_str))
         .bind(limit)
         .bind(offset)
         .fetch_all(ex)
@@ -157,14 +163,16 @@ impl OutboxRepository {
               AND ($2 IS NULL OR operation_id = $2)
               AND (
                     $3 IS NULL
-                    OR ($3 = TRUE AND published_at IS NOT NULL)
-                    OR ($3 = FALSE AND published_at IS NULL)
+                    OR ($3 = 'pending' AND published_at IS NULL AND ack_outcome IS NULL)
+                    OR ($3 = 'published' AND published_at IS NOT NULL AND ack_outcome IS NULL)
+                    OR ($3 = 'archived' AND ack_outcome IN ('stored', 'duplicate'))
+                    OR ($3 = 'dead_lettered' AND ack_outcome = 'dead_lettered')
                   )
             "#,
         )
         .bind(filter.event_id.as_deref())
         .bind(filter.operation_id.as_deref())
-        .bind(filter.published)
+        .bind(filter.status.map(crate::ent::OutboxStatus::as_str))
         .fetch_one(ex)
         .await?;
 
@@ -183,6 +191,7 @@ impl OutboxRepository {
             "DELETE FROM outbox_events WHERE seq IN (
                 SELECT seq FROM outbox_events
                 WHERE published_at IS NOT NULL AND published_at < $1
+                  AND (ack_outcome IS NULL OR ack_outcome IN ('stored', 'duplicate'))
                 ORDER BY published_at LIMIT 1000 FOR UPDATE SKIP LOCKED
              )",
         )
@@ -207,9 +216,9 @@ impl OutboxRepository {
                 seq,
                 operation_id,
                 created_at,
-                published_at
+                published_at, ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
             FROM outbox_events
-            WHERE published_at IS NULL
+            WHERE published_at IS NULL AND ack_outcome IS NULL
             ORDER BY seq
             LIMIT $1
             FOR UPDATE SKIP LOCKED
@@ -290,7 +299,10 @@ mod tests {
         RawAuditEventBuilder,
     };
 
-    fn validated_event(event_id: &str, operation_id: Option<&str>) -> ValidatedAuditEvent {
+    pub(super) fn validated_event(
+        event_id: &str,
+        operation_id: Option<&str>,
+    ) -> ValidatedAuditEvent {
         validated_event_in_scope(event_id, operation_id, AuditScopeSelector::control_plane())
     }
 
@@ -335,6 +347,11 @@ mod tests {
             operation_id: None,
             created_at: Timestamp::now(),
             published_at: None,
+            ack_outcome: None,
+            ack_reason: None,
+            acked_at: None,
+            publish_attempts: 0,
+            next_publish_at: None,
         };
 
         let error = verify_row_payload_identity(&row)
@@ -355,7 +372,10 @@ mod sqlite_tests {
 
     static SQLITE_MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations/sqlite");
 
-    fn validated_event(event_id: &str, operation_id: Option<&str>) -> ValidatedAuditEvent {
+    pub(super) fn validated_event(
+        event_id: &str,
+        operation_id: Option<&str>,
+    ) -> ValidatedAuditEvent {
         let mut builder = RawAuditEventBuilder::new()
             .event_id(AuditId::parse(event_id).expect("test event id must be valid"))
             .occurred_at(
@@ -443,6 +463,11 @@ mod sqlite_tests {
                 "operation_id",
                 "created_at",
                 "published_at",
+                "ack_outcome",
+                "ack_reason",
+                "acked_at",
+                "publish_attempts",
+                "next_publish_at",
             ]
         );
 
@@ -491,7 +516,7 @@ mod sqlite_tests {
                 seq,
                 operation_id,
                 created_at,
-                published_at
+                published_at, ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
             FROM outbox_events
             WHERE event_id = $1
             "#,
@@ -639,7 +664,7 @@ mod sqlite_tests {
         );
 
         let published_filter = OutboxEventFilter {
-            published: Some(true),
+            status: Some(crate::ent::OutboxStatus::Published),
             ..OutboxEventFilter::default()
         };
         let published = repository
@@ -658,7 +683,7 @@ mod sqlite_tests {
 
         let operation_filter = OutboxEventFilter {
             operation_id: Some(operation_id.to_string()),
-            published: Some(false),
+            status: Some(crate::ent::OutboxStatus::Pending),
             ..OutboxEventFilter::default()
         };
         let correlated = repository
@@ -718,14 +743,14 @@ mod postgres_tests {
 
     static POSTGRES_MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations/postgres");
 
-    fn database_url() -> String {
+    pub(super) fn database_url() -> String {
         dotenvy::dotenv().ok();
         std::env::var("TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .expect("TEST_DATABASE_URL or DATABASE_URL must be set")
     }
 
-    fn validated_event(event_id: &str) -> ValidatedAuditEvent {
+    pub(super) fn validated_event(event_id: &str) -> ValidatedAuditEvent {
         RawAuditEventBuilder::new()
             .event_id(AuditId::parse(event_id).expect("test event id must be valid"))
             .occurred_at(
@@ -743,7 +768,7 @@ mod postgres_tests {
             .expect("test event must validate")
     }
 
-    async fn isolated_connection() -> (sqlx::PgConnection, String) {
+    pub(super) async fn isolated_connection() -> (sqlx::PgConnection, String) {
         let mut connection = sqlx::PgConnection::connect(&database_url())
             .await
             .expect("PostgreSQL test connection must open");
@@ -780,7 +805,7 @@ mod postgres_tests {
         (connection, schema)
     }
 
-    async fn drop_isolated_schema(connection: &mut sqlx::PgConnection, schema: &str) {
+    pub(super) async fn drop_isolated_schema(connection: &mut sqlx::PgConnection, schema: &str) {
         sqlx::query("SET search_path TO public")
             .execute(&mut *connection)
             .await
@@ -900,6 +925,11 @@ mod postgres_tests {
                 "operation_id",
                 "created_at",
                 "published_at",
+                "ack_outcome",
+                "ack_reason",
+                "acked_at",
+                "publish_attempts",
+                "next_publish_at",
             ]
         );
         drop_isolated_schema(&mut connection, &schema).await;

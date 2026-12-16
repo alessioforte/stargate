@@ -20,6 +20,9 @@ pub enum StoreError {
     /// Redis-specific operation failed
     RedisFailed(String),
 
+    /// The Redis stream consumer group no longer exists.
+    NoGroup,
+
     /// Invalid input provided (e.g., empty key, invalid TTL)
     InvalidInput(String),
 
@@ -67,6 +70,7 @@ impl fmt::Display for StoreError {
             StoreError::SerializationFailed(msg) => write!(f, "Serialization failed: {}", msg),
             StoreError::DeserializationFailed(msg) => write!(f, "Deserialization failed: {}", msg),
             StoreError::RedisFailed(msg) => write!(f, "Redis operation failed: {}", msg),
+            StoreError::NoGroup => write!(f, "Redis stream consumer group does not exist"),
             StoreError::InvalidInput(msg) => write!(f, "Invalid input: {}", msg),
             StoreError::Conflict(msg) => write!(f, "Conflict: {}", msg),
             StoreError::BackendUnavailable(msg) => write!(f, "Backend unavailable: {}", msg),
@@ -90,6 +94,9 @@ impl std::error::Error for StoreError {}
 #[cfg(feature = "redis")]
 impl From<redis::RedisError> for StoreError {
     fn from(error: redis::RedisError) -> Self {
+        if error.code() == Some("NOGROUP") {
+            return StoreError::NoGroup;
+        }
         if error.is_timeout() {
             return StoreError::Timeout(format!("Redis operation timed out: {}", error));
         }

@@ -9,7 +9,7 @@ mod sentinel;
 mod streams;
 
 pub use replication::RedisReplicationConfig;
-pub use streams::{StreamGroupState, StreamId};
+pub use streams::{StreamAutoClaim, StreamGroupState, StreamId, StreamMessage};
 
 pub use cluster::RedisClusterNodes;
 pub use link::incompatible_connections;

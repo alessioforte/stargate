@@ -756,6 +756,28 @@ impl Service {
         self.outbox.prune_published(&self.pool, before).await
     }
 
+    pub async fn acknowledge_outbox_events(
+        &self,
+        acknowledgements: &[crate::ent::ArchiveAcknowledgement],
+    ) -> Result<crate::ent::ArchiveAcknowledgementResult> {
+        let mut tx = self.pool.begin().await?;
+        let result = self.outbox.acknowledge(&mut tx, acknowledgements).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn outbox_archive_backlog(
+        &self,
+        max_attempts: i32,
+    ) -> Result<crate::ent::OutboxArchiveBacklog> {
+        self.outbox.archive_backlog(&self.pool, max_attempts).await
+    }
+
+    #[cfg(feature = "postgres")]
+    pub async fn prune_archived_outbox(&self, before: crate::Timestamp) -> Result<u64> {
+        self.outbox.prune_archived(&self.pool, before).await
+    }
+
     pub async fn get_outbox_event_by_id(&self, event_id: &str) -> Result<Option<OutboxEventRow>> {
         self.outbox.get_by_event_id(&self.pool, event_id).await
     }
@@ -794,7 +816,7 @@ impl OutboxClaim {
         &self.rows
     }
 
-    /// Whether no unpublished rows were available to claim.
+    /// Whether no rows were available to claim.
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
@@ -809,10 +831,36 @@ impl OutboxClaim {
         self.tx.commit().await?;
         Ok(())
     }
+
+    /// Commit only after every claimed payload has been sent unchanged.
+    pub async fn commit_with_acknowledgements(
+        mut self,
+        policy: &crate::ent::OutboxPublishPolicy,
+    ) -> Result<()> {
+        OutboxRepository::new()
+            .mark_published_with_acknowledgements(&mut self.tx, &self.rows, policy)
+            .await?;
+        self.tx.commit().await?;
+        Ok(())
+    }
 }
 
 #[cfg(feature = "postgres")]
 impl Service {
+    pub async fn claim_outbox_republish(
+        &self,
+        limit: i64,
+        policy: &crate::ent::OutboxPublishPolicy,
+        published_before: Option<crate::Timestamp>,
+    ) -> Result<OutboxClaim> {
+        let mut tx = self.pool.begin().await?;
+        let rows = self
+            .outbox
+            .claim_republish(&mut tx, limit, policy, published_before)
+            .await?;
+        Ok(OutboxClaim { tx, rows })
+    }
+
     /// Claim up to `limit` unpublished audit outbox rows for relaying.
     ///
     /// The returned [`OutboxClaim`] owns an open transaction that locks the rows;
