@@ -21,8 +21,11 @@ pub enum OutboxEventStatus {
 }
 
 impl OutboxEventStatus {
-    fn published(self) -> bool {
-        matches!(self, Self::Published)
+    fn filter_status(self) -> db::ent::OutboxStatus {
+        match self {
+            Self::Pending => db::ent::OutboxStatus::Pending,
+            Self::Published => db::ent::OutboxStatus::Published,
+        }
     }
 }
 
@@ -48,7 +51,7 @@ impl ListOutboxEventsQuery {
         Ok(OutboxEventFilter {
             event_id: self.event_id.map(|id| id.trim().to_owned()),
             operation_id: self.operation_id.map(|id| id.trim().to_owned()),
-            published: self.status.map(OutboxEventStatus::published),
+            status: self.status.map(OutboxEventStatus::filter_status),
         })
     }
 }
@@ -191,7 +194,7 @@ mod tests {
             OutboxEventFilter {
                 event_id: Some("01JZ0000000000000000000001".to_string()),
                 operation_id: Some("operation".to_string()),
-                published: Some(false),
+                status: Some(db::ent::OutboxStatus::Pending),
             }
         );
     }
@@ -205,6 +208,11 @@ mod tests {
             operation_id: None,
             created_at: "2026-07-23T12:00:00Z".parse().expect("test timestamp"),
             published_at: None,
+            ack_outcome: None,
+            ack_reason: None,
+            acked_at: None,
+            publish_attempts: 0,
+            next_publish_at: None,
         };
 
         let schema = OutboxEventSchema::try_from(row).expect("valid payload");

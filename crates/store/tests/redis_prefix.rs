@@ -1,6 +1,7 @@
 #![cfg(feature = "redis")]
 
 mod recovery;
+mod stream_groups;
 mod transactions;
 
 use std::time::Duration;
@@ -20,6 +21,16 @@ fn key(tag: &str, name: &str) -> String {
 #[ignore = "requires isolated REDIS_PREFIX_TEST_URL with the restricted Stargate ACL"]
 async fn prefixed_state_and_explicit_stream() -> Result<(), Box<dyn std::error::Error>> {
     let url = std::env::var("REDIS_PREFIX_TEST_URL")?;
+    let client = redis::Client::open(url.as_str())?;
+    let mut connection = client.get_multiplexed_async_connection().await?;
+    let user: String = redis::cmd("ACL")
+        .arg("WHOAMI")
+        .query_async(&mut connection)
+        .await?;
+    assert_eq!(
+        user, "stargate",
+        "the prefix suite must use the restricted ACL user"
+    );
     let store = RedisStore::new(&url).await?.with_key_prefix(PREFIX);
     let tag = test_tag();
     let value = key(&tag, "value");
@@ -209,4 +220,11 @@ async fn nested_scope_suspends_and_restores_the_request_budget()
     })
     .await?;
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated REDIS_PREFIX_TEST_URL with the restricted Stargate ACL"]
+async fn archive_stream_consumer_groups() -> Result<(), Box<dyn std::error::Error>> {
+    let store = RedisStore::new(&std::env::var("REDIS_PREFIX_TEST_URL")?).await?;
+    stream_groups::exercise(&store, "audit.acks.stargate").await
 }

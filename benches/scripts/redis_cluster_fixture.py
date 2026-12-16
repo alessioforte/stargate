@@ -181,8 +181,8 @@ class RedisCluster:
     def unpause(self, port):
         _run(["docker", "unpause", self.nodes[port]])
 
-    def seeds(self, user=""):
-        credentials = f"{user}@" if user else ""
+    def seeds(self, user="", password=""):
+        credentials = f"{user}:{password}@" if user else ""
         return ",".join(f"redis://{credentials}127.0.0.1:{port}" for port in self.ports)
 
     def remove(self):

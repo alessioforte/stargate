@@ -65,10 +65,11 @@ def main():
         ])
         pg_port = run(['docker', 'port', postgres, '5432']).rsplit(':', 1)[1]
 
+        redis_password = secrets.token_urlsafe(32)
         for port in cluster.ports:
             assert cluster.cli(
-                port, 'ACL', 'SETUSER', 'stargate', 'reset', 'on', 'nopass',
-                f'~{PREFIX}{SCHEMA}:*', '~audit.raw', '+@all', '-@admin', '-@dangerous',
+                port, 'ACL', 'SETUSER', 'stargate', 'reset', 'on', f'>{redis_password}',
+                f'~{PREFIX}{SCHEMA}:*', '~audit.raw', '~audit.acks.stargate', '+@all', '-@admin', '-@dangerous',
             ) == 'OK'
             cluster.cli(port, 'ACL', 'LOG', 'RESET')
 
@@ -83,7 +84,7 @@ def main():
             raise AssertionError('PostgreSQL startup timeout')
 
         env = {key: os.environ[key] for key in ('PATH', 'HOME', 'TMPDIR', 'RUSTUP_HOME', 'CARGO_HOME') if key in os.environ}
-        env['REDIS_CLUSTER_NODES'] = cluster.seeds(user='stargate')
+        env['REDIS_CLUSTER_NODES'] = cluster.seeds(user='stargate', password=redis_password)
         cargo(['test', '-p', 'store', '-p', 'lim', '--features', 'redis', '--locked', '--offline',
                '--test', 'redis_cluster', '--', '--ignored'], env, 'Redis Cluster store and limiter tests')
 
@@ -96,7 +97,7 @@ def main():
                 'POSTGRES_PASSWORD': '', 'POSTGRES_DATABASE': 'postgres',
                 'POSTGRES_CREATE_DATABASE': 'false', 'POSTGRES_SSLMODE': 'disable',
                 'REDIS_MODE': 'cluster', 'REDIS_URL': cluster.seeds(),
-                'REDIS_USERNAME': 'stargate', 'REDIS_PASSWORD': '', 'REDIS_KEY_PREFIX': PREFIX,
+                'REDIS_USERNAME': 'stargate', 'REDIS_PASSWORD': redis_password, 'REDIS_KEY_PREFIX': PREFIX,
                 'MFA_MODE': 'off', 'JWT_ALGORITHM': 'HS256', 'JWT_SECRET': secrets.token_urlsafe(48),
                 'JWT_ISSUER': 'http://127.0.0.1:5050', 'LOG_FORMAT': 'json', 'OTEL_ENABLED': 'false',
                 'DB_POOL_MAX': '1',

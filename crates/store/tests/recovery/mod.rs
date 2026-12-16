@@ -25,6 +25,7 @@ fn key() -> String {
 #[ignore = "requires isolated REDIS_PREFIX_TEST_URL"]
 async fn only_revocations_and_their_reads_retry_lost_replies() -> TestResult {
     let (proxy, store) = fixture("REDIS_PREFIX_TEST_URL");
+    let store = store.with_key_prefix("tenant:");
     let key = key();
     store.set(&key, &1, Some(60)).await?;
     proxy.arm("GET", 1);
