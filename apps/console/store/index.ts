@@ -12,7 +12,10 @@ import {
   redirectToHostedLogin,
   storeTokens,
 } from "@/lib/oauth";
-import { DEFAULT_RETRY_AFTER_SECONDS, isTransientFailure } from "@/lib/errors";
+import {
+  DEFAULT_RETRY_AFTER_SECONDS,
+  isAdminApiTransientFailure,
+} from "@/lib/errors";
 import services from "@/services";
 import type { Response as ApiResponse } from "@/services/http";
 import { getTokenExpiry } from "@/services/jwt";
@@ -143,17 +146,11 @@ function tokenIsValid(
   return expiresAt - nowSeconds > 30;
 }
 
-function mapAdminHealth(health: AdminHealth | null): AdminStatus | null {
-  if (!health) return null;
+const UNKNOWN_ADMIN_STATUS: AdminStatus = { status: "unknown" };
 
-  const storeStatus =
-    health.redis?.status ?? (health.store ? "memory" : "unknown");
-
+function mapAdminHealth(health: AdminHealth): AdminStatus {
   return {
-    apiName: health.name,
-    databaseStatus: health.database?.status ?? "unknown",
     status: health.status,
-    storeStatus,
     version: health.version,
   };
 }
@@ -401,13 +398,13 @@ async function checkAdminSession(
 
   if (sequence !== sessionCheckSequence) return { status: "ready" };
 
-  const { data, error, message, status, retryAfter } = response;
+  const { data, error, message, status, retryAfter, renewalFailed } = response;
   if (error || !data) {
     if (status === 401) {
       return redirectToLogin(set, returnPath, language);
     }
 
-    if (isTransientFailure({ status })) {
+    if (renewalFailed || isAdminApiTransientFailure({ status })) {
       const retryDelay = retryAfter ?? DEFAULT_RETRY_AFTER_SECONDS;
       if (options.shellOpen) {
         set({
@@ -634,7 +631,10 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       services.admin.getAdminHealth(),
     );
     if (error || !data) {
-      set({ adminHealth: adminHealth.setError(message) });
+      set({
+        adminHealth: adminHealth.setError(message),
+        adminStatus: UNKNOWN_ADMIN_STATUS,
+      });
       return;
     }
 

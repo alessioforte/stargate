@@ -1,4 +1,4 @@
-import { isTransientFailure, RequestError } from "@/lib/errors";
+import { isRefreshTransientFailure, RequestError } from "@/lib/errors";
 import { getTokenExpiry } from "./jwt";
 import {
   getAccessToken,
@@ -84,7 +84,7 @@ export class TokenManager {
             );
       // A transient failure keeps the tokens so the next request can retry;
       // only a definitive failure ends the session.
-      if (!isTransientFailure(failure)) {
+      if (!isRefreshTransientFailure(failure)) {
         this.onRefreshFailure?.();
       }
       return { ok: false, error: failure };

@@ -58,11 +58,8 @@ export interface AppMessage {
 export type AdminSessionStatus = "checking" | "redirecting" | "ready" | "error";
 
 export interface AdminStatus {
-  apiName: string;
-  databaseStatus: string;
   status: string;
-  storeStatus: string;
-  version: string;
+  version?: string;
 }
 
 export type AdminSessionResult =
