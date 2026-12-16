@@ -11,14 +11,25 @@ are appended to the GitHub Release body alongside the immutable artifact
 digests. [0.1.2 security notes](releases/0.1.2.md) describe the super-admin
 account protection and the affected automation permissions.
 
-1. Set `[workspace.package].version` in `Cargo.toml` to the new version and keep
-   the root `[package].version` equal to it. Member crates inherit the workspace
-   version. Set `version` and `appVersion` in `k8s/stargate/Chart.yaml` to the
-   same version. Refresh `Cargo.lock` with `cargo check --workspace --features cluster`,
-   update the default image tag in `docker-compose.yml`
-   (`${STARGATE_VERSION:-<version>}`), commit the version changes, and merge to
-   `main` after CI passes. The release workflow refuses a mismatched quickstart
-   tag.
+1. Prepare the version change in one pull request and merge it to `main` after
+   CI passes:
+   - Set `[workspace.package].version` in `Cargo.toml` to the new version and
+     keep the root `[package].version` equal to it. Member crates inherit the
+     workspace version. Refresh `Cargo.lock` with
+     `cargo check --workspace --features cluster`.
+   - Set `version` and `appVersion` in `k8s/stargate/Chart.yaml` to the same
+     version. Guides do not repeat the chart version.
+   - Update the default image tag in `docker-compose.yml`
+     (`${STARGATE_VERSION:-<version>}`). The release workflow refuses a
+     mismatched quickstart tag.
+   - Update the production overlay's image tag in
+     `k8s/stargate/values-production.yaml` and the image the chart test expects
+     in `k8s/stargate/tests/test_production_values.py`.
+   - Align `RUST_VERSION` in the `Dockerfile` with the stable toolchain the
+     latest CI run used (`rustc --version` in its log). CI follows `stable`;
+     the container builder is pinned by hand.
+   - Write `docs/releases/<version>.md`, the operator notes appended to the
+     GitHub Release body.
 2. Run a dry run on `main`:
    `gh workflow run release.yml --ref main -f dry_run=true`. It uses the workspace
    version, runs the existing edge/cluster CI, builds each architecture on a
