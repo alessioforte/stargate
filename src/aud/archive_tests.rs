@@ -477,7 +477,7 @@ async fn retention_keeps_unarchived_and_rejected_rows() -> anyhow::Result<()> {
     let archived = fixture.event().await?;
     let recent_ack = fixture.event().await?;
     let rejected = fixture.event().await?;
-    let unconfirmed = fixture.event().await?;
+    let unarchived = fixture.event().await?;
     fixture.cycle(&mut replica).await?;
     let before = Timestamp::now();
     for (event_id, outcome, reason, acked_at) in [
@@ -528,7 +528,7 @@ async fn retention_keeps_unarchived_and_rejected_rows() -> anyhow::Result<()> {
         OutboxStatus::DeadLettered
     );
     assert_eq!(
-        fixture.row(&unconfirmed).await?.status(),
+        fixture.row(&unarchived).await?.status(),
         OutboxStatus::Published
     );
     assert_eq!(fixture.row(&pending).await?.status(), OutboxStatus::Pending);
