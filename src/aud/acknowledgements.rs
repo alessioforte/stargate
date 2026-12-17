@@ -120,7 +120,7 @@ impl AcknowledgementReader {
                 tracing::info!("Audit archive acknowledgement reader caught up")
             }
             Err(ref error) if !self.failing => {
-                tracing::warn!(%error, "Audit archive acknowledgements incomplete; deferring republication");
+                tracing::warn!(%error, "Audit republication deferred while archive acknowledgements are incomplete");
             }
             _ => {}
         }

@@ -91,7 +91,7 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
             .arg(ids)
             .query_async(&mut con)
             .await?;
-        check_stream(&store, &config, &mut state).await?.pause;
+        check_stream(&store, &config, &mut state).await?;
     }
     // The second group has never read: it still protects the entire stream.
     assert_eq!(state.stream_length, Some(451));
