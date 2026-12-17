@@ -307,11 +307,12 @@ struct DelayedBoundary {
 
 impl DelayedBoundary {
     fn observe(&mut self, now: Instant, boundary: Timestamp, delay: Duration) {
-        // A recreated group can move back to an older entry without a poll
-        // ever seeing it missing. Discard samples taken before that rewind.
-        if self.waiting.is_some_and(|(_, waiting)| boundary < waiting) {
-            *self = Self::default();
+        // A group can return to an older entry, or Redis's clock can lag ours.
+        // Lower both cutoffs to protect the current queue and keep their age.
+        if let Some((_, waiting)) = &mut self.waiting {
+            *waiting = (*waiting).min(boundary);
         }
+        self.ready = self.ready.map(|ready| ready.min(boundary));
         // Keep two samples regardless of the polling rate during a backlog.
         // Each candidate ages for a full delay before it can permit retries.
         if self
@@ -580,6 +581,27 @@ pub(super) fn invalid_config(name: &str, value: &str, expected: &str) -> io::Err
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn older_stream_boundary_lowers_samples_without_restarting_the_delay() {
+        let start = Instant::now();
+        let delay = Duration::from_secs(60);
+        let latest = Timestamp::from_second(100).unwrap();
+        let earlier = Timestamp::from_second(99).unwrap();
+        let earliest = Timestamp::from_second(98).unwrap();
+        let mut samples = DelayedBoundary::default();
+
+        samples.observe(start, latest, delay);
+        samples.observe(start + delay - Duration::from_millis(1), earlier, delay);
+        assert_eq!(samples.ready, None);
+
+        samples.observe(start + delay, latest, delay);
+        assert_eq!(samples.ready, Some(earlier));
+
+        samples.observe(start + delay + Duration::from_millis(1), earliest, delay);
+        assert_eq!(samples.ready, Some(earliest));
+        assert_eq!(samples.waiting, Some((start + delay, earliest)));
+    }
 
     fn row(payload: &str) -> OutboxEventRow {
         OutboxEventRow {
