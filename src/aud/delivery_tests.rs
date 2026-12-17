@@ -1,4 +1,4 @@
-use super::relay::{RelayConfig, check_stream, relay_checked_once};
+use super::relay::{ArchiveCycle, RelayConfig, check_stream, relay_checked_once};
 use super::status::{AuditStatus, PauseReason};
 use store::{RedisStore, StreamEntry};
 
@@ -28,10 +28,12 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
         idle: std::time::Duration::from_millis(10),
         groups: vec!["archiver".into(), "replica".into()],
         retention: None,
+        archive: None,
     };
     let mut state = AuditStatus::default();
+    let mut archive = ArchiveCycle::default();
     assert_eq!(
-        check_stream(&store, &config, &mut state).await?,
+        check_stream(&store, &config, &mut state).await?.pause,
         Some(PauseReason::GroupMissing)
     );
     for group in &config.groups {
@@ -52,7 +54,7 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
         .arg(&entry.fields[0].1)
         .query_async(&mut con)
         .await?;
-    assert_eq!(check_stream(&store, &config, &mut state).await?, None);
+    assert_eq!(check_stream(&store, &config, &mut state).await?.pause, None);
     // No pending entries yet: XRANGE finds the first undelivered event.
     let age = state.oldest_unconfirmed_age_secs.unwrap();
     assert!(age > jiff::Timestamp::now().as_second() as f64 - 2.0);
@@ -94,7 +96,7 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
     // The second group has never read: it still protects the entire stream.
     assert_eq!(state.stream_length, Some(451));
     assert_eq!(
-        check_stream(&store, &config, &mut state).await?,
+        check_stream(&store, &config, &mut state).await?.pause,
         Some(PauseReason::ConsumerBacklog)
     );
     let all = read(&mut con, &stream, "replica").await;
@@ -106,7 +108,7 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
         .await?;
     // Even with the second group caught up, the first pending entry pins the boundary.
     assert_eq!(
-        check_stream(&store, &config, &mut state).await?,
+        check_stream(&store, &config, &mut state).await?.pause,
         Some(PauseReason::ConsumerBacklog)
     );
     assert_eq!(state.stream_length, Some(451));
@@ -149,12 +151,12 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
     let before = svc.outbox_backlog().await?;
     assert!(before.pending_events > 0);
     assert_eq!(
-        check_stream(&store, &config, &mut state).await?,
+        check_stream(&store, &config, &mut state).await?.pause,
         Some(PauseReason::ConsumerBacklog)
     );
     for _ in 0..3 {
         assert_eq!(
-            relay_checked_once(&svc, &store, &config, &mut state).await?,
+            relay_checked_once(&svc, &store, &config, &mut state, &mut archive).await?,
             None
         );
     }
@@ -166,11 +168,11 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
         .arg(&first)
         .query_async(&mut con)
         .await?;
-    assert_eq!(check_stream(&store, &config, &mut state).await?, None);
+    assert_eq!(check_stream(&store, &config, &mut state).await?.pause, None);
     assert!(state.stream_length.unwrap() < 450);
     assert_eq!(state.oldest_unconfirmed_age_secs, Some(0.0));
     assert!(
-        relay_checked_once(&svc, &store, &config, &mut state)
+        relay_checked_once(&svc, &store, &config, &mut state, &mut archive)
             .await?
             .unwrap()
             > 0
@@ -178,7 +180,10 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
     assert_eq!(state.relay, "running");
     let mut unbounded = config.clone();
     unbounded.maxlen = None;
-    assert_eq!(check_stream(&store, &unbounded, &mut state).await?, None);
+    assert_eq!(
+        check_stream(&store, &unbounded, &mut state).await?.pause,
+        None
+    );
     let _: u64 = redis::cmd("XGROUP")
         .arg("DESTROY")
         .arg(&stream)
@@ -186,7 +191,7 @@ async fn protected_stream_survives_out_of_order_acknowledgements_and_two_groups(
         .query_async(&mut con)
         .await?;
     assert_eq!(
-        check_stream(&store, &config, &mut state).await?,
+        check_stream(&store, &config, &mut state).await?.pause,
         Some(PauseReason::GroupMissing)
     );
     let _: u64 = redis::cmd("DEL").arg(&stream).query_async(&mut con).await?;

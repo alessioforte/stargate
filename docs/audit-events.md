@@ -155,6 +155,79 @@ pause; protected trimming still runs with groups, but Redis memory can grow
 without bound while consumers lag. Without groups and with zero max length,
 there is no stream trimming at all.
 
+## Archive acknowledgements
+
+Cluster deployments can retain each outbox row until the archive reports an
+outcome. Enable the feature in this order:
+
+1. Deploy an archive that writes acknowledgements for `service.name=stargate`.
+   Configure the archive to create and recreate its group on the raw stream
+   from `0-0`, including after stream loss. The relay uses this group's position
+   to determine which events are still queued.
+2. Upgrade every Stargate replica and grant its Redis user access to the
+   acknowledgement stream. See [Redis ACLs](redis-keys.md#acl).
+3. Configure the archive's raw consumer group in
+   `AUDIT_STREAM_CONSUMER_GROUPS`. Set `AUDIT_ACK_STREAM=audit.acks.stargate`
+   consistently on all replicas.
+
+The archive commits the event or verifies a matching event already exists,
+appends its acknowledgement with `XADD MAXLEN ~`, then acknowledges the raw
+entry. For a rejected event it writes the dead-letter record first, then
+follows the same order. The acknowledgement stream can trim independently of
+its group. A lost acknowledgement can cause the relay to send the same event
+again. The archive deduplicates by event ID and payload hash.
+
+Each acknowledgement is a Redis Stream entry with these string fields:
+
+| Field | Value |
+| --- | --- |
+| `version` | `1` |
+| `event_id` | ULID from the raw payload |
+| `outcome` | `stored`, `duplicate` or `dead_lettered` |
+| `reason` | Required for `dead_lettered`. Defined values include `invalid_payload`, `validation_error`, `canonicalization_error`, `scope_resolution_error`, `hash_conflict` and `max_deliveries_exceeded`. A `hash_conflict` indicates that the same ID was archived with a different payload. |
+| `acked_at` | RFC 3339 timestamp in UTC |
+
+Keep personal data and error details out of the acknowledgement. The relay
+accepts new rejection codes, bounds the saved reason to 128 ASCII bytes and
+logs the event ID and reason when recording a rejection. It counts and
+acknowledges unsupported versions, malformed entries and unknown event IDs.
+It commits SQL before acknowledging valid entries. All replicas share one
+logical consumer and can recover each other's pending entries. A successful
+outcome supersedes a prior rejection. A late outcome also applies after
+the send limit is reached.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AUDIT_ACK_STREAM` | Empty | Enables acknowledgements when set. The key must end in `.stargate` and differ from `AUDIT_REDIS_STREAM`. |
+| `AUDIT_ACK_GROUP` | `stargate-relay` | The relay creates this group from `0` on first use and after it is lost. |
+| `AUDIT_ACK_TIMEOUT_SECS` | `900` | First wait for an archive outcome. |
+| `AUDIT_ACK_BACKOFF_MAX_SECS` | `21600` | Upper bound on the wait, which doubles after each send. |
+| `AUDIT_REPUBLISH_BATCH` | `100` | Maximum rows resent per replica per relay interval. |
+| `AUDIT_PUBLISH_MAX_ATTEMPTS` | `10` | Total sends per row, including its initial publication. |
+
+The timeout, backoff maximum, batch and attempt limit must be positive. The
+backoff maximum must be at least the timeout. The relay uses nonblocking reads
+even while publication is paused. If a read fails or the cycle reaches its
+acknowledgement read limit, new rows can still go out when stream capacity
+allows. Republication waits for a successful drain.
+
+With protected groups, the relay uses the oldest raw entry still awaiting
+delivery or acknowledgement, or the observation time if the groups are caught
+up. It ages this observation by the lesser of 60 seconds and the acknowledgement
+timeout. A row is eligible for republication only if its last publication plus
+the same margin precedes that boundary. The delay gives acknowledgements time
+to reach SQL. The margin accounts for clock differences and for SQL recording
+publication before the Redis append. Keep the clocks synchronized. If an event
+is still queued, its row keeps its existing attempt count. Without protected
+groups, only the timeout, backoff and publication limits apply.
+
+Previously published rows without an outcome are eligible under the same rules.
+Allow for a bounded wave of duplicate deliveries when enabling the feature.
+When the archive is unavailable, budget PostgreSQL storage for the event rate
+times the longest expected outage, multiplied by the row size including indexes.
+Also budget for retained archived rows and accumulated dead-lettered rows.
+Rows awaiting an outcome remain in SQL even after reaching the send limit.
+
 ## Diagnostics and retention
 
 `/admin/health` exposes cached cluster-only `audit` diagnostics: `relay`
@@ -186,9 +259,11 @@ its increments can be summed.
 
 Cluster defaults to `AUDIT_OUTBOX_RETENTION=30d`; a tools-format duration
 (`ns`, `us`, `ms`, `s`, `m`, `h`, `d`, `w`) or `none` is accepted. At most every
-ten minutes per replica, maintenance deletes published rows older than this
-duration in batches of 1,000, skipping locked rows. **Unpublished rows are
-never removed.** Retention is measured from publication, not event creation.
+ten minutes per replica, maintenance runs in batches of 1,000, skipping
+locked rows. With acknowledgements enabled, it deletes only `stored` and
+`duplicate` rows, measuring the age from `acked_at`. With acknowledgements
+disabled, it measures the age from publication and deletes published rows.
+Dead-lettered rows survive either mode. Unpublished rows are never removed.
 After pruning, admin lists omit those rows and lookup by ID returns 404.
 The stream and archive have independent retention; SQL maintenance never
 removes Redis entries. Edge performs no pruning. The SQL outbox is a delivery

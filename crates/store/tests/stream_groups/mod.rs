@@ -37,8 +37,13 @@ pub async fn exercise(store: &RedisStore, stream: &str) -> Result<(), Box<dyn st
     let batch = store.read_stream_group(stream, &group, "first", 1).await?;
     assert_eq!(batch.len(), 1);
     assert_eq!(
-        redis::from_redis_value::<String>(batch[0].fields["version"].clone())?,
-        "1"
+        batch[0]
+            .fields
+            .iter()
+            .find(|(key, _)| key == b"version")
+            .unwrap()
+            .1,
+        b"1"
     );
     let recovered = store
         .auto_claim_stream(stream, &group, "second", Duration::ZERO, zero, 1)

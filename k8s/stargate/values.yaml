@@ -252,6 +252,15 @@ runtimeConfig:
     # tenant: precedes that root and needs ~tenant:stargate:v1:*; braces are
     # rejected. See docs/redis-keys.md. AUDIT_REDIS_STREAM stays independent.
     REDIS_KEY_PREFIX: ""
+    # Enable only after the archive writes acknowledgements and every replica
+    # has been upgraded. Set AUDIT_STREAM_CONSUMER_GROUPS to the raw groups
+    # and grant access to the acknowledgement key. See docs/audit-events.md.
+    # AUDIT_ACK_STREAM: audit.acks.stargate
+    # AUDIT_ACK_GROUP: stargate-relay
+    # AUDIT_ACK_TIMEOUT_SECS: "900"
+    # AUDIT_ACK_BACKOFF_MAX_SECS: "21600"
+    # AUDIT_REPUBLISH_BATCH: "100"
+    # AUDIT_PUBLISH_MAX_ATTEMPTS: "10"
 
 # JWT signing keys. Edge keeps them on the PVC (generated as RS256 on first
 # start; rotate with `stargate jwt generate-key` in the pod). Cluster replicas

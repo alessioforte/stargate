@@ -217,6 +217,12 @@ support. When replica confirmation is enabled, the ACL must also allow
 client also runs `CLUSTER SLOTS`, `PING` and `SCRIPT LOAD`, which this ACL
 allows.
 
+With archive acknowledgements enabled, give Stargate access to its exact
+`AUDIT_ACK_STREAM` key, normally `~audit.acks.stargate`, and allow
+`XGROUP CREATE`, `XREADGROUP`, `XAUTOCLAIM` and `XACK`. The archive's separate
+user needs `XADD` on that stream. Audit stream keys are explicit and independent
+of `REDIS_KEY_PREFIX`. See [Archive acknowledgements](audit-events.md#archive-acknowledgements).
+
 ## Revocation retries and replica confirmation
 
 On standalone and Sentinel Redis, an idempotent revocation gets one reconnect attempt when

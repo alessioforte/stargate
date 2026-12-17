@@ -39,7 +39,7 @@ pub struct StreamGroupState {
 #[derive(Debug, Clone)]
 pub struct StreamMessage {
     pub id: StreamId,
-    pub fields: HashMap<String, redis::Value>,
+    pub fields: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 #[derive(Debug)]
@@ -49,13 +49,16 @@ pub struct StreamAutoClaim {
     pub deleted_ids: Vec<StreamId>,
 }
 
-fn messages(entries: Vec<redis::streams::StreamId>) -> StoreResult<Vec<StreamMessage>> {
+type MessageFields = Vec<(Vec<u8>, Vec<u8>)>;
+type MessageRows = Vec<(String, MessageFields)>;
+
+fn messages(entries: MessageRows) -> StoreResult<Vec<StreamMessage>> {
     entries
         .into_iter()
-        .map(|entry| {
+        .map(|(id, fields)| {
             Ok(StreamMessage {
-                id: entry.id.parse()?,
-                fields: entry.map,
+                id: id.parse()?,
+                fields,
             })
         })
         .collect()
@@ -98,7 +101,7 @@ impl RedisStore {
     ) -> StoreResult<Vec<StreamMessage>> {
         positive_count(count)?;
         let mut con = self.stream_connection();
-        let reply: redis::streams::StreamReadReply = redis::cmd("XREADGROUP")
+        let reply: Option<HashMap<Vec<u8>, MessageRows>> = redis::cmd("XREADGROUP")
             .arg("GROUP")
             .arg(group)
             .arg(consumer)
@@ -109,7 +112,11 @@ impl RedisStore {
             .arg(">")
             .query_async(&mut con)
             .await?;
-        messages(reply.keys.into_iter().flat_map(|key| key.ids).collect())
+        messages(
+            reply
+                .and_then(|rows| rows.into_values().next())
+                .unwrap_or_default(),
+        )
     }
 
     /// Redis 7+ returns trimmed pending IDs separately; they are not failures.
@@ -127,21 +134,21 @@ impl RedisStore {
         let millis = u64::try_from(min_idle.as_millis())
             .map_err(|_| StoreError::InvalidInput("Stream idle duration overflow".into()))?;
         let mut con = self.stream_connection();
-        let reply: redis::streams::StreamAutoClaimReply = redis::cmd("XAUTOCLAIM")
-            .arg(stream)
-            .arg(group)
-            .arg(consumer)
-            .arg(millis)
-            .arg(start.to_string())
-            .arg("COUNT")
-            .arg(count)
-            .query_async(&mut con)
-            .await?;
+        let (next, claimed, deleted_ids): (String, MessageRows, Vec<String>) =
+            redis::cmd("XAUTOCLAIM")
+                .arg(stream)
+                .arg(group)
+                .arg(consumer)
+                .arg(millis)
+                .arg(start.to_string())
+                .arg("COUNT")
+                .arg(count)
+                .query_async(&mut con)
+                .await?;
         Ok(StreamAutoClaim {
-            next: reply.next_stream_id.parse()?,
-            messages: messages(reply.claimed)?,
-            deleted_ids: reply
-                .deleted_ids
+            next: next.parse()?,
+            messages: messages(claimed)?,
+            deleted_ids: deleted_ids
                 .into_iter()
                 .map(|id| id.parse())
                 .collect::<StoreResult<_>>()?,

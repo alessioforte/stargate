@@ -8,19 +8,20 @@
 //! deduplicate on the `event_id` inside it.
 
 use super::{
+    acknowledgements::{AcknowledgementReader, ArchiveConfig},
     backpressure::{at_capacity, trim_boundary},
     status::{self, AuditStatus, PauseReason},
 };
 use crate::obs::telemetry;
 use db::Timestamp;
-use db::ent::OutboxEventRow;
-use db::service::Service;
+use db::ent::{OutboxEventRow, OutboxPublishPolicy};
+use db::service::{OutboxClaim, Service};
 use jiff::SignedDuration;
 use once_cell::sync::OnceCell;
 use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use store::{RedisStore, StreamEntry};
+use store::{RedisStore, StreamEntry, StreamId};
 use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinHandle;
 use tracing::Instrument;
@@ -42,7 +43,7 @@ struct RelayHandle {
 
 static RELAY: OnceCell<RelayHandle> = OnceCell::new();
 
-#[derive(Debug, Clone, Eq, PartialEq)]
+#[derive(Debug, Clone)]
 pub(super) struct RelayConfig {
     pub(super) stream: String,
     pub(super) maxlen: Option<usize>,
@@ -50,6 +51,7 @@ pub(super) struct RelayConfig {
     pub(super) idle: Duration,
     pub(super) groups: Vec<String>,
     pub(super) retention: Option<SignedDuration>,
+    pub(super) archive: Option<ArchiveConfig>,
 }
 
 impl RelayConfig {
@@ -57,7 +59,9 @@ impl RelayConfig {
         Self::from_lookup(env_value)
     }
 
-    fn from_lookup(mut lookup: impl FnMut(&str) -> io::Result<Option<String>>) -> io::Result<Self> {
+    pub(super) fn from_lookup(
+        mut lookup: impl FnMut(&str) -> io::Result<Option<String>>,
+    ) -> io::Result<Self> {
         let batch = match lookup("AUDIT_RELAY_BATCH")? {
             Some(value) => parse_positive_i64("AUDIT_RELAY_BATCH", &value)?,
             None => DEFAULT_BATCH,
@@ -105,6 +109,7 @@ impl RelayConfig {
             Some(duration)
         };
         Ok(Self {
+            archive: ArchiveConfig::from_lookup(&mut lookup, &stream)?,
             groups,
             retention,
             stream,
@@ -128,6 +133,11 @@ pub fn spawn() -> io::Result<()> {
             io::ErrorKind::AlreadyExists,
             "audit relay already started",
         ));
+    }
+    if config.archive.is_some() && config.groups.is_empty() {
+        tracing::warn!(
+            "Audit archive acknowledgements enabled without protected consumer groups; set AUDIT_STREAM_CONSUMER_GROUPS to avoid resending events still queued"
+        );
     }
 
     let shutdown = Arc::new(Notify::new());
@@ -190,6 +200,7 @@ async fn run(shutdown: Arc<Notify>, config: RelayConfig) {
     let mut last_backlog = None;
     let mut last_prune = None;
     let mut previous_pause = None;
+    let mut archive = ArchiveCycle::default();
 
     loop {
         tokio::select! {
@@ -217,16 +228,16 @@ async fn run(shutdown: Arc<Notify>, config: RelayConfig) {
                     let count = tokio::select! {
                         biased;
                         _ = shutdown.notified() => { shutdown.notify_one(); return Ok(None); },
-                        result = svc.prune_published_outbox(before) => result?,
+                        result = prune(&svc, &config, before) => result?,
                     };
                     total += count;
                     telemetry::record_audit_outbox_pruned(count);
                     if count < 1000 { break; }
                 }
                 last_prune = Some(Instant::now());
-                if total > 0 { tracing::info!(count = total, "Published audit outbox rows pruned"); }
+                if total > 0 { tracing::info!(count = total, "Audit outbox rows pruned"); }
             }
-            let result = relay_checked_once(&svc, store, &config, &mut state).await;
+            let result = relay_checked_once(&svc, store, &config, &mut state, &mut archive).await;
             let pause = state.pause_reason;
             if pause != previous_pause {
                 if let Some(reason) = pause { tracing::warn!(reason = reason.as_str(), "Audit relay paused"); }
@@ -269,14 +280,88 @@ async fn run(shutdown: Arc<Notify>, config: RelayConfig) {
     tracing::info!("Audit relay stopped");
 }
 
+pub(super) async fn prune(
+    svc: &Service,
+    config: &RelayConfig,
+    before: Timestamp,
+) -> anyhow::Result<u64> {
+    if config.archive.is_some() {
+        svc.prune_archived_outbox(before).await
+    } else {
+        svc.prune_published_outbox(before).await
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ArchiveCycle {
+    reader: AcknowledgementReader,
+    last_republish: Option<Instant>,
+    boundary: DelayedBoundary,
+}
+
+#[derive(Default)]
+struct DelayedBoundary {
+    waiting: Option<(Instant, Timestamp)>,
+    ready: Option<Timestamp>,
+}
+
+impl DelayedBoundary {
+    fn observe(&mut self, now: Instant, boundary: Timestamp, delay: Duration) {
+        // A group can return to an older entry, or Redis's clock can lag ours.
+        // Lower both cutoffs to protect the current queue and keep their age.
+        if let Some((_, waiting)) = &mut self.waiting {
+            *waiting = (*waiting).min(boundary);
+        }
+        self.ready = self.ready.map(|ready| ready.min(boundary));
+        // Keep two samples regardless of the polling rate during a backlog.
+        // Each candidate ages for a full delay before it can permit retries.
+        if self
+            .waiting
+            .is_none_or(|(observed, _)| now.duration_since(observed) >= delay)
+        {
+            self.ready = self.waiting.map(|(_, previous)| previous);
+            self.waiting = Some((now, boundary));
+        }
+    }
+}
+
 /// Do not claim SQL rows until all configured groups permit publication.
 pub(super) async fn relay_checked_once(
     svc: &Service,
     store: &RedisStore,
     config: &RelayConfig,
     state: &mut AuditStatus,
+    archive: &mut ArchiveCycle,
 ) -> anyhow::Result<Option<usize>> {
-    let pause = check_stream(store, config, state).await?;
+    let observed_at = (config.archive.is_some() && !config.groups.is_empty()).then(Timestamp::now);
+    let check = check_stream(store, config, state).await;
+    let caught_up = if let Some(settings) = &config.archive {
+        // Observe the raw stream before reading acknowledgements. The archive
+        // writes its acknowledgement before releasing the raw entry.
+        if let Some(observed_at) = observed_at {
+            match &check {
+                Ok(check) if check.pause != Some(PauseReason::GroupMissing) => {
+                    let delay_ms = settings.policy.timeout_millis().min(60_000);
+                    let boundary = check
+                        .oldest_unconfirmed
+                        .and_then(|id| i64::try_from(id.millis).ok())
+                        .and_then(|millis| jiff::Timestamp::from_millisecond(millis).ok())
+                        .map_or(observed_at, |at| observed_at.min(at.into()));
+                    archive.boundary.observe(
+                        Instant::now(),
+                        boundary - SignedDuration::from_millis(delay_ms),
+                        Duration::from_millis(delay_ms as u64),
+                    );
+                }
+                _ => archive.boundary = DelayedBoundary::default(),
+            }
+        }
+        archive.reader.caught_up(svc, store, settings).await
+    } else {
+        false
+    };
+
+    let pause = check?.pause;
     state.pause_reason = pause;
     state.relay = if pause.is_some() { "paused" } else { "running" };
     if pause.is_some() {
@@ -287,9 +372,42 @@ pub(super) async fn relay_checked_once(
     } else {
         None
     };
-    relay_once(svc, store, &config.stream, maxlen, config.batch)
-        .await
-        .map(Some)
+    let claim = svc.claim_unpublished_outbox_events(config.batch).await?;
+    let policy = config.archive.as_ref().map(|settings| &settings.policy);
+    let published = publish(claim, store, &config.stream, maxlen, policy).await?;
+    if caught_up && let Some(settings) = &config.archive {
+        let length = state
+            .stream_length
+            .unwrap_or_default()
+            .saturating_add(published as u64);
+        let published_before = archive.boundary.ready;
+        if (config.groups.is_empty()
+            || published_before.is_some()
+                && !at_capacity(length, config.maxlen, settings.republish_batch))
+            && archive
+                .last_republish
+                .is_none_or(|last| last.elapsed() >= config.idle)
+        {
+            archive.last_republish = Some(Instant::now());
+            let claim = svc
+                .claim_outbox_republish(
+                    settings.republish_batch,
+                    &settings.policy,
+                    published_before,
+                )
+                .await?;
+            let count = publish(claim, store, &config.stream, maxlen, policy).await?;
+            if count > 0 {
+                tracing::debug!(count, "Audit outbox rows republished");
+            }
+        }
+    }
+    Ok(Some(published))
+}
+
+pub(super) struct StreamCheck {
+    pub(super) pause: Option<PauseReason>,
+    oldest_unconfirmed: Option<StreamId>,
 }
 
 /// Refresh the safe trim boundary even while paused, so acknowledgements allow recovery.
@@ -297,20 +415,23 @@ pub(super) async fn check_stream(
     store: &RedisStore,
     config: &RelayConfig,
     state: &mut AuditStatus,
-) -> anyhow::Result<Option<PauseReason>> {
+) -> anyhow::Result<StreamCheck> {
     state.oldest_unconfirmed_age_secs = None;
+    let mut oldest = None;
     if !config.groups.is_empty() {
         let groups = store.stream_groups(&config.stream, &config.groups).await?;
         let boundary = match trim_boundary(groups.as_deref(), &config.groups) {
             Ok(Some(boundary)) => boundary,
             Err(reason) => {
                 state.stream_length = Some(store.stream_length(&config.stream).await?);
-                return Ok(Some(reason));
+                return Ok(StreamCheck {
+                    pause: Some(reason),
+                    oldest_unconfirmed: None,
+                });
             }
             Ok(None) => unreachable!("configured groups always have a boundary"),
         };
         store.trim_stream_before(&config.stream, boundary).await?;
-        let mut oldest = None;
         for group in groups.as_deref().unwrap_or_default() {
             let candidate = match group.oldest_pending {
                 Some(id) => Some(id),
@@ -330,10 +451,11 @@ pub(super) async fn check_stream(
     }
     let length = store.stream_length(&config.stream).await?;
     state.stream_length = Some(length);
-    Ok(
-        (!config.groups.is_empty() && at_capacity(length, config.maxlen, config.batch))
+    Ok(StreamCheck {
+        pause: (!config.groups.is_empty() && at_capacity(length, config.maxlen, config.batch))
             .then_some(PauseReason::ConsumerBacklog),
-    )
+        oldest_unconfirmed: oldest,
+    })
 }
 
 fn parse_groups(value: &str) -> io::Result<Vec<String>> {
@@ -356,14 +478,13 @@ fn parse_groups(value: &str) -> io::Result<Vec<String>> {
 
 /// Claim one batch, ship it, and mark it published. Returns the number of rows
 /// relayed (`0` when the backlog is empty).
-pub(super) async fn relay_once(
-    svc: &Service,
+async fn publish(
+    claim: OutboxClaim,
     store: &RedisStore,
     stream: &str,
     maxlen: Option<usize>,
-    batch: i64,
+    policy: Option<&OutboxPublishPolicy>,
 ) -> anyhow::Result<usize> {
-    let claim = svc.claim_unpublished_outbox_events(batch).await?;
     if claim.is_empty() {
         return Ok(0);
     }
@@ -375,7 +496,10 @@ pub(super) async fn relay_once(
     // here (transaction rollback) and nothing is marked published; if the commit
     // fails the rows are simply re-claimed and re-shipped later.
     store.xadd_batch(stream, maxlen, &entries).await?;
-    claim.commit_published().await?;
+    match policy {
+        Some(policy) => claim.commit_with_acknowledgements(policy).await?,
+        None => claim.commit_published().await?,
+    }
 
     Ok(count)
 }
@@ -416,7 +540,7 @@ fn env_value(name: &str) -> io::Result<Option<String>> {
     }
 }
 
-fn parse_positive_i64(name: &str, value: &str) -> io::Result<i64> {
+pub(super) fn parse_positive_i64(name: &str, value: &str) -> io::Result<i64> {
     value
         .parse::<i64>()
         .ok()
@@ -446,7 +570,7 @@ fn parse_stream(name: &str, value: String) -> io::Result<String> {
     }
 }
 
-fn invalid_config(name: &str, value: &str, expected: &str) -> io::Error {
+pub(super) fn invalid_config(name: &str, value: &str, expected: &str) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
         format!("{name} must be {expected}; got {value:?}"),
@@ -457,6 +581,27 @@ fn invalid_config(name: &str, value: &str, expected: &str) -> io::Error {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn older_stream_boundary_lowers_samples_without_restarting_the_delay() {
+        let start = Instant::now();
+        let delay = Duration::from_secs(60);
+        let latest = Timestamp::from_second(100).unwrap();
+        let earlier = Timestamp::from_second(99).unwrap();
+        let earliest = Timestamp::from_second(98).unwrap();
+        let mut samples = DelayedBoundary::default();
+
+        samples.observe(start, latest, delay);
+        samples.observe(start + delay - Duration::from_millis(1), earlier, delay);
+        assert_eq!(samples.ready, None);
+
+        samples.observe(start + delay, latest, delay);
+        assert_eq!(samples.ready, Some(earlier));
+
+        samples.observe(start + delay + Duration::from_millis(1), earliest, delay);
+        assert_eq!(samples.ready, Some(earliest));
+        assert_eq!(samples.waiting, Some((start + delay, earliest)));
+    }
 
     fn row(payload: &str) -> OutboxEventRow {
         OutboxEventRow {
@@ -538,17 +683,14 @@ mod tests {
 
     #[test]
     fn audit_relay_config_defaults_to_the_shared_stream_contract() {
-        assert_eq!(
-            config(&[]).unwrap(),
-            RelayConfig {
-                stream: "audit.raw".to_string(),
-                maxlen: Some(100_000),
-                batch: 256,
-                idle: Duration::from_millis(1000),
-                groups: Vec::new(),
-                retention: Some(SignedDuration::from_hours(30 * 24)),
-            }
-        );
+        let config = config(&[]).unwrap();
+        assert_eq!(config.stream, "audit.raw");
+        assert_eq!(config.maxlen, Some(100_000));
+        assert_eq!(config.batch, 256);
+        assert_eq!(config.idle, Duration::from_secs(1));
+        assert!(config.groups.is_empty());
+        assert_eq!(config.retention, Some(SignedDuration::from_hours(30 * 24)));
+        assert!(config.archive.is_none());
     }
 
     #[test]
@@ -559,6 +701,48 @@ mod tests {
                 .stream,
             "audit.configured"
         );
+    }
+
+    #[test]
+    fn archive_settings_validate_at_startup() {
+        let archive = config(&[("AUDIT_ACK_STREAM", "audit.acks.stargate")])
+            .unwrap()
+            .archive
+            .unwrap();
+        assert_eq!(archive.group, "stargate-relay");
+        assert_eq!(archive.policy.timeout_millis(), 900_000);
+        assert_eq!(archive.policy.delay_millis(10), 21_600_000);
+        assert_eq!(archive.policy.max_attempts(), 10);
+        assert_eq!(archive.republish_batch, 100);
+        assert!(
+            config(&[("AUDIT_ACK_STREAM", "")])
+                .unwrap()
+                .archive
+                .is_none()
+        );
+
+        for (variable, value) in [
+            ("AUDIT_ACK_STREAM", "audit.acks.other"),
+            ("AUDIT_ACK_STREAM", " "),
+            ("AUDIT_ACK_GROUP", ""),
+            ("AUDIT_ACK_TIMEOUT_SECS", "0"),
+            ("AUDIT_ACK_TIMEOUT_SECS", "9223372036854775807"),
+            ("AUDIT_ACK_BACKOFF_MAX_SECS", "0"),
+            ("AUDIT_ACK_BACKOFF_MAX_SECS", "899"),
+            ("AUDIT_ACK_BACKOFF_MAX_SECS", "9223372036854775807"),
+            ("AUDIT_REPUBLISH_BATCH", "-1"),
+            ("AUDIT_PUBLISH_MAX_ATTEMPTS", "2147483648"),
+            ("AUDIT_PUBLISH_MAX_ATTEMPTS", "0"),
+        ] {
+            let error = config(&[(variable, value)]).unwrap_err();
+            assert!(error.to_string().contains(variable), "{error}");
+        }
+        let error = config(&[
+            ("AUDIT_REDIS_STREAM", "audit.acks.stargate"),
+            ("AUDIT_ACK_STREAM", "audit.acks.stargate"),
+        ])
+        .unwrap_err();
+        assert!(error.to_string().contains("AUDIT_ACK_STREAM"));
     }
 
     #[test]
@@ -671,7 +855,8 @@ mod tests {
             .await
             .expect("create success event");
         let success_row = expected_row(&svc, &success_request).await;
-        assert!(relay_once(&svc, &store, &stream, None, 100_000).await? > 0);
+        let claim = svc.claim_unpublished_outbox_events(100_000).await?;
+        assert!(publish(claim, &store, &stream, None, None).await? > 0);
         let success_entries = xrange(&mut redis, &stream).await;
         assert!(success_entries.iter().any(|(_, fields)| {
             fields.len() == 1 && fields[0].0 == "payload" && fields[0].1 == success_row.payload
