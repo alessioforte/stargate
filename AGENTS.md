@@ -242,8 +242,8 @@ them; `iam` imports neither `api` nor the local gateway runtime.
   The default replica target is zero. Guide: `docs/redis-keys.md`.
   `REDIS_KEY_PREFIX` (empty by default) is prepended literally before that root,
   including batch/atomic operations and limiter Lua keys. Hash fields are
-  unchanged; audit streams use the explicit `AUDIT_REDIS_STREAM` name without the
-  schema or prefix. Changing the schema version or the prefix hides existing
+  unchanged. Audit streams use explicit `AUDIT_REDIS_STREAM` and `AUDIT_ACK_STREAM`
+  names without the schema or prefix. Changing the schema version or the prefix hides existing
   sessions, revocations and counters; coordinate migration/draining across
   replicas. Guide: `docs/redis-keys.md`.
   A configured `REDIS_CA_FILE` requires `rediss://`; a cleartext URL fails startup.
@@ -580,20 +580,30 @@ application boundary.
   trims only below the oldest protected ID across groups (pending first, otherwise
   last delivered), including while paused. XADD never trims in this mode; stream
   capacity pauses new claims, retaining the backlog in SQL. Without groups, MAXLEN
-  can discard unarchived events. Cluster maintenance prunes only published outbox
-  rows older than `AUDIT_OUTBOX_RETENTION` (default 30d), in batches with SKIP LOCKED.
+  can discard unarchived stream entries. Cluster maintenance prunes in batches
+  with SKIP LOCKED. It measures `AUDIT_OUTBOX_RETENTION` (default 30d) from
+  publication with acknowledgements disabled, or from the successful archive
+  outcome when enabled. Dead-lettered rows survive both modes.
   Cached audit diagnostics feed observable metrics, `/admin/health` and the Console,
   without changing readiness. Contract and consumer setup: `docs/audit-events.md`.
 
-The outbox schema also retains archive acknowledgements (`ack_outcome`, `ack_reason`,
-`acked_at`), publication attempts and the next publication deadline. `crates/db`
-provides ordered batch acknowledgement, bounded republish claims and archive-only
-retention; success (`stored` or `duplicate`) overrides a dead-letter outcome and
-rejected rows survive either retention mode. Row states are derived centrally as
-`pending`, `published`, `archived` or `dead_lettered`. These primitives are not yet
-used by the relay; the admin API still exposes its two existing delivery states.
-`crates/store` supplies single-stream group creation, reads, pending recovery and
-acknowledgement, with a distinct missing-group error.
+With `AUDIT_ACK_STREAM` set, the relay consumes archive acknowledgements in
+bounded nonblocking batches even while paused. It creates its group from `0`
+at startup and on `NOGROUP`, recovers pending entries through a shared consumer,
+and commits ordered SQL updates before `XACK`. Successful outcomes (`stored` or
+`duplicate`) override dead-letter outcomes. Invalid entries and unknown IDs are
+acknowledged without updating a row. A failed or incomplete read defers
+republication while new rows can still go out when stream capacity allows.
+The relay resends immutable payloads with capped per-row exponential backoff and
+one batch per replica per relay interval. With protected raw groups, republication
+uses the oldest queued position observed before reading acknowledgements, with
+an observation delay and a clock margin each capped at 60s or the timeout if
+shorter. The archive must create and recreate its raw group from `0-0`. Deploy
+an archive writing acknowledgements, upgrade all replicas, then enable them.
+The outbox stores the archive outcome, reason, time, publication attempts and
+next deadline. Row states are derived as `pending`, `published`, `archived` or
+`dead_lettered`. The admin API still exposes its two existing delivery states.
+The local live suite is `python3 benches/scripts/test_audit_relay.py`.
 
 Super-admins read delivery state via `GET /admin/outbox-events[/{event_id}]` (read-only).
 
@@ -1411,7 +1421,13 @@ the same logical columns on PostgreSQL and SQLite.
 | `AUDIT_REDIS_STREAM`                                                                   | audit.raw                              | Redis stream for raw audit events                                                                                                   |
 | `AUDIT_STREAM_MAXLEN`                                                                  | 100000                                 | Stream capacity target (protected trimming with groups; 0 = unbounded)                                                                                       |
 | `AUDIT_STREAM_CONSUMER_GROUPS` | empty | Distinct comma-separated consumer groups; protect unacknowledged stream entries |
-| `AUDIT_OUTBOX_RETENTION` | 30d | Cluster published-row retention (duration or `none`); never prunes pending rows |
+| `AUDIT_ACK_STREAM` | empty | Enables archive acknowledgements. The stream must end in `.stargate` and differ from the raw stream |
+| `AUDIT_ACK_GROUP` | stargate-relay | Relay consumer group on the acknowledgement stream |
+| `AUDIT_ACK_TIMEOUT_SECS` | 900 | Positive first wait for an archive outcome |
+| `AUDIT_ACK_BACKOFF_MAX_SECS` | 21600 | Maximum wait between sends, at least the timeout |
+| `AUDIT_REPUBLISH_BATCH` | 100 | Positive republication batch size per replica and relay interval |
+| `AUDIT_PUBLISH_MAX_ATTEMPTS` | 10 | Positive maximum total sends per outbox row |
+| `AUDIT_OUTBOX_RETENTION` | 30d | Duration or `none`. Counts from a successful archive outcome when enabled, or publication otherwise |
 | `TLS_ENABLED`, `TLS_CERT`, `TLS_KEY`                                                   | false                                  | TLS of the implicit listener (`TLS_ENABLED` stops startup with `LISTENERS`); the certificate is shared. With listener TLS off, an `https://` public base URL still marks the deployment HTTPS |
 | `TRUSTED_PROXIES`                                                                      | -                                      | Implicit listener's proxy sources; refused with `LISTENERS` (use `LISTENER_<NAME>_TRUSTED_PROXIES`)                                  |
 | `IPV6_PREFIX`                                                                          | 64                                     | IPv6 prefix (48–128) the implicit listener's per-address limits count; refused with `LISTENERS` (use `LISTENER_<NAME>_IPV6_PREFIX`) |

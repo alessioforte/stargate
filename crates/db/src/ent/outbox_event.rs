@@ -81,6 +81,8 @@ pub struct ArchiveAcknowledgementResult {
     pub updated: u64,
     pub already_final: u64,
     pub unknown: u64,
+    /// Event IDs and reasons of rejections recorded in this batch.
+    pub dead_lettered: Vec<(String, Option<String>)>,
 }
 
 /// Only rows awaiting an archive outcome contribute to backlog and age;

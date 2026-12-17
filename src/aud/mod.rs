@@ -9,6 +9,8 @@
 //! relay at all, so [`spawn`] and [`shutdown`] are no-ops for them.
 
 #[cfg(all(feature = "postgres", feature = "redis"))]
+mod acknowledgements;
+#[cfg(all(feature = "postgres", feature = "redis"))]
 mod relay;
 
 // pub mod sign;
@@ -63,5 +65,7 @@ mod status;
 #[cfg(all(feature = "postgres", feature = "redis"))]
 pub use status::{AuditStatus, snapshot as status};
 
+#[cfg(all(test, feature = "postgres", feature = "redis"))]
+mod archive_tests;
 #[cfg(all(test, feature = "postgres", feature = "redis"))]
 mod delivery_tests;

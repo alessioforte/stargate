@@ -151,9 +151,15 @@ default). Keep a rate limit on Traefik as a safety net during a Redis outage, or
       consumer of `AUDIT_REDIS_STREAM` is running. Create `audit-archiver` with
       `XGROUP CREATE audit.raw audit-archiver 0 MKSTREAM`, set
       `AUDIT_STREAM_CONSUMER_GROUPS=audit-archiver` consistently on all replicas,
-      and confirm the archive is durable before `XACK`. Require Redis/Valkey >= 6.2;
-      monitor pending age and relay pauses. Review `AUDIT_OUTBOX_RETENTION` (default
-      `30d`, published rows only). See [Audit delivery](audit-events.md).
+      and confirm the archive is durable before `XACK`. Require Redis 7.4+ or
+      Valkey 9.0+ and monitor pending age and relay pauses.
+- [ ] For archive acknowledgements, deploy an archive that writes them, upgrade
+      all Stargate replicas, then set `AUDIT_ACK_STREAM` on every replica.
+      The archive must recreate its raw consumer group from `0-0`. Verify
+      the Redis ACLs and size PostgreSQL for retained rows and archive outages.
+      Review `AUDIT_OUTBOX_RETENTION` (default `30d`), measured from archival
+      when acknowledgements are enabled and from publication otherwise.
+      See [Audit delivery](audit-events.md#archive-acknowledgements).
 
 - [ ] Configure the collector's OTLP destination and implement the recommended
       views and [alert catalog](monitoring.md) in the infrastructure repository.

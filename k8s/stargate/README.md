@@ -174,6 +174,19 @@ hide existing sessions, revocations and counters in the same way; coordinate
 draining across every replica. The full key table and cluster-slot rules are in
 `docs/redis-keys.md`.
 
+To enable archive acknowledgements on a cluster deployment, first deploy an
+archive that writes the acknowledgements and always recreates its raw stream
+group from `0-0`. Upgrade all Stargate replicas, grant their Redis user access
+to the acknowledgement stream, then set the two stream settings under
+`runtimeConfig.data`:
+
+```yaml
+AUDIT_STREAM_CONSUMER_GROUPS: audit-archiver
+AUDIT_ACK_STREAM: audit.acks.stargate
+```
+
+See the [acknowledgement contract and settings](../../docs/audit-events.md#archive-acknowledgements).
+
 The local ACL smoke test builds a fresh synthetic database and verifies login,
 refresh rotation, session revocation, gateway admission/rate limiting, all three
 Lua limiter strategies, store operations and the audit relay with a protected

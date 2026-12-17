@@ -174,7 +174,17 @@ async fn archive_acknowledgements_preserve_payload_and_success_wins() {
         crate::ent::ArchiveAcknowledgementResult {
             updated: 4,
             already_final: 2,
-            unknown: 1
+            unknown: 1,
+            dead_lettered: vec![
+                (
+                    ack(1, ArchiveOutcome::DeadLettered).event_id,
+                    Some("future_reason".into())
+                ),
+                (
+                    ack(4, ArchiveOutcome::DeadLettered).event_id,
+                    Some("future_reason".into())
+                ),
+            ],
         }
     );
     tx.commit().await.unwrap();

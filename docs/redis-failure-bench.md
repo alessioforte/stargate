@@ -86,6 +86,18 @@ stream tests and the server's session flows on a disposable 3+3 cluster through
 the production client. Run both with the same images; the key schema is in
 `docs/redis-keys.md`, the topologies in `docs/redis-topologies.md`.
 
+The audit relay's live tests use a disposable PostgreSQL and Redis and a
+test archive writer. Run them locally from the repository root:
+
+```sh
+python3 benches/scripts/test_audit_relay.py
+```
+
+The command builds the cluster test binary, checks that the expected ignored
+tests are present, and runs each against a fresh database and empty Redis.
+It defaults to `postgres:17` and `redis:7.4-alpine`. Use `--postgres-image`
+and `--redis-image` to select other supported images.
+
 ## CI
 
 `.github/workflows/redis-failures.yml` runs its suites on pull requests that

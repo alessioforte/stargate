@@ -74,6 +74,11 @@ impl OutboxRepository {
                 .await?;
                 outcome = Some(ack.outcome);
                 result.updated += 1;
+                if ack.outcome == ArchiveOutcome::DeadLettered {
+                    result
+                        .dead_lettered
+                        .push((event_id.clone(), ack.reason.clone()));
+                }
             }
         }
         Ok(result)
