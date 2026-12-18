@@ -4,6 +4,7 @@ import { type OutboxEvent } from "@/services/types";
 import { getTranslation } from "@/i18n";
 import { createDetailsColumn } from "@/components";
 import { formatDate } from "@/lib/format-date";
+import OutboxStatusBadge from "./status-badge";
 
 export const createColumns = (language: string): ColumnDef<OutboxEvent>[] => [
   {
@@ -44,12 +45,8 @@ export const createColumns = (language: string): ColumnDef<OutboxEvent>[] => [
   {
     accessorKey: "status",
     header: () => getTranslation("status"),
-    size: 90,
-    cell: ({ row }) => (
-      <Badge color={row.original.status === "published" ? "teal" : "yellow"}>
-        {row.original.status}
-      </Badge>
-    ),
+    size: 120,
+    cell: ({ row }) => <OutboxStatusBadge status={row.original.status} />,
   },
   {
     accessorKey: "createdAt",
