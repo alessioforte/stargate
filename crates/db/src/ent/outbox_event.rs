@@ -37,17 +37,6 @@ pub enum OutboxStatus {
     DeadLettered,
 }
 
-impl OutboxStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Published => "published",
-            Self::Archived => "archived",
-            Self::DeadLettered => "dead_lettered",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum ArchiveOutcome {
