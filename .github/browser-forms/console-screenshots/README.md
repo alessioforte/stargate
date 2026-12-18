@@ -2,7 +2,8 @@
 
 This local tool starts an isolated edge server, seeds neutral demo data through
 real admin APIs, signs in through the hosted OAuth login, and captures the console
-and hosted login in Chromium. It is not invoked by CI. It lives beside the native
+and hosted login in Chromium. Edge runs no audit relay, so the tool records the
+later audit delivery states directly in its temporary SQLite database. It is not invoked by CI. It lives beside the native
 form check to reuse its pinned Playwright dependency without another lockfile.
 
 From the worktree root, build the edge binary, both apps and email templates:

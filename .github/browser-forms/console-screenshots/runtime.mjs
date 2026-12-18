@@ -13,7 +13,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { startSmtp } from "./smtp.mjs";
-import { gateway, policies, seed } from "./seed.mjs";
+import { gateway, policies, seed, seedOutboxStates } from "./seed.mjs";
 
 export const admin = {
   email: "julia.arden@example.com",
@@ -208,6 +208,7 @@ export async function startRuntime(root, signal) {
       })
     ).accessToken;
     const data = await seed(api, token);
+    seedOutboxStates(path.join(state, "sqlite.db"));
     if (smtp.messages() < 2)
       throw new Error("Invitations were not delivered to the SMTP sink");
     return {
