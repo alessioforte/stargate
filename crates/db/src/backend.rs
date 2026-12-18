@@ -32,6 +32,15 @@ pub const FOR_UPDATE_SKIP_LOCKED: &str = "FOR UPDATE SKIP LOCKED";
 #[cfg(feature = "sqlite")]
 pub const FOR_UPDATE_SKIP_LOCKED: &str = "";
 
+/// Cast for a text parameter compared with a fixed-length `CHAR` column.
+/// PostgreSQL then compares `bpchar` values and can use the column's index
+/// instead of casting every row to `text`; unlike `char(n)`, `bpchar` never
+/// truncates a longer value into a match. SQLite stores these columns as text.
+#[cfg(feature = "postgres")]
+pub const CHAR_CAST: &str = "::bpchar";
+#[cfg(feature = "sqlite")]
+pub const CHAR_CAST: &str = "";
+
 /// `ESCAPE` clause to append after every `LIKE`/`ILIKE $n` that binds a
 /// pattern built with [`like_contains`], so user-supplied `%` and `_` are
 /// matched literally rather than as wildcards.

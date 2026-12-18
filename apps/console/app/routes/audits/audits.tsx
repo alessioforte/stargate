@@ -7,19 +7,23 @@ import type { OutboxEvent, OutboxEventStatus } from "@/services/types";
 import { useTranslations } from "@/i18n";
 import { createColumns } from "./columns";
 import OutboxEventDetail from "./event-detail";
+import { outboxStatuses } from "./options";
 
 const DEFAULT_PAGE_SIZE = 20;
-
-const statusOptions = [
-  { value: "pending", label: "Pending" },
-  { value: "published", label: "Published" },
-] as const;
 
 const AuditsPage = () => {
   const { outboxEvents, getOutboxEvents, language } = useStore();
   const t = useTranslations();
 
   const columns = useMemo(() => createColumns(language), [language]);
+  const statusOptions = useMemo(
+    () =>
+      outboxStatuses.map((value) => ({
+        value,
+        label: t(`outboxStatuses.${value}`),
+      })),
+    [t],
+  );
 
   const [opened, { open, close }] = useDisclosure(false);
   const [selectedEvent, setSelectedEvent] = useState<OutboxEvent | null>(null);
@@ -88,7 +92,7 @@ const AuditsPage = () => {
               }}
             />
             <Select
-              style={{ width: 140 }}
+              style={{ width: 160 }}
               clearable
               placeholder={t("status")}
               data={statusOptions}
