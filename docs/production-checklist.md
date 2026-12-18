@@ -159,6 +159,8 @@ default). Keep a rate limit on Traefik as a safety net during a Redis outage, or
       the Redis ACLs and size PostgreSQL for retained rows and archive outages.
       Review `AUDIT_OUTBOX_RETENTION` (default `30d`), measured from archival
       when acknowledgements are enabled and from publication otherwise.
+      Confirm that `GET /admin/outbox-events?status=archived` lists new events
+      and that `status=dead_lettered` stays empty.
       See [Audit delivery](audit-events.md#archive-acknowledgements).
 
 - [ ] Configure the collector's OTLP destination and implement the recommended
