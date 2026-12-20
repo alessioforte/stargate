@@ -12,9 +12,12 @@ generated credentials are never printed.
 import argparse
 import base64
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
+from datetime import datetime, timezone
 import hashlib
 import http.server
+import itertools
 import json
 import os
 import secrets
@@ -1701,9 +1704,8 @@ def sessions_on(cluster, server, master, count):
     raise AssertionError(f"no {count} sessions on master {master}")
 
 
-def wait_promotion(cluster, replica, timeout=30):
+def wait_promotion(cluster, replica, timeout=30, probe="stargate:v1:{ip:127.0.0.1}:failover-probe"):
     """The moment the replica accepts writes for the failed master's slots."""
-    probe = "stargate:v1:{ip:127.0.0.1}:failover-probe"
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if cluster.accepts_writes(replica, probe):
@@ -2059,6 +2061,633 @@ def scenario_sentinel_isolated(ctx, require_replica):
     }
 
 
+# Audit delivery across a Redis data loss. The relay publishes each outbox row
+# to the raw stream; with acknowledgements it keeps the row until the archive
+# reports an outcome and sends it again otherwise. The bench's archive follows
+# the acknowledgement contract (docs/audit-events.md); its records model the
+# archive's own database, so they survive Redis. These scenarios run only when
+# named with --scenarios.
+AUDIT_STREAM = "audit.raw"
+ACK_STREAM = "audit.acks.stargate"
+ARCHIVE_GROUP = "archive"
+ARCHIVED = ("stored", "duplicate")
+AUDIT_ENV = {
+    "AUDIT_STREAM_CONSUMER_GROUPS": ARCHIVE_GROUP,
+    "AUDIT_RELAY_INTERVAL_MS": "200",
+}
+# Seconds instead of the production minutes, so a resend happens in the run.
+ACKNOWLEDGEMENT_ENV = {
+    "AUDIT_ACK_STREAM": ACK_STREAM,
+    "AUDIT_ACK_TIMEOUT_SECS": "2",
+    "AUDIT_ACK_BACKOFF_MAX_SECS": "4",
+}
+# A resend waits for the acknowledgement timeout, the aged raw stream boundary
+# and the clock margin, two seconds each here, plus the relay's backoff after
+# the outage. Without acknowledgements no event is sent again: an event still
+# missing after this window is lost.
+AUDIT_DELIVERY_S = 20
+# Replies meaning that the command found no writable primary yet.
+TRANSIENT_REDIS_ERRORS = ("CLUSTERDOWN", "TRYAGAIN", "READONLY", "LOADING", "MASTERDOWN")
+
+
+class RedisError(Exception):
+    """An error reply from Redis."""
+
+
+class RespConnection:
+    """One RESP2 socket: the bench's archive needs no Redis client library."""
+
+    def __init__(self, port, timeout=2):
+        self.sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        self.reader = self.sock.makefile("rb")
+
+    def call(self, *args):
+        parts = [arg if isinstance(arg, bytes) else str(arg).encode() for arg in args]
+        self.sock.sendall(b"*%d\r\n" % len(parts) + b"".join(
+            b"$%d\r\n%s\r\n" % (len(part), part) for part in parts))
+        return self.reply()
+
+    def reply(self):
+        line = self.reader.readline()
+        if not line.endswith(b"\r\n"):
+            raise OSError("Redis closed the connection")
+        kind, value = line[:1], line[1:-2]
+        if kind == b"+":
+            return value
+        if kind == b"-":
+            raise RedisError(value.decode(errors="replace"))
+        if kind == b":":
+            return int(value)
+        if kind == b"$":
+            if int(value) < 0:
+                return None
+            data = self.reader.read(int(value) + 2)
+            if len(data) != int(value) + 2:
+                raise OSError("truncated Redis reply")
+            return data[:-2]
+        if kind == b"*":
+            return None if int(value) < 0 else [self.reply() for _ in range(int(value))]
+        raise OSError(f"unexpected Redis reply: {line[:32]!r}")
+
+    def close(self):
+        self.reader.close()
+        self.sock.close()
+
+
+class RedisRoute:
+    """Send each command to the primary serving its key, across failovers.
+
+    `locate` names a node to try: the single instance, the next Cluster node
+    (whose `MOVED` reply names the owner) or the primary Sentinel announces.
+    """
+
+    def __init__(self, locate):
+        self.locate = locate
+        self.owners = {}
+        self.connections = {}
+
+    def call(self, key, *command, timeout=15):
+        deadline = time.monotonic() + timeout
+        failure = None
+        while time.monotonic() < deadline:
+            port = None
+            try:
+                port = self.owners.get(key) or self.locate()
+                reply = self._connection(port).call(*command)
+                self.owners[key] = port
+                return reply
+            except RedisError as error:
+                failure = error
+                kind, _, detail = str(error).partition(" ")
+                if kind == "MOVED":
+                    self.owners[key] = int(detail.rsplit(":", 1)[1])
+                    continue
+                if kind not in TRANSIENT_REDIS_ERRORS:
+                    raise
+            except (OSError, ValueError) as error:
+                failure = error
+            self._close(port)
+            self.owners.pop(key, None)
+            time.sleep(0.1)
+        raise AssertionError(f"Redis {command[0]} on {key} kept failing: {failure}")
+
+    def _connection(self, port):
+        if port not in self.connections:
+            self.connections[port] = RespConnection(port)
+        return self.connections[port]
+
+    def _close(self, port):
+        connection = self.connections.pop(port, None)
+        if connection:
+            connection.close()
+
+    def close(self):
+        for port in list(self.connections):
+            self._close(port)
+
+
+def acknowledgement(event_id, outcome, reason=None):
+    """The fields of a version 1 acknowledgement."""
+    acked_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    fields = ["version", "1", "event_id", event_id, "outcome", outcome]
+    if reason:
+        fields += ["reason", reason]
+    return fields + ["acked_at", acked_at.replace("+00:00", "Z")]
+
+
+class Archive:
+    """A test archive that follows the acknowledgement contract.
+
+    It reads the raw stream with its own group, created and recreated from
+    `0`. It records each event ID with the SHA-256 of its payload, answers a
+    first delivery with `stored`, the same payload again with `duplicate` and
+    another payload under a known ID with `dead_lettered` (`hash_conflict`),
+    then acknowledges the raw entry. A payload without an event ID or from
+    another service gets no acknowledgement. Entries it read but did not
+    acknowledge are read again first.
+    """
+
+    def __init__(self, route, count=100, pace=0.0):
+        self.route = route
+        self.count = count
+        self.pace = pace
+        self.hashes = {}
+        self.entries = {}
+        self.outcomes = Counter()
+        self.last_error = None
+        self.lock = threading.Lock()
+        self.batch = threading.Lock()
+        self.active = threading.Event()
+        self.closed = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def resume(self):
+        self.active.set()
+
+    def stop(self):
+        """Stop consuming; return once no batch is in progress."""
+        self.active.clear()
+        with self.batch:
+            pass
+
+    def close(self):
+        self.closed.set()
+        self.active.set()
+        self.thread.join(timeout=20)
+        self.route.close()
+
+    def hash(self, event_id):
+        with self.lock:
+            return self.hashes.get(event_id)
+
+    def report(self):
+        with self.lock:
+            return {
+                "outcomes": dict(self.outcomes),
+                "copies": sum(len(entries) - 1 for entries in self.entries.values()),
+            }
+
+    def _run(self):
+        while not self.closed.is_set():
+            if not self.active.wait(0.05):
+                continue
+            consumed = 0
+            with self.batch:
+                if self.closed.is_set() or not self.active.is_set():
+                    continue
+                # Any failure is retried; the scenario reports the last one.
+                try:
+                    consumed = self._consume()
+                except Exception as error:
+                    self.last_error = f"{type(error).__name__}: {error}"
+            if self.closed.wait(self.pace if consumed else 0.05):
+                return
+
+    def _consume(self):
+        entries = self.read("0") or self.read(">")
+        for entry_id, fields in entries:
+            self.deliver(entry_id, fields or [])
+        return len(entries)
+
+    def read(self, position):
+        """Entries after `position`, or `0` for those read but not acknowledged."""
+        try:
+            reply = self.route.call(
+                AUDIT_STREAM, "XREADGROUP", "GROUP", ARCHIVE_GROUP, "archive",
+                "COUNT", self.count, "STREAMS", AUDIT_STREAM, position,
+            )
+        except RedisError as error:
+            if not str(error).startswith("NOGROUP"):
+                raise
+            try:
+                self.route.call(AUDIT_STREAM, "XGROUP", "CREATE", AUDIT_STREAM,
+                                ARCHIVE_GROUP, "0", "MKSTREAM")
+            except RedisError as created:
+                if not str(created).startswith("BUSYGROUP"):
+                    raise
+            return []
+        return reply[0][1] if reply else []
+
+    def deliver(self, entry_id, fields):
+        """Archive one raw entry, acknowledge its outcome, then the entry."""
+        payload = dict(zip(fields[0::2], fields[1::2])).get(b"payload")
+        try:
+            event = json.loads(payload)
+            event_id, service = event["event_id"], event["service"]["name"]
+        except (TypeError, ValueError, KeyError):
+            event_id = service = None
+        if isinstance(event_id, str) and service == "stargate":
+            outcome = self._record(event_id, entry_id, hashlib.sha256(payload).hexdigest())
+            self.route.call(ACK_STREAM, "XADD", ACK_STREAM, "MAXLEN", "~", "10000", "*",
+                            *acknowledgement(event_id, *outcome))
+        else:
+            with self.lock:
+                self.outcomes["unaddressed"] += 1
+        self.route.call(AUDIT_STREAM, "XACK", AUDIT_STREAM, ARCHIVE_GROUP, entry_id)
+
+    def _record(self, event_id, entry_id, digest):
+        """Commit the event to the archive's records and return its outcome."""
+        with self.lock:
+            self.entries.setdefault(event_id, set()).add(entry_id)
+            known = self.hashes.get(event_id)
+            if known is None:
+                self.hashes[event_id] = digest
+                outcome = ("stored",)
+            elif known == digest:
+                outcome = ("duplicate",)
+            else:
+                outcome = ("dead_lettered", "hash_conflict")
+            self.outcomes[outcome[-1]] += 1
+            return outcome
+
+
+def outbox(ctx, server):
+    """The server's outbox rows by event ID, with the SHA-256 of each payload."""
+    result = docker(
+        "exec", ctx.postgres, "psql", "-U", "postgres", "-d", server.env["POSTGRES_DATABASE"],
+        "-A", "-t", "-F", "\t", "-c",
+        "SELECT event_id, encode(sha256(convert_to(payload, 'UTF8')), 'hex'),"
+        " published_at IS NOT NULL, coalesce(ack_outcome, ''), publish_attempts"
+        " FROM outbox_events",
+        check=False,
+    )
+    require(result.returncode == 0, f"outbox query failed: {result.stderr}")
+    rows = {}
+    for line in result.stdout.splitlines():
+        event_id, digest, published, outcome, attempts = line.split("\t")
+        rows[event_id] = {
+            "hash": digest, "published": published == "t",
+            "outcome": outcome or None, "attempts": int(attempts),
+        }
+    return rows
+
+
+def settle(pending, timeout):
+    """Poll until `pending()` is empty or the timeout ends; return what remains."""
+    deadline = time.monotonic() + timeout
+    while (left := pending()) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    return left
+
+
+def audit_producer(ctx, server, token):
+    """Create organizations, one audit event each, and return the new event IDs."""
+    status, _, body, _ = request(
+        server.url("/admin/admin-keys"), "POST",
+        {"label": "audit-delivery-bench", "permissions": ["organizations:create"]},
+        token=token,
+    )
+    require(status == 201, f"audit producer key status {status}")
+    key = body["apiKey"]
+
+    def organization(_):
+        status, _, body, error = request(
+            server.url("/admin/organizations"), "POST",
+            {"name": f"audit-{secrets.token_hex(6)}"}, api_key=key, timeout=10,
+        )
+        require(status == 201,
+                f"organization creation status {status} ({error or (body or {}).get('code')})")
+
+    def create(count, workers=1):
+        before = outbox(ctx, server).keys()
+        with ThreadPoolExecutor(workers) as pool:
+            list(pool.map(organization, range(count)))
+        return outbox(ctx, server).keys() - before
+
+    return create
+
+
+class EmptiedRedis:
+    """One instance without persistence: stopping it loses every entry."""
+
+    env = {}
+
+    def __init__(self, ctx):
+        self.cid, self.port = ctx.containers.run(
+            ctx.args.redis_image, 6379, command=["--save", "", "--appendonly", "no"]
+        )
+        wait_redis(self.cid)
+        self.url = f"redis://127.0.0.1:{self.port}"
+
+    def route(self):
+        return RedisRoute(lambda: self.port)
+
+    def isolate(self):
+        """Nothing replicates: the events in transit exist only in this instance."""
+
+    def fail(self):
+        docker("stop", self.cid, check=True)
+
+    def recover(self):
+        docker("start", self.cid, check=True)
+        return wait_redis_writable(self.cid)
+
+
+class FailoverLoss:
+    """The primary of the raw stream fails after its replicas stopped replicating.
+
+    A failover alone can lose nothing, so the replicas are paused, and their
+    links cut, before the events in transit are published. They resume when the
+    primary is killed, and the promoted replica never received those entries.
+    """
+
+    def isolate(self):
+        confirm = f"SET {{{AUDIT_STREAM}}}:sync 1\nWAIT {len(self.replicas)} 5000\n"
+        reply = self.cluster.cli(self.victim, stdin=confirm).splitlines()
+        require(reply[-1:] == [str(len(self.replicas))],
+                f"the replicas did not confirm the raw stream: {reply}")
+        for replica in self.replicas:
+            self.cluster.pause(replica)
+        self.cluster.cli(self.victim, "CLIENT", "KILL", "TYPE", "replica")
+        wait_until(
+            lambda: "connected_slaves:0" in self.cluster.cli(self.victim, "INFO", "replication"),
+            5, "the primary kept its replication links",
+        )
+
+    def fail(self):
+        self.cluster.kill(self.victim)
+        for replica in self.replicas:
+            self.cluster.unpause(replica)
+
+
+class ClusterLoss(FailoverLoss):
+    env = {"REDIS_MODE": "cluster"}
+
+    def __init__(self, ctx):
+        self.cluster = RedisCluster(
+            ctx.args.redis_image, f"{ctx.args.container_prefix}-{secrets.token_hex(3)}"
+        )
+        ctx.callback(self.cluster.remove)
+        self.url = self.cluster.seeds()
+        self.victim = self.cluster.owner(AUDIT_STREAM)
+        self.replicas = [self.cluster.replica_of(self.victim)]
+
+    def route(self):
+        return RedisRoute(itertools.cycle(self.cluster.ports).__next__)
+
+    def recover(self):
+        return wait_promotion(
+            self.cluster, self.replicas[0], probe=f"{{{AUDIT_STREAM}}}:failover-probe"
+        )
+
+
+class SentinelLoss(FailoverLoss):
+    def __init__(self, ctx):
+        self.cluster = RedisSentinel(
+            ctx.args.redis_image, f"{ctx.args.container_prefix}-{secrets.token_hex(3)}"
+        )
+        ctx.callback(self.cluster.remove)
+        self.url = self.cluster.seeds()
+        self.env = self.cluster.environment()
+        self.victim = self.cluster.owner(AUDIT_STREAM)
+        self.replicas = [port for port in self.cluster.data_ports if port != self.victim]
+
+    def route(self):
+        return RedisRoute(lambda: self.cluster.owner(AUDIT_STREAM))
+
+    def recover(self):
+        def promoted():
+            try:
+                primary = self.cluster.owner(AUDIT_STREAM)
+            except (TypeError, ValueError):
+                return False
+            return primary != self.victim and self.cluster.accepts_writes(
+                primary, "bench:failover-probe"
+            )
+
+        wait_until(promoted, 30, "Sentinel did not promote a replica", interval=0.05)
+        return time.monotonic()
+
+
+def audit_delivery(ctx, name, topology, acknowledgements):
+    """Lose Redis with events in transit and count the events the archive holds."""
+    env = AUDIT_ENV | topology.env | (ACKNOWLEDGEMENT_ENV if acknowledgements else {})
+    server = start_server(ctx, name, topology.url, extra_env=env)
+    server.wait_ready()
+    token, _ = server.login()
+    create = audit_producer(ctx, server, token)
+    archive = Archive(topology.route())
+    ctx.callback(archive.close)
+
+    def missing(ids=None):
+        """Events the archive lacks or, with acknowledgements, SQL has not marked."""
+        return {
+            event_id for event_id, row in outbox(ctx, server).items()
+            if (ids is None or event_id in ids) and (
+                archive.hash(event_id) is None
+                or acknowledgements and row["outcome"] not in ARCHIVED
+            )
+        }
+
+    def published(ids):
+        rows = outbox(ctx, server)
+        return all(rows[event_id]["published"] for event_id in ids)
+
+    def archived(label, ids=None):
+        left = settle(lambda: missing(ids), 20)
+        require(not left, f"{label} were not archived: {sorted(left)} "
+                          f"(archive: {archive.last_error})")
+
+    archive.resume()
+    create(3)
+    archived("the first events")
+
+    # Replicated, then read by the archive once replication stopped: the
+    # promoted replica never saw their raw acknowledgement and delivers them again.
+    archive.stop()
+    delivered = create(3)
+    wait_until(lambda: published(delivered), 10, "the delivered events were not published")
+    topology.isolate()
+    archive.resume()
+    archived("the delivered events", delivered)
+
+    # Published while the archive is stopped: only the failing Redis holds them.
+    archive.stop()
+    in_transit = create(5)
+    wait_until(lambda: published(in_transit), 10, "the events in transit were not published")
+    fault = time.monotonic()
+    topology.fail()
+    during = create(3)
+    recovered = topology.recover()
+    archive.resume()
+
+    lost = settle(missing, AUDIT_DELIVERY_S)
+    completed = time.monotonic()
+    rows = outbox(ctx, server)
+    mismatched = sorted(
+        event_id for event_id, row in rows.items()
+        if archive.hash(event_id) not in (None, row["hash"])
+    )
+    require(not mismatched, f"archived hashes differ from the payloads: {mismatched}")
+    if acknowledgements:
+        require(not lost, f"{len(lost)} events were not archived: {sorted(lost)} "
+                          f"(archive: {archive.last_error})")
+        kept = sorted(event_id for event_id in in_transit if rows[event_id]["attempts"] < 2)
+        require(not kept, f"events in transit were never sent again, so not lost: {kept}")
+    else:
+        require(lost, "no event was lost without acknowledgements: the fault proves nothing")
+        require(lost <= in_transit,
+                f"events lost outside the transit window: {sorted(lost - in_transit)}")
+    return {
+        "acknowledgements": acknowledgements,
+        "created": len(rows),
+        "in_transit": len(in_transit),
+        "created_during_fault": len(during),
+        "archived": len(rows) - len(lost),
+        "lost": len(lost),
+        "republished": sum(max(row["attempts"] - 1, 0) for row in rows.values()),
+        "duplicates": archive.report()["outcomes"].get("duplicate", 0),
+        "fault_seconds": round(recovered - fault, 2),
+        "seconds_to_last_archived": None if lost else round(completed - fault, 2),
+    }
+
+
+def scenario_audit_delivery(ctx, name, topology):
+    """The same Redis loss without, then with, archive acknowledgements."""
+    variants = {}
+    for acknowledgements in (False, True):
+        label = "acknowledged" if acknowledgements else "unacknowledged"
+        with Context(ctx.args) as run:
+            run.postgres_port, run.postgres = ctx.postgres_port, ctx.postgres
+            variants[label] = audit_delivery(
+                run, f"{name}-{label}", topology(run), acknowledgements
+            )
+    control, result = variants["unacknowledged"], variants["acknowledged"]
+    return scenario_summary(
+        name, result["fault_seconds"],
+        result["seconds_to_last_archived"] - result["fault_seconds"],
+        f"every event archived; {control['lost']} of {control['created']} lost without"
+        " acknowledgements",
+    ) | {"audit": variants}
+
+
+# Resending the queued events would take the stream to 800 entries, where
+# publication pauses: MAXLEN 1000 less the larger of a tenth and four relay
+# batches. A republication batch of 10 keeps resending until 900 entries.
+STALLED_ENV = {
+    "AUDIT_STREAM_MAXLEN": "1000",
+    "AUDIT_RELAY_BATCH": "50",
+    "AUDIT_REPUBLISH_BATCH": "10",
+}
+STALLED_BACKLOG = 400
+STALL_S = 12
+
+
+def scenario_audit_stalled(ctx):
+    """The archive stops while Redis keeps every entry, then drains a backlog."""
+    redis, port = ctx.containers.run(ctx.args.redis_image, 6379)
+    wait_redis(redis)
+    server = start_server(
+        ctx, "audit-stalled", f"redis://127.0.0.1:{port}",
+        extra_env=AUDIT_ENV | ACKNOWLEDGEMENT_ENV | STALLED_ENV,
+    )
+    server.wait_ready()
+    token, _ = server.login()
+    server.create_admin_key(token)
+    # A second relay shares SQL and Redis, as another replica would.
+    env = dict(server.env)
+    peer_port = free_port()
+    env["PORT"] = str(peer_port)
+    peer = Server(server.directory, env, f"http://127.0.0.1:{peer_port}",
+                  server.username, server.password)
+    ctx.servers.append(peer)
+    ctx.callback(peer.stop)
+    peer.api_key = server.api_key
+    peer.wait_ready()
+    create = audit_producer(ctx, server, token)
+    # A slow archive: a backlog needs many relay cycles to drain.
+    archive = Archive(RedisRoute(lambda: port), count=10, pace=0.1)
+    ctx.callback(archive.close)
+
+    def unarchived():
+        return sorted(event_id for event_id, row in outbox(ctx, server).items()
+                      if row["outcome"] not in ARCHIVED)
+
+    states, lengths = Counter(), []
+
+    def observe():
+        for node in (server, peer):
+            audit = node.health()["audit"]
+            states[audit.get("pauseReason") or audit["relay"]] += 1
+        lengths.append(int(redis_command(redis, "XLEN", AUDIT_STREAM).stdout))
+
+    archive.resume()
+    create(3)
+    left = settle(unarchived, 20)
+    require(not left, f"the first events were not archived: {left} ({archive.last_error})")
+    archive.stop()
+    backlog = create(STALLED_BACKLOG, workers=8)
+    wait_until(lambda: all(row["published"] for row in outbox(ctx, server).values()), 20,
+               "the backlog was not published")
+    stalled = time.monotonic()
+    while time.monotonic() < stalled + STALL_S:
+        create(1)
+        observe()
+        time.sleep(0.5)
+    rows = outbox(ctx, server)
+    require(all(row["published"] for row in rows.values()),
+            "events created during the stall were not published")
+    resent = sorted(event_id for event_id, row in rows.items() if row["attempts"] != 1)
+    require(not resent, f"queued events were sent again or consumed attempts: {resent}")
+    require(max(lengths) <= len(rows), f"the stream held copies: {max(lengths)} entries")
+
+    resumed = time.monotonic()
+    archive.resume()
+    deadline = resumed + 60
+    while unarchived() and time.monotonic() < deadline:
+        observe()
+        time.sleep(0.2)
+    drained = time.monotonic()
+    rows = outbox(ctx, server)
+    late = unarchived()
+    require(not late, f"{len(late)} events were not archived: {late[:5]} ({archive.last_error})")
+    mismatched = sorted(event_id for event_id, row in rows.items()
+                        if archive.hash(event_id) != row["hash"])
+    require(not mismatched, f"archived hashes differ from the payloads: {mismatched}")
+    resent = sorted(event_id for event_id, row in rows.items() if row["attempts"] != 1)
+    require(not resent, f"confirmed events were sent again: {resent}")
+    report = archive.report()
+    require(report["copies"] == 0 and not report["outcomes"].get("duplicate"),
+            f"the archive received copies: {report}")
+    require(set(states) == {"running"}, f"relay states while stalled and draining: {dict(states)}")
+    result = {
+        "acknowledgements": True,
+        "created": len(rows),
+        "backlog": len(backlog),
+        "archived": len(rows),
+        "republished": sum(row["attempts"] - 1 for row in rows.values()),
+        "duplicates": report["outcomes"].get("duplicate", 0),
+        "max_stream_length": max(lengths),
+        "stall_seconds": round(resumed - stalled, 2),
+        "seconds_to_last_archived": round(drained - resumed, 2),
+    }
+    return scenario_summary(
+        "audit-archive-stalled", resumed - stalled, drained - resumed,
+        "backlog archived once, relay never paused",
+    ) | {"audit": {"acknowledged": result}}
+
+
 def scenario_summary(name, disturbance=0, recovery=0, final="healthy"):
     return {
         "name": name,
@@ -2089,6 +2718,7 @@ class Context(ExitStack):
         self.containers = Containers(args.container_prefix)
         self.servers = []
         self.callback(self.containers.cleanup)
+        self.postgres = None
         self.postgres_port = None
 
 
@@ -2118,7 +2748,8 @@ def main():
             "sentinel-failover,sentinel-silent-failover,"
             "sentinel-isolated-guarded,sentinel-isolated-writable"
         ),
-        help="comma-separated scenario names, all by default",
+        help="comma-separated scenario names (default: %(default)s); the audit scenarios "
+        "run only when named",
     )
     parser.add_argument("--container-prefix", default="stargate-redis-failure")
     parser.add_argument("--unsupported-redis-image", default="redis:7.2-alpine")
@@ -2139,6 +2770,14 @@ def main():
         "sentinel-silent-failover": scenario_sentinel_silent_failover,
         "sentinel-isolated-guarded": lambda ctx: scenario_sentinel_isolated(ctx, True),
         "sentinel-isolated-writable": lambda ctx: scenario_sentinel_isolated(ctx, False),
+        "audit-empty": lambda ctx: scenario_audit_delivery(ctx, "audit-empty", EmptiedRedis),
+        "audit-cluster-failover": lambda ctx: scenario_audit_delivery(
+            ctx, "audit-cluster-failover", ClusterLoss
+        ),
+        "audit-sentinel-failover": lambda ctx: scenario_audit_delivery(
+            ctx, "audit-sentinel-failover", SentinelLoss
+        ),
+        "audit-archive-stalled": scenario_audit_stalled,
     }
     selected = [name.strip() for name in args.scenarios.split(",") if name.strip()]
     unknown = sorted(set(selected) - scenarios.keys())
@@ -2149,11 +2788,11 @@ def main():
         cid, port = ctx.containers.run(
             args.postgres_image, 5432, ["-e", "POSTGRES_HOST_AUTH_METHOD=trust"]
         )
-        ctx.postgres_port = port
+        ctx.postgres, ctx.postgres_port = cid, port
         wait_until(lambda: postgres_ready(cid), 60, "PostgreSQL did not become ready")
         for name in selected:
             with Context(args) as scenario:
-                scenario.postgres_port = ctx.postgres_port
+                scenario.postgres, scenario.postgres_port = ctx.postgres, ctx.postgres_port
                 try:
                     results.append(scenarios[name](scenario))
                 except Exception as error:
@@ -2177,6 +2816,8 @@ def main():
         )
         if "recovery_by_endpoint_ms" in result:
             print(f"  recovery by endpoint (ms): {json.dumps(result['recovery_by_endpoint_ms'])}")
+        if "audit" in result:
+            print(f"  audit events: {json.dumps(result['audit'])}")
     print(
         "errors = responses in the disturbed window with no status or status >= 400;"
         " public/deny/profile break it down."
