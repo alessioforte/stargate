@@ -174,6 +174,12 @@ custom gateway transfer durations cover long-lived body/WebSocket lifetimes.
 | `stargate.db.pool.max` | G / connections | none | Configured maximum of that pool |
 | `stargate.audit.outbox.pending` | G / events | none | Global unpublished SQL backlog; max across replicas |
 | `stargate.audit.outbox.oldest_pending_age` | G / s | none | Global oldest unpublished age; max |
+| `stargate.audit.outbox.unarchived` | G / events | none | Global pending/published rows without outcome; max; archive acknowledgements only |
+| `stargate.audit.outbox.oldest_unarchived_age` | G / s | none | Global oldest unarchived age from creation; max; archive acknowledgements only |
+| `stargate.audit.outbox.dead_lettered` | G / events | none | Global rejected rows, excluded from unarchived; max; archive acknowledgements only |
+| `stargate.audit.outbox.attempts_exhausted` | G / events | none | Global published rows without outcome at the attempt ceiling; max; archive acknowledgements only |
+| `stargate.audit.relay.republished` | C / events | none | Automatic republications committed by this replica; sum rates |
+| `stargate.audit.relay.acknowledgements` | C / entries | `stargate.outcome=updated`, `already_final`, `unknown_event`, `unknown_version`, `invalid`, `sql_error`, `deleted` | Reader work including redelivery; deleted means a trimmed pending entry; sum rates |
 | `stargate.audit.stream.length` | G / entries | none | Global Redis stream length; max |
 | `stargate.audit.stream.oldest_unconfirmed_age` | G / s | none | Global oldest pending/undelivered age; max; absent without groups |
 | `stargate.audit.relay.paused` | G / 0 or 1 | `stargate.reason=consumer_backlog` or `group_missing` | Per-replica pause state; max detects any pause |
@@ -218,6 +224,14 @@ Duration histogram boundaries are explicit, in seconds:
 
 An overflow bucket captures larger values. Byte histograms remain in `By`.
 
+Archive gauges are sampled at most every 30 seconds per replica (or twice the
+relay interval when it exceeds 15 seconds), without exporter or health-handler
+queries. Use maximums, never sums. Rejected rows are retained indefinitely.
+The oldest-unarchived age includes retained history when acknowledgements are
+first enabled and may alert immediately until that history is acknowledged.
+See [Audit diagnostics](audit-events.md#diagnostics-and-retention) for exact
+state definitions and cache behavior. These signals do not gate readiness.
+
 ## Alert catalog
 
 Implement these conditions in the chosen backend. Rates are per-instance before
@@ -236,6 +250,10 @@ not additional readiness conditions.
 | Old unpublished audit event | `stargate.audit.outbox.oldest_pending_age` | Max across replicas | > 300s warning; > 1800s critical / — | warning / critical | Restore relay/consumer; `audit-delivery-delayed` |
 | Audit relay paused | `stargate.audit.relay.paused` | Max across replicas/reasons | = 1 / 10m | critical | Inspect missing group or protected capacity; `audit-delivery-delayed` |
 | Audit event unconfirmed | `stargate.audit.stream.oldest_unconfirmed_age` | Max across replicas | > 900s / — | warning | Recover pending entries before acknowledgement; `audit-delivery-delayed` |
+| Old unarchived audit event | `stargate.audit.outbox.oldest_unarchived_age` | Max across replicas | > 1800s warning; > 7200s critical / — | warning / critical | Restore the archive and acknowledgement reader; inspect SQL backlog and retained history at enablement; [audit diagnostics](audit-events.md#diagnostics-and-retention) |
+| Archive rejected audit event | `stargate.audit.outbox.dead_lettered` | Max across replicas | Increase > 0 / 15m | critical | Inspect outcome/reason through `/admin/outbox-events?status=dead_lettered`; investigate hash conflicts, fix rejection cause, then preview and run CLI republication; permanently rejected rows remain counted indefinitely and visible in this gauge and the Console home, while the alert signals each new rejection |
+| Audit publication attempts exhausted | `stargate.audit.outbox.attempts_exhausted` | Max across replicas | > 0 / — | critical | Restore archive/Redis delivery, investigate published rows at `AUDIT_PUBLISH_MAX_ATTEMPTS`, then preview and run [manual recovery](audit-events.md#recovery-after-redis-data-loss); late acknowledgements still clear them |
+| Invalid archive acknowledgements | `stargate.audit.relay.acknowledgements`, `stargate.outcome` in `unknown_version`, `invalid`, `unknown_event` | Sum of rates | Increasing / 10m | warning | Check archive contract/version and retention; malformed or unknown entries are acknowledged without changing SQL rows |
 | Upstream circuit open | `stargate.gateway.upstream.targets`, `stargate.state=circuit_open` | Per upstream and replica | > 0 / 5m | warning | Inspect backend, probes and TLS; `upstream-unavailable` |
 | Upstream unavailable | Same instrument, `stargate.state=healthy` | Per upstream/replica, with configured target count > 0 | = 0 / 2m | critical | Restore a usable backend; `upstream-unavailable` |
 | Gateway rejecting work | `stargate.gateway.rejections` | Sum of rates | Increasing / 5m | warning | Inspect rejection kind and resource limits; `gateway-overloaded` |
@@ -260,7 +278,8 @@ Build views in the operator's backend using the OTLP catalog:
 - Upstream attempts, failover, response latency and target states by configured upstream and replica.
 - Traffic limit store error rates by point and outcome.
 - Store commands per request, and their rate, by path next to the latency of the same paths.
-- Global audit backlog, oldest unpublished/unconfirmed ages, stream length and relay pause/error rates; see [Audit delivery](audit-events.md).
+- Global audit backlog, unarchived age, rejected/exhausted counts, oldest
+  unpublished/unconfirmed ages, stream length and relay pause/error rates; see [Audit delivery](audit-events.md).
 - Configuration activation rate by kind and outcome; compare active revisions separately when diagnosing drift.
 - SQL pool idle/in-use counts and utilization, preserving instance identity.
 - Gateway primary/mirror occupancy, reserved replay bytes, rejection and timeout rates.

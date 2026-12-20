@@ -643,3 +643,142 @@ async fn retention_keeps_unarchived_and_rejected_rows() -> anyhow::Result<()> {
     assert_eq!(fixture.row(&pending).await?.status(), OutboxStatus::Pending);
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires dedicated AUDIT_RELAY_TEST_DATABASE_URL and AUDIT_RELAY_TEST_REDIS_URL services"]
+async fn archive_diagnostics_count_states_and_sample_independently_of_drain() -> anyhow::Result<()>
+{
+    let mut fixture = Fixture::new(false).await?;
+    fixture.config.batch = 1;
+    fixture.config.archive.as_mut().unwrap().policy =
+        db::ent::OutboxPublishPolicy::new(Duration::from_secs(3600), Duration::from_secs(3600), 2)?;
+    let exhausted = fixture.event().await?;
+    let oldest = fixture.row(&exhausted).await?.created_at;
+    let fast_policy =
+        db::ent::OutboxPublishPolicy::new(Duration::from_millis(1), Duration::from_millis(1), 10)?;
+    fixture
+        .svc
+        .claim_unpublished_outbox_events(10)
+        .await?
+        .commit_with_acknowledgements(&fast_policy)
+        .await?;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    for _ in 0..2 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        let claim = fixture
+            .svc
+            .claim_outbox_republish(10, &fast_policy, None)
+            .await?;
+        assert_eq!(claim.rows().len(), 1);
+        claim.commit_with_acknowledgements(&fast_policy).await?;
+    }
+    let _published = fixture.event().await?;
+    let archived = fixture.event().await?;
+    let rejected = fixture.event().await?;
+    fixture
+        .svc
+        .claim_unpublished_outbox_events(10)
+        .await?
+        .commit_with_acknowledgements(&fixture.config.archive.as_ref().unwrap().policy)
+        .await?;
+    fixture
+        .svc
+        .acknowledge_outbox_events(&[
+            ArchiveAcknowledgement {
+                event_id: archived,
+                outcome: ArchiveOutcome::Stored,
+                reason: None,
+                acked_at: Timestamp::now(),
+            },
+            ArchiveAcknowledgement {
+                event_id: rejected,
+                outcome: ArchiveOutcome::DeadLettered,
+                reason: Some("validation_error".into()),
+                acked_at: Timestamp::now(),
+            },
+        ])
+        .await?;
+    fixture.event().await?;
+    let mut replica = Replica::default();
+    fixture.cycle(&mut replica).await?;
+    assert_eq!(replica.status.unarchived_events, Some(3));
+    assert_eq!(replica.status.dead_lettered_events, Some(1));
+    assert_eq!(replica.status.exhausted_events, Some(1));
+    let age = replica.status.oldest_unarchived_age_secs.unwrap();
+    let expected_age = (Timestamp::now() - oldest).as_millis() as f64 / 1000.0;
+    assert!(
+        age >= 0.05 && (age - expected_age).abs() < 0.25,
+        "unexpected age {age}"
+    );
+    replica.archive.diagnostics.last_sample =
+        Some(std::time::Instant::now() - Duration::from_secs(29));
+    let sampled = replica.archive.diagnostics.last_sample;
+    for _ in 0..5 {
+        fixture.event().await?;
+    }
+    for _ in 0..5 {
+        assert_eq!(fixture.cycle(&mut replica).await?, Some(1));
+    }
+    assert_eq!(replica.archive.diagnostics.last_sample, sampled);
+    assert_eq!(replica.status.unarchived_events, Some(3));
+    assert_eq!(replica.status.oldest_unarchived_age_secs, Some(age));
+    replica.archive.diagnostics.last_sample =
+        Some(std::time::Instant::now() - Duration::from_secs(30));
+    fixture.cycle(&mut replica).await?;
+    assert_eq!(replica.status.unarchived_events, Some(8));
+    assert_eq!(replica.status.dead_lettered_events, Some(1));
+    assert_eq!(replica.status.exhausted_events, Some(1));
+
+    // A reachable database without the outbox proves that a skipped sample
+    // really performs no query, rather than producing the same result again.
+    let options = std::env::var("AUDIT_RELAY_TEST_DATABASE_URL")?
+        .parse::<db::PgConnectOptions>()?
+        .options([("search_path", "pg_catalog")]);
+    let unavailable = db::service::init_with_options(options).await?;
+    replica
+        .archive
+        .diagnostics
+        .refresh(&unavailable, &fixture.config, &mut replica.status)
+        .await?;
+    replica.archive.diagnostics.last_sample =
+        Some(std::time::Instant::now() - Duration::from_secs(30));
+    assert!(
+        replica
+            .archive
+            .diagnostics
+            .refresh(&unavailable, &fixture.config, &mut replica.status)
+            .await
+            .is_err()
+    );
+    replica
+        .archive
+        .diagnostics
+        .refresh(&unavailable, &fixture.config, &mut replica.status)
+        .await?;
+    assert_eq!(replica.status.unarchived_events, Some(8));
+    fixture.config.archive = None;
+    let mut disabled = super::diagnostics::ArchiveDiagnostics::default();
+    let mut status = AuditStatus::default();
+    disabled
+        .refresh(&unavailable, &fixture.config, &mut status)
+        .await?;
+    assert!(disabled.last_sample.is_none());
+    let value = serde_json::to_value(&status)?;
+    for key in [
+        "unarchivedEvents",
+        "oldestUnarchivedAgeSecs",
+        "deadLetteredEvents",
+        "exhaustedEvents",
+    ] {
+        assert!(value.get(key).is_none(), "unexpected archive field {key}");
+    }
+    let lifecycle = crate::srv::health::Lifecycle::default();
+    lifecycle.mark_ready();
+    super::status::update(&replica.status);
+    assert!(
+        lifecycle
+            .check_ready(async { fixture.svc.ping().await.is_ok() })
+            .await
+    );
+    Ok(())
+}

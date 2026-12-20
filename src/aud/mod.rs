@@ -11,6 +11,10 @@
 #[cfg(all(feature = "postgres", feature = "redis"))]
 mod acknowledgements;
 #[cfg(all(feature = "postgres", feature = "redis"))]
+pub(crate) use acknowledgements::AcknowledgementOutcome;
+#[cfg(all(feature = "postgres", feature = "redis"))]
+mod diagnostics;
+#[cfg(all(feature = "postgres", feature = "redis"))]
 mod relay;
 
 // pub mod sign;

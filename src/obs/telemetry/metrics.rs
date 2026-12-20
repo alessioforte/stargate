@@ -57,6 +57,10 @@ struct Metrics {
     audit_relay_errors: Counter<u64>,
     #[cfg(all(feature = "postgres", feature = "redis"))]
     audit_outbox_pruned: Counter<u64>,
+    #[cfg(all(feature = "postgres", feature = "redis"))]
+    audit_republished: Counter<u64>,
+    #[cfg(all(feature = "postgres", feature = "redis"))]
+    audit_acknowledgements: Counter<u64>,
     config_reloads: Counter<u64>,
     limit_store_errors: Counter<u64>,
     store_commands: Counter<u64>,
@@ -190,6 +194,16 @@ static METRICS: Lazy<Metrics> = Lazy::new(|| {
         audit_outbox_pruned: meter
             .u64_counter("stargate.audit.outbox.pruned")
             .with_description("Published audit outbox rows removed by retention")
+            .build(),
+        #[cfg(all(feature = "postgres", feature = "redis"))]
+        audit_republished: meter
+            .u64_counter("stargate.audit.relay.republished")
+            .with_description("Audit outbox records automatically republished after SQL commit")
+            .build(),
+        #[cfg(all(feature = "postgres", feature = "redis"))]
+        audit_acknowledgements: meter
+            .u64_counter("stargate.audit.relay.acknowledgements")
+            .with_description("Archive acknowledgements read, including redeliveries")
             .build(),
         limit_store_errors: meter
             .u64_counter("stargate.limits.store_errors")
@@ -526,6 +540,39 @@ pub fn register_audit_observers() {
         })
         .build();
     meter
+        .u64_observable_gauge("stargate.audit.outbox.unarchived")
+        .with_callback(|observer| {
+            if let Some(value) = crate::aud::status().unarchived_events {
+                observer.observe(value, &[]);
+            }
+        })
+        .build();
+    meter
+        .u64_observable_gauge("stargate.audit.outbox.dead_lettered")
+        .with_callback(|observer| {
+            if let Some(value) = crate::aud::status().dead_lettered_events {
+                observer.observe(value, &[]);
+            }
+        })
+        .build();
+    meter
+        .u64_observable_gauge("stargate.audit.outbox.attempts_exhausted")
+        .with_callback(|observer| {
+            if let Some(value) = crate::aud::status().exhausted_events {
+                observer.observe(value, &[]);
+            }
+        })
+        .build();
+    meter
+        .f64_observable_gauge("stargate.audit.outbox.oldest_unarchived_age")
+        .with_unit("s")
+        .with_callback(|observer| {
+            if let Some(value) = crate::aud::status().oldest_unarchived_age_secs {
+                observer.observe(value, &[]);
+            }
+        })
+        .build();
+    meter
         .u64_observable_gauge("stargate.audit.stream.length")
         .with_callback(|observer| {
             if let Some(length) = crate::aud::status().stream_length {
@@ -565,6 +612,20 @@ pub fn register_audit_observers() {
 #[cfg(all(feature = "postgres", feature = "redis"))]
 pub fn record_audit_outbox_pruned(count: u64) {
     METRICS.audit_outbox_pruned.add(count, &[]);
+}
+
+#[cfg(all(feature = "postgres", feature = "redis"))]
+pub fn record_audit_republished(count: usize) {
+    METRICS.audit_republished.add(count as u64, &[]);
+}
+
+/// The caller supplies only the exhaustive archive-reader classifications.
+#[cfg(all(feature = "postgres", feature = "redis"))]
+pub fn record_audit_acknowledgements(outcome: crate::aud::AcknowledgementOutcome, count: u64) {
+    METRICS.audit_acknowledgements.add(
+        count,
+        &[KeyValue::new("stargate.outcome", outcome.as_str())],
+    );
 }
 
 /// Cached SQL diagnostics keep exporter callbacks free of I/O.

@@ -1,4 +1,5 @@
 use super::relay::{invalid_config, parse_positive_i64};
+use crate::obs::telemetry;
 use db::Timestamp;
 use db::ent::{ArchiveAcknowledgement, ArchiveOutcome, AuditId, OutboxPublishPolicy};
 use db::service::Service;
@@ -15,6 +16,32 @@ const START: StreamId = StreamId {
 const BATCH: usize = 100;
 const ROUNDS: usize = 4;
 const MAX_REASON_BYTES: usize = 128;
+
+/// Bounded metric values; archive-provided reasons never become attributes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AcknowledgementOutcome {
+    Updated,
+    AlreadyFinal,
+    UnknownEvent,
+    UnknownVersion,
+    Invalid,
+    SqlError,
+    Deleted,
+}
+
+impl AcknowledgementOutcome {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Updated => "updated",
+            Self::AlreadyFinal => "already_final",
+            Self::UnknownEvent => "unknown_event",
+            Self::UnknownVersion => "unknown_version",
+            Self::Invalid => "invalid",
+            Self::SqlError => "sql_error",
+            Self::Deleted => "deleted",
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(super) struct ArchiveConfig {
@@ -186,6 +213,10 @@ async fn drain(svc: &Service, store: &RedisStore, config: &ArchiveConfig) -> any
                 BATCH,
             )
             .await?;
+        telemetry::record_audit_acknowledgements(
+            AcknowledgementOutcome::Deleted,
+            claimed.deleted_ids.len() as u64,
+        );
         cursor = claimed.next;
         apply(svc, store, config, claimed.messages).await?;
         if cursor == START {
@@ -210,13 +241,38 @@ async fn apply(
         return Ok(());
     }
 
-    let acknowledgements: Vec<_> = messages.iter().filter_map(parse).collect();
-    let invalid = messages.len() - acknowledgements.len();
+    let mut acknowledgements = Vec::with_capacity(messages.len());
+    let mut invalid = 0;
+    for message in &messages {
+        match parse(message) {
+            Ok(acknowledgement) => acknowledgements.push(acknowledgement),
+            Err(outcome) => {
+                invalid += 1;
+                telemetry::record_audit_acknowledgements(outcome, 1);
+            }
+        }
+    }
     let result = if acknowledgements.is_empty() {
         Default::default()
     } else {
-        svc.acknowledge_outbox_events(&acknowledgements).await?
+        match svc.acknowledge_outbox_events(&acknowledgements).await {
+            Ok(result) => result,
+            Err(error) => {
+                telemetry::record_audit_acknowledgements(
+                    AcknowledgementOutcome::SqlError,
+                    acknowledgements.len() as u64,
+                );
+                return Err(error);
+            }
+        }
     };
+    for (outcome, count) in [
+        (AcknowledgementOutcome::Updated, result.updated),
+        (AcknowledgementOutcome::AlreadyFinal, result.already_final),
+        (AcknowledgementOutcome::UnknownEvent, result.unknown),
+    ] {
+        telemetry::record_audit_acknowledgements(outcome, count);
+    }
     for (event_id, reason) in result.dead_lettered {
         tracing::warn!(%event_id, reason = reason.as_deref().unwrap_or("unknown"), "Audit event was dead-lettered by the archive");
     }
@@ -235,14 +291,24 @@ async fn apply(
     Ok(())
 }
 
-fn parse(message: &StreamMessage) -> Option<ArchiveAcknowledgement> {
+fn parse(message: &StreamMessage) -> Result<ArchiveAcknowledgement, AcknowledgementOutcome> {
+    let version = message
+        .fields
+        .iter()
+        .find(|(name, _)| name == b"version")
+        .and_then(|(_, value)| std::str::from_utf8(value).ok())
+        .ok_or(AcknowledgementOutcome::Invalid)?;
+    if version != "1" {
+        return Err(AcknowledgementOutcome::UnknownVersion);
+    }
+    parse_v1(message).ok_or(AcknowledgementOutcome::Invalid)
+}
+
+fn parse_v1(message: &StreamMessage) -> Option<ArchiveAcknowledgement> {
     let field = |key: &[u8]| {
         let (_, value) = message.fields.iter().find(|(name, _)| name == key)?;
         std::str::from_utf8(value).ok()
     };
-    if field(b"version")? != "1" {
-        return None;
-    }
     let event_id = AuditId::parse(field(b"event_id")?).ok()?.to_string();
     let (outcome, reason) = match (field(b"outcome")?, message.fields.len()) {
         ("stored", 4) => (ArchiveOutcome::Stored, None),
@@ -300,4 +366,46 @@ fn safe_reason(reason: &str) -> String {
         return "unknown".into();
     }
     reason[..reason.len().min(MAX_REASON_BYTES)].into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn acknowledgement_classification_distinguishes_versions_from_invalid_entries() {
+        let mut message = StreamMessage {
+            id: START,
+            fields: [
+                ("version", "1"),
+                ("event_id", "01JZ0000000000000000000001"),
+                ("outcome", "stored"),
+                ("acked_at", "2026-12-01T10:00:00Z"),
+            ]
+            .map(|(key, value)| (key.as_bytes().to_vec(), value.as_bytes().to_vec()))
+            .to_vec(),
+        };
+        assert_eq!(parse(&message).unwrap().outcome, ArchiveOutcome::Stored);
+        message.fields[0].1 = b"2".to_vec();
+        assert_eq!(
+            parse(&message).unwrap_err(),
+            AcknowledgementOutcome::UnknownVersion
+        );
+        message.fields[0].1 = vec![255];
+        assert_eq!(
+            parse(&message).unwrap_err(),
+            AcknowledgementOutcome::Invalid
+        );
+        message.fields.remove(0);
+        assert_eq!(
+            parse(&message).unwrap_err(),
+            AcknowledgementOutcome::Invalid
+        );
+        message.fields.push((b"version".to_vec(), b"1".to_vec()));
+        message.fields[0].1 = b"invalid-id".to_vec();
+        assert_eq!(
+            parse(&message).unwrap_err(),
+            AcknowledgementOutcome::Invalid
+        );
+    }
 }

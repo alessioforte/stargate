@@ -197,8 +197,14 @@
     },
     "pending": "Outbox: {{count}} pending · oldest {{age}} s",
     "stream": "Stream: {{count}} entries",
-    "unconfirmed": "Oldest unconfirmed: {{age}} s"
+    "unconfirmed": "Oldest unconfirmed: {{age}} s",
+    "unarchived": "Awaiting archive",
+    "oldestUnarchived": "Oldest awaiting archive",
+    "age": "{{age}} s",
+    "exhausted": "Attempts exhausted"
   },
+  "healthUnavailable": "Current health data is unavailable. Health measurements are hidden until the next successful check.",
+  "lastSuccessfulHealthCheck": "Last successful health check: {{at}}",
   "systemHealth": "System health",
   "database": "Database",
   "stateStore": "State store",

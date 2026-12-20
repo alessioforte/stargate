@@ -197,8 +197,14 @@
     },
     "pending": "Outbox: {{count}} in attesa · più vecchio {{age}} s",
     "stream": "Stream: {{count}} voci",
-    "unconfirmed": "Più vecchio non confermato: {{age}} s"
+    "unconfirmed": "Più vecchio non confermato: {{age}} s",
+    "unarchived": "In attesa dell’archivio",
+    "oldestUnarchived": "Evento più vecchio in attesa dell’archivio",
+    "age": "{{age}} s",
+    "exhausted": "Tentativi esauriti"
   },
+  "healthUnavailable": "I dati di salute attuali non sono disponibili. Le misure restano nascoste fino alla prossima lettura riuscita.",
+  "lastSuccessfulHealthCheck": "Ultima lettura di salute riuscita: {{at}}",
   "systemHealth": "Stato del sistema",
   "database": "Database",
   "stateStore": "Archivio di stato",

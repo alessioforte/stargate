@@ -197,7 +197,10 @@ pub use propagation::{
 };
 
 #[cfg(all(feature = "postgres", feature = "redis"))]
-pub use metrics::{record_audit_outbox_pruned, register_audit_observers};
+pub use metrics::{
+    record_audit_acknowledgements, record_audit_outbox_pruned, record_audit_republished,
+    register_audit_observers,
+};
 
 /// Subsystem-owned observable instruments share the server's instrumentation scope.
 pub(crate) fn meter() -> opentelemetry::metrics::Meter {
