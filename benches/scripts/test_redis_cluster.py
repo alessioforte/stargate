@@ -114,7 +114,7 @@ def main():
               'production client; zero CROSSSLOT, non local key or NOPERM.')
     finally:
         if postgres:
-            subprocess.run(['docker', 'rm', '-f', postgres], capture_output=True)
+            subprocess.run(['docker', 'rm', '-f', '-v', postgres], capture_output=True)
         if cluster:
             cluster.remove()
 

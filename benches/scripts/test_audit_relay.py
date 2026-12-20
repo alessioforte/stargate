@@ -40,7 +40,7 @@ def clean_environment():
 def container(stack, name, image, port, options=(), command=()):
     run(["docker", "run", "--rm", "-d", "--name", name,
          "-p", f"127.0.0.1::{port}", *options, image, *command])
-    stack.callback(subprocess.run, ["docker", "rm", "-f", name], capture_output=True)
+    stack.callback(subprocess.run, ["docker", "rm", "-f", "-v", name], capture_output=True)
     return run(["docker", "port", name, str(port)]).rsplit(":", 1)[1]
 
 

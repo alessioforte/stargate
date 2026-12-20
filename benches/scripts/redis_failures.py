@@ -261,7 +261,7 @@ class Containers:
 
     def cleanup(self):
         for name in reversed(self.names):
-            docker("rm", "-f", name, check=False)
+            docker("rm", "-f", "-v", name, check=False)
         self.names.clear()
         for name in self.networks:
             docker("network", "rm", name, check=False)

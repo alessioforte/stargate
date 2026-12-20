@@ -187,5 +187,5 @@ class RedisCluster:
 
     def remove(self):
         for name in reversed(self.started):
-            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True)
         self.started.clear()

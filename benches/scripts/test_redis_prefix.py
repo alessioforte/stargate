@@ -210,7 +210,7 @@ http:
                 server.kill()
                 server.wait()
         for cid in reversed(containers):
-            subprocess.run(['docker', 'rm', '-f', cid], capture_output=True)
+            subprocess.run(['docker', 'rm', '-f', '-v', cid], capture_output=True)
 
 
 if __name__ == '__main__':
