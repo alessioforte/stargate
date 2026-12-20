@@ -5,8 +5,10 @@ mod recovery;
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
+use sqlx::QueryBuilder;
 
-use crate::ent::{AuditId, OutboxEventFilter, OutboxEventRow, ValidatedAuditEvent};
+use crate::backend::Db;
+use crate::ent::{AuditId, OutboxEventFilter, OutboxEventRow, OutboxStatus, ValidatedAuditEvent};
 
 pub const OUTBOX_EVENT: &str = "outbox_events";
 
@@ -79,22 +81,14 @@ impl OutboxRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let row = sqlx::query_as::<_, OutboxEventRow>(
-            r#"
-            SELECT
-                event_id,
-                payload,
-                seq,
-                operation_id,
-                created_at,
-                published_at, ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
-            FROM outbox_events
-            WHERE event_id = $1
-            "#,
-        )
-        .bind(event_id)
-        .fetch_optional(ex)
-        .await?;
+        let filter = OutboxEventFilter {
+            event_id: Some(event_id.to_owned()),
+            ..Default::default()
+        };
+        let row = filtered(SELECT_ROWS, &filter)
+            .build_query_as::<OutboxEventRow>()
+            .fetch_optional(ex)
+            .await?;
 
         if let Some(row) = &row {
             verify_row_payload_identity(row)?;
@@ -115,36 +109,10 @@ impl OutboxRepository {
         ensure!(limit > 0, "outbox query limit must be greater than zero");
         ensure!(offset >= 0, "outbox query offset cannot be negative");
 
-        let rows = sqlx::query_as::<_, OutboxEventRow>(
-            r#"
-            SELECT
-                event_id,
-                payload,
-                seq,
-                operation_id,
-                created_at,
-                published_at, ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
-            FROM outbox_events
-            WHERE ($1 IS NULL OR event_id = $1)
-              AND ($2 IS NULL OR operation_id = $2)
-              AND (
-                    $3 IS NULL
-                    OR ($3 = 'pending' AND published_at IS NULL AND ack_outcome IS NULL)
-                    OR ($3 = 'published' AND published_at IS NOT NULL AND ack_outcome IS NULL)
-                    OR ($3 = 'archived' AND ack_outcome IN ('stored', 'duplicate'))
-                    OR ($3 = 'dead_lettered' AND ack_outcome = 'dead_lettered')
-                  )
-            ORDER BY seq DESC
-            LIMIT $4 OFFSET $5
-            "#,
-        )
-        .bind(filter.event_id.as_deref())
-        .bind(filter.operation_id.as_deref())
-        .bind(filter.status.map(crate::ent::OutboxStatus::as_str))
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(ex)
-        .await?;
+        let rows = listing(filter, limit, offset)
+            .build_query_as::<OutboxEventRow>()
+            .fetch_all(ex)
+            .await?;
 
         for row in &rows {
             verify_row_payload_identity(row)?;
@@ -156,28 +124,55 @@ impl OutboxRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let count = sqlx::query_scalar::<_, i64>(
-            r#"
-            SELECT COUNT(*)
-            FROM outbox_events
-            WHERE ($1 IS NULL OR event_id = $1)
-              AND ($2 IS NULL OR operation_id = $2)
-              AND (
-                    $3 IS NULL
-                    OR ($3 = 'pending' AND published_at IS NULL AND ack_outcome IS NULL)
-                    OR ($3 = 'published' AND published_at IS NOT NULL AND ack_outcome IS NULL)
-                    OR ($3 = 'archived' AND ack_outcome IN ('stored', 'duplicate'))
-                    OR ($3 = 'dead_lettered' AND ack_outcome = 'dead_lettered')
-                  )
-            "#,
-        )
-        .bind(filter.event_id.as_deref())
-        .bind(filter.operation_id.as_deref())
-        .bind(filter.status.map(crate::ent::OutboxStatus::as_str))
-        .fetch_one(ex)
-        .await?;
+        Ok(filtered("SELECT COUNT(*)", filter)
+            .build_query_scalar::<i64>()
+            .fetch_one(ex)
+            .await?)
+    }
+}
 
-        Ok(count)
+const SELECT_ROWS: &str = "SELECT event_id, payload, seq, operation_id, created_at, published_at, \
+    ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at";
+
+/// Appends only the conditions a filter sets, so each combination is its own
+/// statement and PostgreSQL plans the ID lookups on their indexes even with a
+/// generic plan.
+fn filtered(select: &str, filter: &OutboxEventFilter) -> QueryBuilder<Db> {
+    let mut sql = QueryBuilder::new(select);
+    sql.push(" FROM outbox_events WHERE TRUE");
+    if let Some(event_id) = &filter.event_id {
+        sql.push(" AND event_id = ")
+            .push_bind(event_id.as_str())
+            .push(crate::backend::CHAR_CAST);
+    }
+    if let Some(operation_id) = &filter.operation_id {
+        sql.push(" AND operation_id = ")
+            .push_bind(operation_id.as_str())
+            .push(crate::backend::CHAR_CAST);
+    }
+    if let Some(status) = filter.status {
+        sql.push(" AND ").push(status_condition(status));
+    }
+    sql
+}
+
+fn listing(filter: &OutboxEventFilter, limit: i64, offset: i64) -> QueryBuilder<Db> {
+    let mut sql = filtered(SELECT_ROWS, filter);
+    sql.push(" ORDER BY seq DESC LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
+    sql
+}
+
+/// SQL form of [`OutboxEventRow::status`]. Each condition implies the predicate
+/// of a partial index on the same state.
+fn status_condition(status: OutboxStatus) -> &'static str {
+    match status {
+        OutboxStatus::Pending => "published_at IS NULL AND ack_outcome IS NULL",
+        OutboxStatus::Published => "published_at IS NOT NULL AND ack_outcome IS NULL",
+        OutboxStatus::Archived => "ack_outcome IN ('stored', 'duplicate')",
+        OutboxStatus::DeadLettered => "ack_outcome = 'dead_lettered'",
     }
 }
 

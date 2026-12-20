@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+
 const rate = (burst, interval) => ({
   strategy: "gcra",
   params: { max_burst: burst, replenish_1_per: interval },
@@ -206,4 +208,61 @@ export async function seed(api, token) {
     attrs: { team: "Finance" },
   });
   return { userEmail: users[0].email, organizationName: organizations[0].name };
+}
+
+const stamp = (modifier) =>
+  `strftime('%Y-%m-%dT%H:%M:%fZ', created_at, ${modifier})`;
+
+// After the newest event, which stays pending: a few recent delivery states,
+// then archived history. One rejection carries a code the Console does not know.
+const recentDeliveries = [
+  { attempts: 1, nextSend: "+15 minutes" },
+  { attempts: 3, nextSend: "+60 minutes" },
+  { attempts: 2, outcome: "dead_lettered", reason: "hash_conflict" },
+  { attempts: 2, outcome: "duplicate" },
+  { attempts: 1, outcome: "dead_lettered", reason: "retired_schema" },
+];
+
+/**
+ * Edge runs no relay, so every audit event stays pending. Record the later
+ * delivery states directly in the server's temporary database.
+ */
+export function seedOutboxStates(database) {
+  const db = new DatabaseSync(database);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    const publish = db.prepare(
+      `UPDATE outbox_events SET published_at = ${stamp("'+2 seconds'")},
+         publish_attempts = ?, next_publish_at = ${stamp("?")} WHERE seq = ?`,
+    );
+    const acknowledge = db.prepare(
+      `UPDATE outbox_events SET published_at = ${stamp("'+2 seconds'")},
+         publish_attempts = ?, ack_outcome = ?, ack_reason = ?,
+         acked_at = ${stamp("'+5 seconds'")} WHERE seq = ?`,
+    );
+    const [, ...older] = db
+      .prepare("SELECT seq FROM outbox_events ORDER BY seq DESC")
+      .all()
+      .map(({ seq }) => seq);
+    if (older.length <= recentDeliveries.length)
+      throw new Error("Too few audit events to show every delivery state");
+    db.exec("BEGIN IMMEDIATE");
+    older.forEach((seq, index) => {
+      const delivery = recentDeliveries[index] ?? {
+        attempts: 1,
+        outcome: "stored",
+      };
+      if (delivery.outcome)
+        acknowledge.run(
+          delivery.attempts,
+          delivery.outcome,
+          delivery.reason ?? null,
+          seq,
+        );
+      else publish.run(delivery.attempts, delivery.nextSend, seq);
+    });
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
 }

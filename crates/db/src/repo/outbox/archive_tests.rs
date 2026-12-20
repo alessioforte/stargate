@@ -317,6 +317,166 @@ async fn archive_migration_preserves_existing_rows_and_old_queries() {
     fixture.close().await;
 }
 
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a live PostgreSQL test database"
+)]
+async fn admin_filters_count_each_state_and_match_whole_ids() {
+    let fixture = Fixture::new(false).await;
+    let repo = OutboxRepository::new();
+    for n in 1..=10 {
+        fixture.insert(n).await;
+    }
+    let operation = format!("{:026}", 99);
+    let correlated = super::tests::validated_event(&format!("{:026}", 11), Some(&operation));
+    let mut tx = fixture.pool.begin().await.unwrap();
+    repo.insert(&mut tx, &correlated).await.unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query(
+        "UPDATE outbox_events SET published_at = created_at, publish_attempts = 1
+         WHERE seq IN (2, 3)",
+    )
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let mut acknowledgements = vec![
+        ack(4, ArchiveOutcome::Stored),
+        ack(5, ArchiveOutcome::Duplicate),
+        ack(6, ArchiveOutcome::Stored),
+    ];
+    acknowledgements.extend((7..=10).map(|n| ack(n, ArchiveOutcome::DeadLettered)));
+    let mut tx = fixture.pool.begin().await.unwrap();
+    repo.acknowledge(&mut tx, &acknowledgements).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let ids =
+        |numbers: &[u32]| -> Vec<String> { numbers.iter().map(|n| format!("{n:026}")).collect() };
+    for (status, expected) in [
+        (OutboxStatus::Pending, ids(&[11, 1])),
+        (OutboxStatus::Published, ids(&[3, 2])),
+        (OutboxStatus::Archived, ids(&[6, 5, 4])),
+        (OutboxStatus::DeadLettered, ids(&[10, 9, 8, 7])),
+    ] {
+        let filter = OutboxEventFilter {
+            status: Some(status),
+            ..Default::default()
+        };
+        assert_eq!(
+            repo.count(&fixture.pool, &filter).await.unwrap(),
+            expected.len() as i64,
+            "{status:?}"
+        );
+        let rows = repo.query(&fixture.pool, &filter, 20, 0).await.unwrap();
+        assert!(rows.iter().all(|row| row.status() == status), "{status:?}");
+        let listed: Vec<_> = rows.into_iter().map(|row| row.event_id).collect();
+        assert_eq!(listed, expected, "{status:?}");
+    }
+
+    let count = async |filter: OutboxEventFilter| repo.count(&fixture.pool, &filter).await.unwrap();
+    let by_event = |id: &str, status| OutboxEventFilter {
+        event_id: Some(id.to_owned()),
+        status,
+        ..Default::default()
+    };
+    let by_operation = |id: &str, status| OutboxEventFilter {
+        operation_id: Some(id.to_owned()),
+        status,
+        ..Default::default()
+    };
+    let archived = format!("{:026}", 5);
+    assert_eq!(count(by_event(&archived, None)).await, 1);
+    assert_eq!(
+        count(by_event(&archived, Some(OutboxStatus::Archived))).await,
+        1
+    );
+    assert_eq!(
+        count(by_event(&archived, Some(OutboxStatus::Pending))).await,
+        0
+    );
+    assert_eq!(count(by_operation(&operation, None)).await, 1);
+    assert_eq!(
+        count(by_operation(&operation, Some(OutboxStatus::Published))).await,
+        0
+    );
+    // A `char(26)` cast would truncate these to existing IDs.
+    let longer = format!("{archived}0");
+    assert_eq!(count(by_event(&longer, None)).await, 0);
+    assert_eq!(count(by_operation(&format!("{operation}0"), None)).await, 0);
+    assert!(
+        repo.get_by_event_id(&fixture.pool, &longer)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    fixture.close().await;
+}
+
+/// The IDs are `CHAR(26)` columns while clients bind `text`; without the
+/// `bpchar` cast PostgreSQL compares `event_id::text` and scans the table.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+#[ignore = "requires a live PostgreSQL test database"]
+async fn id_lookups_use_their_indexes_with_text_parameters() {
+    let fixture = Fixture::new(false).await;
+    let template =
+        super::tests::validated_event(&format!("{:026}", 1), Some(&format!("{:026}", 0)));
+    sqlx::query(
+        "INSERT INTO outbox_events (event_id, operation_id, payload)
+         SELECT id, operation_id, jsonb_set(jsonb_set($1::jsonb, '{event_id}', to_jsonb(id)),
+             '{operation_id}', to_jsonb(operation_id))::text
+         FROM (
+             SELECT lpad(i::text, 26, '0') AS id, lpad((i / 10)::text, 26, '0') AS operation_id
+             FROM generate_series(1, 50000) i
+         ) generated",
+    )
+    .bind(template.payload())
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    sqlx::query("ANALYZE outbox_events")
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+
+    let id = format!("{:026}", 4242);
+    for (filter, index) in [
+        (
+            OutboxEventFilter {
+                event_id: Some(id.clone()),
+                ..Default::default()
+            },
+            "outbox_events_pkey",
+        ),
+        (
+            OutboxEventFilter {
+                operation_id: Some(id.clone()),
+                ..Default::default()
+            },
+            "idx_outbox_events_operation_id",
+        ),
+    ] {
+        for (statement, paged) in [
+            (filtered(SELECT_ROWS, &filter), false),
+            (filtered("SELECT COUNT(*)", &filter), false),
+            (listing(&filter, 20, 0), true),
+        ] {
+            let explain = format!("EXPLAIN {}", statement.into_string());
+            let mut query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(explain.clone()))
+                .bind(id.as_str());
+            if paged {
+                query = query.bind(20_i64).bind(0_i64);
+            }
+            let plan = query.fetch_all(&fixture.pool).await.unwrap().join("\n");
+            assert!(
+                plan.contains(index) && !plan.contains("Seq Scan"),
+                "{explain}\n{plan}"
+            );
+        }
+    }
+    fixture.close().await;
+}
+
 #[test]
 fn publication_backoff_saturates_at_maximum() {
     let policy =

@@ -29,8 +29,7 @@ impl OutboxRepository {
         let mut ids = query.separated(", ");
         for ack in acknowledgements {
             ids.push_bind(&ack.event_id);
-            #[cfg(feature = "postgres")]
-            ids.push_unseparated("::bpchar");
+            ids.push_unseparated(crate::backend::CHAR_CAST);
         }
         query
             .push(") ORDER BY seq ")
