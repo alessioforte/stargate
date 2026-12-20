@@ -7,6 +7,7 @@ mod listing;
 mod listing_tests;
 #[cfg(test)]
 mod organization_tests;
+mod outbox_recovery;
 use super::repo::{
     AdminKeyRepository, AdminOverviewRepository, ApiKeyRepository, ConfigDocumentRepository,
     CredentialRepository, OAuthClientRepository, OAuthConsentRepository, OrganizationRepository,

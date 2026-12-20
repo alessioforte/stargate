@@ -8,6 +8,8 @@ Current command tree:
 
 ```text
 stargate admin bootstrap
+stargate audit republish <selection> [--status <state>] [--dry-run]
+stargate audit export-ids [--created-since <date>] [--created-until <date>] [--status <state>] [--output <file>]
 stargate config versions --kind gateway|policies [--limit <count>]
 stargate config export --kind gateway|policies [--version <number>] [--output <file>]
 stargate config import --kind gateway|policies --file <file>
@@ -143,6 +145,91 @@ check each replica's active revisions in `/admin/health`, and restart when neede
 
 Database history is not an external backup. Export important gateway and policy
 versions outside the database and include the database itself in your backup plan.
+
+## Recover audit delivery and export event IDs
+
+Audit commands validate the runtime profile and use its SQL database without
+starting the server or connecting to Redis. They keep banners and application
+logs out of stdout. Use the built binary, or `cargo run --features cluster --`
+before the arguments below. Dates must be RFC 3339, with an explicit UTC or
+numeric offset. All lower bounds are inclusive and upper bounds exclusive;
+inverted windows and invalid IDs fail before any database initialization or
+write. Status names are `pending`, `published`, `archived`, and `dead_lettered`.
+
+### Republish previously sent events
+
+`audit republish` requires a publication window (at least one bound), or event
+IDs. The two selection forms cannot be mixed. `--event-id` is repeatable and
+can be combined with `--ids-file`, which contains one uppercase ULID per line.
+Blank lines are ignored and repeated IDs are deduplicated. The complete file
+is validated before opening the database.
+
+```bash
+stargate audit republish \
+  --published-since 2026-12-01T10:00:00Z \
+  --published-until 2026-12-01T12:00:00Z --dry-run
+stargate audit republish \
+  --published-since 2026-12-01T10:00:00Z \
+  --published-until 2026-12-01T12:00:00Z
+stargate audit republish --ids-file missing-ids.txt --dry-run
+stargate audit republish --event-id 01JZ0000000000000000000001 \
+  --status dead_lettered
+```
+
+For a window, the default status is `published`; for IDs it is every sent
+state (`published`, `archived`, `dead_lettered`). Repeat `--status` to override
+that default. Pending rows are always excluded, even when explicitly requested.
+Unknown IDs are ignored. The window uses the latest `published_at`, which can
+change on automatic republication; it is independent of the creation window
+used by export.
+
+The result is a JSON count by original state, for example
+`{"pending":0,"published":12,"archived":0,"dead_lettered":0}`.
+`--dry-run` only counts; it makes no writes and emits no control event. Counts
+can change between a preview and execution while the relay is running.
+
+Execution clears publication time, archive outcome/reason/time, attempt count
+and next-send deadline, returning selected rows to `pending`. It preserves
+payload bytes, `event_id`, `seq`, creation time and operation ID. The relay
+delivers them through its ordinary pending path, including when archive
+acknowledgements are disabled. Rejected events can be explicitly retried by
+ID, but an unchanged invalid payload may be rejected again.
+
+When at least one row changes, the same SQL transaction appends
+`audit_outbox.republished`, with a system actor and control-plane scope,
+resource type `audit_outbox`, operation `update`, and metadata containing the
+selection criteria, requested ID count (for an ID selection), statuses and
+counts. It never includes the ID list or payloads. An empty selection adds no
+event; failure to record the control event rolls back the state changes.
+The command is cluster-only: edge has no relay and rejects it without opening
+the SQLite database.
+
+### Export IDs for reconciliation
+
+```bash
+stargate audit export-ids --output expected-ids.txt
+stargate audit export-ids --created-since 2026-12-01T00:00:00Z \
+  --created-until 2026-12-02T00:00:00Z > expected-ids.txt
+stargate audit export-ids --status archived --output archived-ids.txt
+stargate audit export-ids --status pending --status dead_lettered
+```
+
+Without `--status`, export selects only `published` and `archived`: events the
+archive should have. Pending events have never been sent and dead-lettered
+events were rejected; export them only when intentionally investigating those
+states. `--status` is repeatable and replaces the default. The optional time
+bounds filter `created_at`; omitting them includes all retained history.
+
+Output is one valid uppercase event ID per line, in ascending `seq` order,
+with no header, summary or payload, on stdout or in `--output`. The command
+reads 1,000 IDs at a time using a sequence cursor, without offsets or loading
+the entire result in memory. An output error or a closed pipe stops the export
+with an unsuccessful exit; the outbox is unchanged. Discard partial exports
+and rerun. Export works in both profiles and reads live state: for a stable
+comparison, wait for the relay and archive to finish the selected backlog.
+
+See [Recovery after Redis data loss](audit-events.md#recovery-after-redis-data-loss)
+for the operational sequence and retention limits.
 
 ## Bootstrap the instance
 

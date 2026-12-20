@@ -8,14 +8,14 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations/sqli
 #[cfg(feature = "postgres")]
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations/postgres");
 
-struct Fixture {
-    pool: crate::backend::Pool,
+pub(super) struct Fixture {
+    pub(super) pool: crate::backend::Pool,
     #[cfg(feature = "postgres")]
     schema: String,
 }
 
 impl Fixture {
-    async fn new(upgrade: bool) -> Self {
+    pub(super) async fn new(upgrade: bool) -> Self {
         #[cfg(feature = "sqlite")]
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
@@ -85,7 +85,7 @@ impl Fixture {
         fixture
     }
 
-    async fn insert(&self, n: u32) {
+    pub(super) async fn insert(&self, n: u32) {
         let event = super::tests::validated_event(&format!("{n:026}"), None);
         let mut tx = self.pool.begin().await.unwrap();
         OutboxRepository::new()
@@ -95,7 +95,7 @@ impl Fixture {
         tx.commit().await.unwrap();
     }
 
-    async fn row(&self, n: u32) -> OutboxEventRow {
+    pub(super) async fn row(&self, n: u32) -> OutboxEventRow {
         OutboxRepository::new()
             .get_by_event_id(&self.pool, &format!("{n:026}"))
             .await
@@ -103,7 +103,7 @@ impl Fixture {
             .unwrap()
     }
 
-    async fn close(self) {
+    pub(super) async fn close(self) {
         #[cfg(feature = "postgres")]
         {
             let mut connection = self.pool.acquire().await.unwrap();

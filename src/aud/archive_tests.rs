@@ -471,6 +471,106 @@ async fn disabled_acknowledgements_keep_the_legacy_publication() -> anyhow::Resu
 
 #[tokio::test]
 #[ignore = "requires dedicated AUDIT_RELAY_TEST_DATABASE_URL and AUDIT_RELAY_TEST_REDIS_URL services"]
+async fn manual_republication_recovers_stream_and_group_loss_without_acknowledgements()
+-> anyhow::Result<()> {
+    use db::ent::{AuditId, OutboxRepublishFilter, OutboxRepublishSelection};
+
+    let mut fixture = Fixture::new(true).await?;
+    fixture.config.archive = None;
+    let mut replica = Replica::default();
+    for _ in 0..4 {
+        fixture.event().await?;
+    }
+    assert_eq!(fixture.cycle(&mut replica).await?, Some(4));
+    let original = fixture.raw().await?;
+    fixture.delete(&fixture.config.stream).await?;
+    let selection = OutboxRepublishSelection::EventIds(
+        original
+            .iter()
+            .map(|(_, payload)| {
+                let value: Value = serde_json::from_str(payload).unwrap();
+                AuditId::parse(value["event_id"].as_str().unwrap()).unwrap()
+            })
+            .collect(),
+    );
+    let filter = OutboxRepublishFilter::new(selection, vec![])?;
+    assert_eq!(
+        fixture
+            .svc
+            .republish_outbox_events(&filter, true)
+            .await?
+            .published,
+        4
+    );
+    assert_eq!(
+        fixture
+            .svc
+            .republish_outbox_events(&filter, false)
+            .await?
+            .published,
+        4
+    );
+    fixture.create_archive_group().await?;
+    assert_eq!(fixture.cycle(&mut replica).await?, Some(5));
+    let recovered = fixture.raw().await?;
+    assert_eq!(recovered.len(), 5);
+    for (_, payload) in original {
+        assert_eq!(
+            recovered
+                .iter()
+                .filter(|(_, restored)| *restored == payload)
+                .count(),
+            1
+        );
+        let value: Value = serde_json::from_str(&payload)?;
+        let row = fixture.row(value["event_id"].as_str().unwrap()).await?;
+        assert_eq!(row.payload, payload);
+        assert_eq!(row.status(), OutboxStatus::Published);
+        assert_eq!(row.publish_attempts, 0);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires dedicated AUDIT_RELAY_TEST_DATABASE_URL and AUDIT_RELAY_TEST_REDIS_URL services"]
+async fn manual_republication_of_rejected_event_can_be_archived() -> anyhow::Result<()> {
+    use db::ent::{AuditId, OutboxRepublishFilter, OutboxRepublishSelection};
+
+    let fixture = Fixture::new(false).await?;
+    let mut replica = Replica::default();
+    let id = fixture.event().await?;
+    fixture.cycle(&mut replica).await?;
+    let original = fixture.row(&id).await?;
+    fixture
+        .confirm(&id, "dead_lettered", Some("validation_error"))
+        .await?;
+    fixture.cycle(&mut replica).await?;
+    assert_eq!(fixture.row(&id).await?.status(), OutboxStatus::DeadLettered);
+    let filter = OutboxRepublishFilter::new(
+        OutboxRepublishSelection::EventIds(vec![AuditId::parse(&id)?]),
+        vec![],
+    )?;
+    assert_eq!(
+        fixture
+            .svc
+            .republish_outbox_events(&filter, false)
+            .await?
+            .dead_lettered,
+        1
+    );
+    assert_eq!(fixture.row(&id).await?.status(), OutboxStatus::Pending);
+    fixture.cycle(&mut replica).await?;
+    fixture.confirm(&id, "stored", None).await?;
+    fixture.cycle(&mut replica).await?;
+    let archived = fixture.row(&id).await?;
+    assert_eq!(archived.status(), OutboxStatus::Archived);
+    assert_eq!(archived.payload, original.payload);
+    assert_eq!(archived.seq, original.seq);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires dedicated AUDIT_RELAY_TEST_DATABASE_URL and AUDIT_RELAY_TEST_REDIS_URL services"]
 async fn retention_keeps_unarchived_and_rejected_rows() -> anyhow::Result<()> {
     let fixture = Fixture::new(false).await?;
     let mut replica = Replica::default();

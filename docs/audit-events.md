@@ -228,6 +228,69 @@ times the longest expected outage, multiplied by the row size including indexes.
 Also budget for retained archived rows and accumulated dead-lettered rows.
 Rows awaiting an outcome remain in SQL even after reaching the send limit.
 
+## Recovery after Redis data loss
+
+A missing raw stream, a relay paused with `group_missing`, lost consumer
+positions, or IDs missing during archive reconciliation can signal Redis
+data loss. Confirm the incident against Redis persistence/failover records
+and the archive's durable state. A successful XADD alone is not archival.
+Restore Redis and have the archive recreate every protected raw group from
+`0-0`, never from `$`; recreate other configured groups the same way. The
+relay recreates its own archive acknowledgement group from zero.
+
+With archive acknowledgements enabled, unarchived published rows are resent
+automatically after their deadline, within the attempt and batch limits.
+Manual republication is for remaining cases, such as exhausted attempts or
+an explicitly investigated rejection. With acknowledgements disabled,
+published rows do not return to the queue automatically.
+
+1. Establish the last known safe publication time. Start before it with a
+   margin for in-flight work and uncertainty about when data was lost. Bound
+   the end of the affected interval explicitly. Recovery can use only rows
+   still retained in SQL: check `AUDIT_OUTBOX_RETENTION` and the oldest
+   available rows. Already pruned events require an external backup or a
+   separate archive recovery process.
+2. Preview the retained published rows, then run the same selection without
+   `--dry-run`:
+
+   ```bash
+   stargate audit republish --published-since 2026-12-01T10:00:00Z \
+     --published-until 2026-12-01T12:00:00Z --dry-run
+   stargate audit republish --published-since 2026-12-01T10:00:00Z \
+     --published-until 2026-12-01T12:00:00Z
+   ```
+
+   The window uses the latest publication time, not creation time. By
+   default it selects only `published`, leaving archived and rejected rows
+   alone. The relay sends the original payload and `event_id` again; archive
+   deduplication handles copies already stored. The command records criteria
+   and counts as `audit_outbox.republished` in the same SQL transaction.
+3. Wait for the relay and archive to drain the queue, then export expected
+   IDs and reconcile them with the archive's durable contents:
+
+   ```bash
+   stargate audit export-ids --created-until 2026-12-01T12:00:00Z \
+     --output expected-ids.txt
+   ```
+
+   Export defaults to `published` and `archived`. Its bounds use creation
+   time, so include older events that were queued before the incident but
+   published during it; omit the lower creation bound if that time is
+   uncertain. Neither a never-sent `pending` row nor a rejected
+   `dead_lettered` row belongs in the default loss comparison. Run archive
+   reconciliation with this file. For confirmed missing IDs still retained
+   in SQL, preview `audit republish --ids-file missing-ids.txt --dry-run`,
+   then repeat without `--dry-run` and reconcile again.
+
+A missing `published` ID can still be in transit: recheck after the archive
+has processed its backlog before classifying it as a loss. A missing
+`archived` ID means the archive lost an event it had confirmed. Investigate
+that separately with `audit export-ids --status archived --output archived-ids.txt`,
+recover the archive, and republish the confirmed missing IDs when appropriate.
+An ID selection includes archived and dead-lettered rows by default, while
+pending rows never change. Use explicit `--status` filters to narrow it.
+For all options, see [Audit CLI](cli.md#recover-audit-delivery-and-export-event-ids).
+
 ## Diagnostics and retention
 
 `/admin/health` exposes cached cluster-only `audit` diagnostics: `relay`

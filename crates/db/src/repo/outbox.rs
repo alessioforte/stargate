@@ -1,6 +1,7 @@
 mod acknowledgements;
 #[cfg(test)]
 mod archive_tests;
+mod recovery;
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
