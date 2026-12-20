@@ -31,6 +31,14 @@ pub struct AuditStatus {
     pub stream_length: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oldest_unconfirmed_age_secs: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unarchived_events: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oldest_unarchived_age_secs: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dead_lettered_events: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exhausted_events: Option<u64>,
     pub updated_at: String,
 }
 impl Default for AuditStatus {
@@ -42,6 +50,10 @@ impl Default for AuditStatus {
             oldest_pending_age_secs: 0.0,
             stream_length: None,
             oldest_unconfirmed_age_secs: None,
+            unarchived_events: None,
+            oldest_unarchived_age_secs: None,
+            dead_lettered_events: None,
+            exhausted_events: None,
             updated_at: jiff::Timestamp::now().to_string(),
         }
     }

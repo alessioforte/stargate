@@ -41,6 +41,7 @@ export default function AdminHomePage() {
   const t = useTranslations();
   const {
     adminHealth,
+    adminStatus,
     adminMe,
     adminOverview,
     getAdminHealth,
@@ -65,6 +66,24 @@ export default function AdminHomePage() {
 
   const overview = adminOverview.data;
   const health = adminHealth.data;
+  const healthUnknown = adminStatus?.status === "unknown";
+  const audit = healthUnknown ? undefined : health?.audit;
+  const healthNotice = (
+    <Alert
+      color="orange"
+      title={t("shell.statusUnknown")}
+      m="var(--app-panel-padding)"
+    >
+      {t("healthUnavailable")}
+      {health && (
+        <Text>
+          {t("lastSuccessfulHealthCheck", {
+            at: formatDate(health.checkedAt, null, language),
+          })}
+        </Text>
+      )}
+    </Alert>
+  );
   const loadingOverview = !overview && !adminOverview.isError();
   const recentActivity = outboxEvents.data?.data ?? [];
   const loadingActivity = !outboxEvents.data && !outboxEvents.isError();
@@ -176,6 +195,7 @@ export default function AdminHomePage() {
         <Panel
           title={t("systemHealth")}
           actions={
+            !healthUnknown &&
             health && (
               <Badge color={health.status === "healthy" ? "teal" : "red"}>
                 {health.status}
@@ -183,7 +203,9 @@ export default function AdminHomePage() {
             )
           }
         >
-          {adminHealth.isError() && !health ? (
+          {healthUnknown ? (
+            healthNotice
+          ) : adminHealth.isError() && !health ? (
             <Alert color="red" m="var(--app-panel-padding)">
               {adminHealth.message}
             </Alert>
@@ -224,14 +246,14 @@ export default function AdminHomePage() {
         >
           {overview ? (
             <div className={classes.rows}>
-              {health?.audit && (
+              {audit && (
                 <StatusRow
                   label={t("status")}
-                  status={t(`auditDelivery.states.${health.audit.relay}`)}
-                  color={auditRelayColor[health.audit.relay]}
+                  status={t(`auditDelivery.states.${audit.relay}`)}
+                  color={auditRelayColor[audit.relay]}
                   detail={
-                    health.audit.pauseReason
-                      ? t(`auditDelivery.reasons.${health.audit.pauseReason}`)
+                    audit.pauseReason
+                      ? t(`auditDelivery.reasons.${audit.pauseReason}`)
                       : undefined
                   }
                 />
@@ -244,20 +266,47 @@ export default function AdminHomePage() {
                   {formatDate(overview.audit.oldestPendingAt, null, language)}
                 </DetailRow>
               )}
-              {health?.audit && (
+              {healthUnknown && healthNotice}
+              {audit?.unarchivedEvents !== undefined && (
+                <DetailRow label={t("auditDelivery.unarchived")}>
+                  {audit.unarchivedEvents.toLocaleString()}
+                </DetailRow>
+              )}
+              {audit?.oldestUnarchivedAgeSecs !== undefined && (
+                <DetailRow label={t("auditDelivery.oldestUnarchived")}>
+                  {t("auditDelivery.age", {
+                    age: audit.oldestUnarchivedAgeSecs.toFixed(1),
+                  })}
+                </DetailRow>
+              )}
+              {audit?.deadLetteredEvents !== undefined && (
+                <DetailRow label={t("outboxStatuses.dead_lettered")}>
+                  <Badge color={audit.deadLetteredEvents > 0 ? "red" : "gray"}>
+                    {audit.deadLetteredEvents.toLocaleString()}
+                  </Badge>
+                </DetailRow>
+              )}
+              {audit?.exhaustedEvents !== undefined && (
+                <DetailRow label={t("auditDelivery.exhausted")}>
+                  <Badge color={audit.exhaustedEvents > 0 ? "orange" : "gray"}>
+                    {audit.exhaustedEvents.toLocaleString()}
+                  </Badge>
+                </DetailRow>
+              )}
+              {audit && (
                 <div className={classes.footnote}>
                   {[
                     t("auditDelivery.pending", {
-                      count: health.audit.pendingEvents,
-                      age: health.audit.oldestPendingAgeSecs.toFixed(1),
+                      count: audit.pendingEvents,
+                      age: audit.oldestPendingAgeSecs.toFixed(1),
                     }),
-                    health.audit.streamLength !== undefined &&
+                    audit.streamLength !== undefined &&
                       t("auditDelivery.stream", {
-                        count: health.audit.streamLength,
+                        count: audit.streamLength,
                       }),
-                    health.audit.oldestUnconfirmedAgeSecs !== undefined &&
+                    audit.oldestUnconfirmedAgeSecs !== undefined &&
                       t("auditDelivery.unconfirmed", {
-                        age: health.audit.oldestUnconfirmedAgeSecs.toFixed(1),
+                        age: audit.oldestUnconfirmedAgeSecs.toFixed(1),
                       }),
                   ]
                     .filter(Boolean)

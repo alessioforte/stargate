@@ -297,6 +297,7 @@ pub(super) struct ArchiveCycle {
     reader: AcknowledgementReader,
     last_republish: Option<Instant>,
     boundary: DelayedBoundary,
+    pub(super) diagnostics: super::diagnostics::ArchiveDiagnostics,
 }
 
 #[derive(Default)]
@@ -333,6 +334,9 @@ pub(super) async fn relay_checked_once(
     state: &mut AuditStatus,
     archive: &mut ArchiveCycle,
 ) -> anyhow::Result<Option<usize>> {
+    if let Err(error) = archive.diagnostics.refresh(svc, config, state).await {
+        tracing::warn!(%error, "Audit archive diagnostics could not be refreshed");
+    }
     let observed_at = (config.archive.is_some() && !config.groups.is_empty()).then(Timestamp::now);
     let check = check_stream(store, config, state).await;
     let caught_up = if let Some(settings) = &config.archive {
@@ -397,6 +401,7 @@ pub(super) async fn relay_checked_once(
                 )
                 .await?;
             let count = publish(claim, store, &config.stream, maxlen, policy).await?;
+            telemetry::record_audit_republished(count);
             if count > 0 {
                 tracing::debug!(count, "Audit outbox rows republished");
             }

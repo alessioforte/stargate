@@ -37,8 +37,8 @@ Event version 1 has the following fields. Optional values are explicit JSON
 
 Allowed `actor.type` values are `admin`, `admin_key`, `anonymous`, `api_key`,
 `external_identity`, `service`, `system` and `user`. Resource types are
-`admin_key`, `api_key`, `config_document`, `credential`, `oauth_client`,
-`oauth_consent`, `organization`, `organization_membership`, `service_account`,
+`admin_key`, `api_key`, `audit_outbox`, `config_document`, `credential`,
+`oauth_client`, `oauth_consent`, `organization`, `organization_membership`, `service_account`,
 `super_admin`, `user` and `user_invitation`. Administrative events use
 `control_plane`; `user_invitation.completed` is written in application scope by the
 anonymous invited person. Invitation events are `user_invitation.created`,
@@ -52,6 +52,14 @@ invitation for the same canonical email and emits `user_invitation.revoked`
 with metadata `reason: user_created` in the same transaction. The revocation
 uses the actor and scope of `user.created`. Deleting an organization removes
 its invitations through the SQL cascade without individual invitation events.
+
+Manual recovery emits `audit_outbox.republished` with resource type
+`audit_outbox`, resource ID `outbox_events`, operation `update`, system actor
+and `control_plane` scope. Its metadata contains `selection` (a publication
+window, or only `event_id_count` for an ID selection), `statuses`, total `count`
+and original-state `counts`. It includes neither event ID lists nor payloads;
+`before` and `after` are null. Dry runs and zero affected rows emit no event.
+See [Audit CLI](cli.md#recover-audit-delivery-and-export-event-ids).
 
 Login/logout do not produce audit events. Secrets and full configuration
 contents are excluded from producer snapshots. Saving a user's own language emits
@@ -300,7 +308,31 @@ For all options, see [Audit CLI](cli.md#recover-audit-delivery-and-export-event-
 `oldestUnconfirmedAgeSecs`, plus `updatedAt`. Absent stream measurements mean
 not yet known, not zero. Disabling the relay leaves its diagnostics disabled
 without background queries. Audit backlog does not change readiness or the
-overall health status. The Console displays the same diagnostics.
+overall health status. The Console displays the same diagnostics. If its most
+recent health request failed, the home shows an unknown state and the last
+successful check time, hides health-derived audit values throughout retries,
+and restores them after a successful check. Overview counts and configured
+sign-in options remain available.
+
+With `AUDIT_ACK_STREAM` enabled, `audit` also includes `unarchivedEvents`,
+`oldestUnarchivedAgeSecs`, `deadLetteredEvents` and `exhaustedEvents` once the
+first SQL sample succeeds. These fields and their gauges are absent when
+acknowledgements are disabled; no archive-backlog query runs in that mode.
+Archive counts run at most once every 30 seconds per replica, including while
+draining a continuous backlog. With a relay interval above 15 seconds, the
+sample interval grows to twice that interval. Existing pending/stream checks
+keep their cadence. A failed sample retains the last successful values and
+logs a warning; the next attempt waits the same interval. `updatedAt` describes
+the relay cache update, not the archive sample's age.
+
+Unarchived means pending or published without an archive outcome. Its oldest
+age starts at `created_at`, and is zero for an empty backlog. Dead-lettered
+rows count separately; they contribute neither backlog nor age. Exhausted
+rows are published without an outcome and have reached
+`AUDIT_PUBLISH_MAX_ATTEMPTS`; they need manual recovery. Enabling
+acknowledgements for retained published history can immediately trigger the
+oldest-unarchived alert until acknowledgements arrive. Investigate archive
+lag before classifying that initial signal as fresh delivery loss.
 
 Observable OTLP gauges:
 
@@ -308,6 +340,10 @@ Observable OTLP gauges:
 | --- | --- |
 | `stargate.audit.outbox.pending` | Events |
 | `stargate.audit.outbox.oldest_pending_age` | Seconds |
+| `stargate.audit.outbox.unarchived` | Events, acknowledgements enabled only |
+| `stargate.audit.outbox.oldest_unarchived_age` | Seconds, acknowledgements enabled only |
+| `stargate.audit.outbox.dead_lettered` | Events, acknowledgements enabled only |
+| `stargate.audit.outbox.attempts_exhausted` | Events, acknowledgements enabled only |
 | `stargate.audit.stream.length` | Entries |
 | `stargate.audit.stream.oldest_unconfirmed_age` | Seconds |
 | `stargate.audit.relay.paused` | 0/1, bounded `stargate.reason` label |
@@ -318,7 +354,14 @@ with **max**, never sum. Stream gauges also describe the shared stream.
 groups. Pause logs occur on entry and recovery. Redis/SQL command errors set
 `failing` and use retry backoff. Existing relay records/duration/errors metrics
 remain available. `stargate.audit.outbox.pruned` counts deleted rows per replica;
-its increments can be summed.
+its increments can be summed. `stargate.audit.relay.republished` counts automatic
+republications only after their SQL commit. `stargate.audit.relay.acknowledgements`
+counts reader work with fixed `stargate.outcome` values: `updated`,
+`already_final`, `unknown_event`, `unknown_version`, `invalid`, `sql_error`,
+and `deleted` (pending entries Redis trimmed before recovery). SQL failures
+and redelivery can count the same acknowledgement more than once; these are
+work counters, not unique archived-event totals. No archive reason becomes a
+metric attribute. See [Monitoring](monitoring.md) for alerts and response.
 
 Cluster defaults to `AUDIT_OUTBOX_RETENTION=30d`; a tools-format duration
 (`ns`, `us`, `ms`, `s`, `m`, `h`, `d`, `w`) or `none` is accepted. At most every

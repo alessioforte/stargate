@@ -89,6 +89,10 @@ export interface AuditStatus {
   oldestPendingAgeSecs: number;
   streamLength?: number;
   oldestUnconfirmedAgeSecs?: number;
+  unarchivedEvents?: number;
+  oldestUnarchivedAgeSecs?: number;
+  deadLetteredEvents?: number;
+  exhaustedEvents?: number;
   updatedAt: string;
 }
 
