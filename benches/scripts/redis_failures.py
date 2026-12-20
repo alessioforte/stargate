@@ -1798,7 +1798,8 @@ def scenario_cluster(ctx, name, fault, heal, topology=RedisCluster):
         status, headers, _, _ = request(server.url("/bench/public"), client_ip=isolated_ip)
         require(status == 200 and headers.get("x-quota-remaining") == "9999"
                 and headers.get("x-ratelimit-remaining") == "9999",
-                "recovery did not charge the rate and quota buckets exactly once")
+                "recovery did not charge the rate and quota buckets exactly once: "
+                f"status {status}, headers {headers}")
         require(request(server.url("/account/profile"), token=kept)[0] == 200,
                 "a replicated session was lost in the promotion")
         require(request(server.url("/account/profile"), token=revoked)[0] == 401,
