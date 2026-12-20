@@ -710,6 +710,8 @@ async fn archive_diagnostics_count_states_and_sample_independently_of_drain() ->
         age >= 0.05 && (age - expected_age).abs() < 0.25,
         "unexpected age {age}"
     );
+    replica.archive.diagnostics.last_sample =
+        Some(std::time::Instant::now() - Duration::from_secs(29));
     let sampled = replica.archive.diagnostics.last_sample;
     for _ in 0..5 {
         fixture.event().await?;
