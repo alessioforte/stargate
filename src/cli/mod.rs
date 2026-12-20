@@ -1,3 +1,4 @@
+mod audit;
 mod config;
 mod internal_context;
 mod jwt;
@@ -19,6 +20,8 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     Admin(AdminArgs),
+    /// Recover audit delivery and export event IDs for reconciliation.
+    Audit(audit::AuditArgs),
     /// List versions, export or import database-backed configuration documents.
     Config(config::ConfigArgs),
     /// Manage the database schema.
@@ -118,6 +121,7 @@ pub async fn run_cli_command(command: Command) -> io::Result<()> {
             AdminCommand::Bootstrap(args) => run_bootstrap(args).await,
         },
         Command::Config(args) => config::run(args).await,
+        Command::Audit(args) => audit::run(args).await,
         Command::Db(args) => match args.command {
             DbCommand::Migrate => {
                 crate::srv::profile::validate_runtime_profile()?;

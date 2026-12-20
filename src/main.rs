@@ -41,8 +41,8 @@ pub async fn run() -> std::io::Result<()> {
 
     let cli = cli::parse();
     if let Some(command) = cli.command {
-        // Configuration command output is data; tracing and banners must not enter stdout.
-        if matches!(&command, cli::Command::Config(_)) {
+        // Data-oriented commands must keep tracing and banners out of stdout.
+        if matches!(&command, cli::Command::Config(_) | cli::Command::Audit(_)) {
             return cli::run_cli_command(command).await;
         }
         println!("{}", banner::LOGO);

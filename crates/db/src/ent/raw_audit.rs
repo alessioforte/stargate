@@ -34,6 +34,7 @@ const ALLOWED_ACTOR_TYPES: &[&str] = &[
 const ALLOWED_RESOURCE_TYPES: &[&str] = &[
     "admin_key",
     "api_key",
+    "audit_outbox",
     "config_document",
     "credential",
     "oauth_client",
@@ -55,6 +56,7 @@ const ALLOWED_ACTIONS: &[(&str, &str)] = &[
     ("api_key.deleted", "delete"),
     ("api_key.revoked", "update"),
     ("api_key.updated", "update"),
+    ("audit_outbox.republished", "update"),
     ("config_document.created", "create"),
     ("config_document.updated", "update"),
     ("credential.password_changed", "update"),

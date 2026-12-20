@@ -1533,6 +1533,15 @@ cargo run --features edge -- config export --kind policies --output policies-bac
 cargo run --features edge -- config import --kind gateway --file gateway.yaml
 cargo run --features edge -- config import --kind policies --file policies
 
+# Recover retained audit events after a delivery loss (cluster only)
+cargo run --features cluster -- audit republish \
+  --published-since 2026-12-01T10:00:00Z --published-until 2026-12-01T12:00:00Z --dry-run
+cargo run --features cluster -- audit republish --ids-file missing-ids.txt
+
+# Export reconciliation IDs, one per line (both profiles; published + archived by default)
+cargo run --features cluster -- audit export-ids --output expected-ids.txt
+cargo run --features cluster -- audit export-ids --status archived --output archived-ids.txt
+
 # Next JWT signing key in .stargate/jwks/keys/<kid>/;
 # --id-token creates the RS256 key for JWT_ID_TOKEN_KID
 cargo run --features edge -- jwt generate-key --kid stargate-2026-11
@@ -1555,6 +1564,15 @@ atomic `cli_import` system audit event for changed content. Runtime replicas do 
 preparation before activation. The Helm ConfigMap is a seed by default; cluster-only
 `gatewayConfig.importOnUpgrade` imports both documents on install/upgrade and replaces
 Console edits. Edge imports use `kubectl exec` in the existing pod. Docs: `docs/cli.md`.
+
+Audit commands also keep stdout free of banners/logs. `audit republish` selects
+by latest publication window or validated IDs, always skips pending rows, and
+resets delivery state with an atomic `audit_outbox.republished` system event
+(criteria/counts, no ID list); `--dry-run` only counts. Edge rejects republication.
+`audit export-ids` reads creation windows and repeatable status filters in sequence
+pages of 1,000, without payloads. Dates are RFC 3339; lower bounds include the
+instant and upper bounds exclude it. See `docs/cli.md` and the recovery section
+of `docs/audit-events.md`.
 
 ## API Overview
 
