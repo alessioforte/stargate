@@ -8,12 +8,10 @@ use crate::ent::{AuditId, OutboxExportFilter, OutboxStatus, OutboxTimeWindow};
 fn push_statuses(query: &mut QueryBuilder<Db>, statuses: &[OutboxStatus]) {
     query.push(" AND (FALSE");
     for status in statuses {
-        query.push(match status {
-            OutboxStatus::Pending => " OR (published_at IS NULL AND ack_outcome IS NULL)",
-            OutboxStatus::Published => " OR (published_at IS NOT NULL AND ack_outcome IS NULL)",
-            OutboxStatus::Archived => " OR ack_outcome IN ('stored', 'duplicate')",
-            OutboxStatus::DeadLettered => " OR ack_outcome = 'dead_lettered'",
-        });
+        query
+            .push(" OR (")
+            .push(super::status_condition(*status))
+            .push(")");
     }
     query.push(")");
 }
@@ -73,12 +71,14 @@ mod postgres {
     use crate::ent::{OutboxRepublishFilter, OutboxRepublishSelection, OutboxStatusCounts};
 
     pub(super) fn push_selection(query: &mut QueryBuilder<Db>, filter: &OutboxRepublishFilter) {
-        query.push(
-            "SELECT seq, CASE WHEN ack_outcome IN ('stored', 'duplicate') THEN 'archived'
-             WHEN ack_outcome = 'dead_lettered' THEN 'dead_lettered'
-             ELSE 'published' END AS status FROM outbox_events
-             WHERE NOT (published_at IS NULL AND ack_outcome IS NULL)",
-        );
+        query
+            .push("SELECT seq, CASE WHEN (")
+            .push(super::super::status_condition(OutboxStatus::Archived))
+            .push(") THEN 'archived' WHEN (")
+            .push(super::super::status_condition(OutboxStatus::DeadLettered))
+            .push(") THEN 'dead_lettered' ELSE 'published' END AS status FROM outbox_events WHERE NOT (")
+            .push(super::super::status_condition(OutboxStatus::Pending))
+            .push(")");
         match filter.selection() {
             OutboxRepublishSelection::PublishedWindow(window) => {
                 push_window(query, "published_at", *window);
