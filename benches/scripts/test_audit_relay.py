@@ -17,6 +17,7 @@ HEALTH_TEST = "api::admin::health::tests::health_includes_cached_audit_without_c
 EXPECTED_TESTS = {
     HEALTH_TEST,
     "aud::archive_tests::acknowledgement_errors_and_pauses_keep_republication_closed",
+    "aud::archive_tests::acknowledgements_read_before_a_sql_failure_apply_on_the_next_cycle",
     "aud::archive_tests::concurrent_relays_drain_archive_backlog_without_resending",
     "aud::archive_tests::disabled_acknowledgements_keep_the_legacy_publication",
     "aud::archive_tests::outcomes_and_lost_acknowledgements",
