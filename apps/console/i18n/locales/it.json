@@ -542,7 +542,31 @@
   "eventId": "ID evento",
   "operationId": "ID operazione",
   "seq": "Seq",
-  "publishedAt": "Pubblicato il",
+  "publishedAt": "Ultimo invio",
+  "publishAttempts": "Invii",
+  "nextPublishAt": "Prossimo invio",
+  "archiveOutcome": "Esito dell'archivio",
+  "archiveReason": "Motivo dello scarto",
+  "acknowledgedAt": "Esito ricevuto il",
+  "outboxStatuses": {
+    "pending": "In attesa",
+    "published": "Pubblicato",
+    "archived": "Archiviato",
+    "dead_lettered": "Scartato"
+  },
+  "archiveOutcomes": {
+    "stored": "Salvato",
+    "duplicate": "Già archiviato",
+    "dead_lettered": "Scartato"
+  },
+  "archiveReasons": {
+    "invalid_payload": "Payload non valido",
+    "validation_error": "Errore di validazione",
+    "canonicalization_error": "Errore di canonicalizzazione",
+    "scope_resolution_error": "Errore nella risoluzione dell'ambito",
+    "hash_conflict": "Stesso ID archiviato con contenuto diverso",
+    "max_deliveries_exceeded": "Limite di consegne raggiunto"
+  },
   "payload": "Payload",
   "language": "Lingua",
   "revisionConflictTitle": "È disponibile una versione più recente",

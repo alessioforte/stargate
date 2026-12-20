@@ -680,7 +680,13 @@ export interface UserAttrsRequest {
   attrs: JsonValue;
 }
 
-export type OutboxEventStatus = "pending" | "published";
+export type OutboxEventStatus =
+  | "pending"
+  | "published"
+  | "archived"
+  | "dead_lettered";
+
+export type ArchiveOutcome = "stored" | "duplicate" | "dead_lettered";
 
 export interface OutboxEvent {
   eventId: string;
@@ -689,7 +695,14 @@ export interface OutboxEvent {
   operationId: string | null;
   status: OutboxEventStatus;
   createdAt: string;
+  /** Latest send to the raw stream. */
   publishedAt: string | null;
+  publishAttempts?: number;
+  nextPublishAt?: string;
+  archiveOutcome?: ArchiveOutcome;
+  /** Rejection code as received, possibly one this Console does not know. */
+  archiveReason?: string;
+  acknowledgedAt?: string;
 }
 
 export interface ListOutboxEventsQuery extends PaginationQuery {

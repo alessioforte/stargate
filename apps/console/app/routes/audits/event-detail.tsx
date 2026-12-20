@@ -1,9 +1,10 @@
-import { Badge, Code, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Code, SimpleGrid, Stack, Text } from "@mantine/core";
 import { EntityPanel, CodeBox } from "@/components";
 import type { EntityPanelTab } from "@/components";
 import { useTranslations } from "@/i18n";
 import type { OutboxEvent } from "@/services/types";
 import { formatDate } from "@/lib/format-date";
+import OutboxStatusBadge from "./status-badge";
 
 interface Props {
   event: OutboxEvent | null;
@@ -39,6 +40,11 @@ const OutboxEventDetail: React.FC<Props> = ({
   const t = useTranslations();
   const date = (value?: string | null) =>
     value ? formatDate(value, null, language) : "—";
+  // A newer archive can report codes without a translation: those show only as received.
+  const reason = event?.archiveReason;
+  const reasonKey = `archiveReasons.${reason}`;
+  const reasonLabel =
+    reason && t(reasonKey) !== reasonKey ? t(reasonKey) : null;
 
   const tabs: EntityPanelTab[] | undefined = event
     ? [
@@ -57,11 +63,7 @@ const OutboxEventDetail: React.FC<Props> = ({
               )}
               <SimpleGrid cols={2} spacing="sm">
                 <Field label={t("status")}>
-                  <Badge
-                    color={event.status === "published" ? "teal" : "yellow"}
-                  >
-                    {event.status}
-                  </Badge>
+                  <OutboxStatusBadge status={event.status} />
                 </Field>
                 <Field label={t("seq")}>
                   <Text fw={500}>{event.seq}</Text>
@@ -72,7 +74,33 @@ const OutboxEventDetail: React.FC<Props> = ({
                 <Field label={t("publishedAt")}>
                   <Text>{date(event.publishedAt)}</Text>
                 </Field>
+                {event.publishAttempts !== undefined && (
+                  <Field label={t("publishAttempts")}>
+                    <Text>{event.publishAttempts}</Text>
+                  </Field>
+                )}
+                {event.nextPublishAt && (
+                  <Field label={t("nextPublishAt")}>
+                    <Text>{date(event.nextPublishAt)}</Text>
+                  </Field>
+                )}
+                {event.archiveOutcome && (
+                  <Field label={t("archiveOutcome")}>
+                    <Text>{t(`archiveOutcomes.${event.archiveOutcome}`)}</Text>
+                  </Field>
+                )}
+                {event.acknowledgedAt && (
+                  <Field label={t("acknowledgedAt")}>
+                    <Text>{date(event.acknowledgedAt)}</Text>
+                  </Field>
+                )}
               </SimpleGrid>
+              {event.archiveReason && (
+                <Field label={t("archiveReason")}>
+                  {reasonLabel && <Text>{reasonLabel}</Text>}
+                  <Code>{event.archiveReason}</Code>
+                </Field>
+              )}
             </Stack>
           ),
         },

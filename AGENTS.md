@@ -602,10 +602,13 @@ shorter. The archive must create and recreate its raw group from `0-0`. Deploy
 an archive writing acknowledgements, upgrade all replicas, then enable them.
 The outbox stores the archive outcome, reason, time, publication attempts and
 next deadline. Row states are derived as `pending`, `published`, `archived` or
-`dead_lettered`. The admin API still exposes its two existing delivery states.
+`dead_lettered`; the admin API filters by all four and reports the outcome, reason,
+acknowledgement time, attempts and next deadline only when they are present.
 The local live suite is `python3 benches/scripts/test_audit_relay.py`.
 
 Super-admins read delivery state via `GET /admin/outbox-events[/{event_id}]` (read-only).
+On PostgreSQL the `CHAR(26)` ID filters bind `bpchar` (`backend::CHAR_CAST`) to stay on
+their indexes; `char(26)` would truncate a longer value into a match.
 
 ### Durable store cleanup
 
