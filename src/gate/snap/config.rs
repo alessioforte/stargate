@@ -2,6 +2,7 @@ use crate::ctx::sign;
 use crate::data::db;
 use crate::err::{ErrorCode, ErrorResponse};
 use crate::gate::transport::{self, PreparedTransports, TransportPreparationError};
+use crate::obs::telemetry::{self, ConfigReloadOutcome};
 use ::db::ent::{ConfigDocument, ConfigKind, ConfigSaveOutcome, ConfigSource, TrustedAuditContext};
 use gate::cfg::{Config, RuntimeConfig};
 use std::{env, sync::Arc};
@@ -31,17 +32,17 @@ pub(crate) enum GatewayPreparationError {
 }
 
 impl GatewayPreparationError {
-    pub(super) fn reload_outcome(&self) -> &'static str {
+    pub(super) fn reload_outcome(&self) -> ConfigReloadOutcome {
         match self {
             Self::Config(_)
             | Self::Core(_)
             | Self::Serialization(_)
             | Self::VersionExhausted
             | Self::ActivationTask(_)
-            | Self::BudgetChange => "error",
-            Self::QuotaActivation(_) => "quota_activation_error",
-            Self::InternalContext(_) => "internal_context_error",
-            Self::Transport(_) => "transport_error",
+            | Self::BudgetChange => ConfigReloadOutcome::Error,
+            Self::QuotaActivation(_) => ConfigReloadOutcome::QuotaActivationError,
+            Self::InternalContext(_) => ConfigReloadOutcome::InternalContextError,
+            Self::Transport(_) => ConfigReloadOutcome::TransportError,
         }
     }
 }
@@ -196,7 +197,7 @@ pub(crate) async fn save_gateway_config(
             gate.publish_document(activation, document.version)
                 .await
                 .map_err(ErrorResponse::internal)?;
-            crate::obs::telemetry::record_config_reload("gateway_config", "success");
+            telemetry::record_config_reload(ConfigKind::Gateway, ConfigReloadOutcome::Success);
             ConfigActivation::Applied
         }
         None => ConfigActivation::RestartRequired,
@@ -221,7 +222,7 @@ pub(crate) async fn save_gateway_config(
 }
 
 fn invalid_config(error: GatewayPreparationError) -> ErrorResponse {
-    crate::obs::telemetry::record_config_reload("gateway_config", error.reload_outcome());
+    telemetry::record_config_reload(ConfigKind::Gateway, error.reload_outcome());
     ErrorResponse::new(ErrorCode::ConfigurationInvalid).with_message(error.to_string())
 }
 

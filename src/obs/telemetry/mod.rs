@@ -101,6 +101,7 @@ pub fn init() -> TelemetryGuard {
                 .with_resource(resource.clone())
                 .build();
             global::set_meter_provider(provider.clone());
+            metrics::initialize_alert_counters();
             Some(provider)
         }
         Err(error) => {
@@ -178,9 +179,11 @@ fn resource() -> Resource {
         .build()
 }
 
-pub(crate) use metrics::StorePath;
 #[cfg(all(feature = "postgres", feature = "redis"))]
-pub use metrics::record_audit_relay_batch;
+pub(crate) use metrics::{AuditRelayOutcome, initialize_audit_counters, record_audit_relay_batch};
+pub(crate) use metrics::{
+    ConfigReloadOutcome, GatewayRejection, StorePath, limit_store_error_outcome,
+};
 pub use metrics::{
     record_config_reload, record_gateway_failover, record_gateway_grpc_response,
     record_gateway_mirror, record_gateway_policy, record_gateway_rejection,

@@ -165,7 +165,7 @@ custom gateway transfer durations cover long-lived body/WebSocket lifetimes.
 | `stargate.store.redis.replication_timeouts` | C / writes | `stargate.outcome=error\|warn` | Critical writes whose `WAIT` reply fell short of the required replica count |
 | `stargate.store.redis.commands` | C / commands | `stargate.path=anonymous`, `api_key`, `session`, `oauth`, `rate_limit`, `quota` | Redis commands issued while handling gateway requests, per replica |
 | `stargate.store.redis.commands_per_request` | H / commands | Same as store commands | Redis commands one gateway request issued, one observation per path it exercised |
-| `stargate.config.reloads` | C / activations | `stargate.config_kind=gateway_config` or `policies`; `stargate.outcome=success`, `error`, `transport_error`, `internal_context_error` | Activation outcomes |
+| `stargate.config.reloads` | C / activations | `stargate.config_kind=gateway_config` or `policies`; `stargate.outcome=success`, `error`, `transport_error`, `internal_context_error`, `quota_activation_error` | Activation outcomes |
 | `stargate.iam.password_hashing.active` | G / jobs | none | Argon2 jobs executing on the blocking pool |
 | `stargate.iam.password_hashing.rejections` | C / rejections | `stargate.operation=verify`, `hash`, `history`, `rehash_skipped` | Foreground admission timeouts or immediately skipped background upgrades |
 | `stargate.db.pool.connections` | G / connections | `stargate.state=idle` or `in_use` | Actual initialized SQL pool sample |
@@ -231,6 +231,13 @@ The oldest-unarchived age includes retained history when acknowledgements are
 first enabled and may alert immediately until that history is acknowledged.
 See [Audit diagnostics](audit-events.md#diagnostics-and-retention) for exact
 state definitions and cache behavior. These signals do not gate readiness.
+
+The `stargate.limits.store_errors`, `stargate.config.reloads`,
+`stargate.gateway.rejections`, `stargate.iam.password_hashing.rejections`,
+`stargate.audit.relay.errors` and `stargate.audit.relay.acknowledgements` counters
+exist at zero from startup for every documented attribute combination, with
+relay series present only when the relay is enabled and acknowledgement series
+only when archive acknowledgements are also enabled.
 
 ## Alert catalog
 

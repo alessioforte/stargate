@@ -10,6 +10,27 @@ use std::{
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+#[derive(Clone, Copy)]
+pub(super) enum Operation {
+    Verify,
+    Hash,
+    History,
+    RehashSkipped,
+}
+
+impl Operation {
+    const ALL: [Self; 4] = [Self::Verify, Self::Hash, Self::History, Self::RehashSkipped];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Verify => "verify",
+            Self::Hash => "hash",
+            Self::History => "history",
+            Self::RehashSkipped => "rehash_skipped",
+        }
+    }
+}
+
 const WAIT: Duration = Duration::from_secs(5);
 static BUDGET: LazyLock<Arc<Budget>> = LazyLock::new(|| {
     let default = std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
@@ -39,25 +60,32 @@ impl Budget {
             .with_description("Password hashing jobs executing on the blocking pool")
             .with_callback(move |observer| observer.observe(observed.load(Ordering::Relaxed), &[]))
             .build();
+        let rejections = meter
+            .u64_counter("stargate.iam.password_hashing.rejections")
+            .with_description("Password hashing admission timeouts and skipped background rehashes")
+            .build();
+        for operation in Operation::ALL {
+            rejections.add(
+                0,
+                &[KeyValue::new("stargate.operation", operation.as_str())],
+            );
+        }
         Self {
             semaphore: Arc::new(Semaphore::new(concurrency)),
             active,
-            rejections: meter
-                .u64_counter("stargate.iam.password_hashing.rejections")
-                .with_description(
-                    "Password hashing admission timeouts and skipped background rehashes",
-                )
-                .build(),
+            rejections,
             wait,
         }
     }
-    fn rejected(&self, operation: &'static str) {
-        self.rejections
-            .add(1, &[KeyValue::new("stargate.operation", operation)]);
+    fn rejected(&self, operation: Operation) {
+        self.rejections.add(
+            1,
+            &[KeyValue::new("stargate.operation", operation.as_str())],
+        );
     }
     pub(super) async fn run<T: Send + 'static>(
         &self,
-        operation: &'static str,
+        operation: Operation,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, HashError> {
         let permit = tokio::time::timeout(self.wait, self.semaphore.clone().acquire_owned())
@@ -74,7 +102,7 @@ impl Budget {
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Result<Option<T>, HashError> {
         let Ok(permit) = self.semaphore.clone().try_acquire_owned() else {
-            self.rejected("rehash_skipped");
+            self.rejected(Operation::RehashSkipped);
             return Ok(None);
         };
         self.execute(permit, work).await.map(Some)
@@ -133,7 +161,7 @@ mod tests {
         assert_eq!(budget.rehash(|| unreachable!()).await.unwrap(), None::<()>);
         assert_eq!(tokio::time::Instant::now(), start);
         assert!(matches!(
-            budget.run("verify", || unreachable!()).await,
+            budget.run(Operation::Verify, || unreachable!()).await,
             Err(HashError::Overloaded)
         ));
         assert_eq!(start.elapsed(), WAIT);
@@ -146,7 +174,7 @@ mod tests {
         let task_budget = budget.clone();
         let request = tokio::spawn(async move {
             task_budget
-                .run("hash", move || {
+                .run(Operation::Hash, move || {
                     started.send(()).unwrap();
                     wait.recv().unwrap();
                 })

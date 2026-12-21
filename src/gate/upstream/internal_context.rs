@@ -100,7 +100,7 @@ impl InternalDispatch {
                 if error == SigningQueueError::Unavailable {
                     return failure;
                 }
-                telemetry::record_gateway_rejection("signing");
+                telemetry::record_gateway_rejection(telemetry::GatewayRejection::Signing);
                 ErrorResponse::new(ErrorCode::GatewayOverloaded)
                     .with_param("phase", "signing")
                     .with_param("reason", reason)
