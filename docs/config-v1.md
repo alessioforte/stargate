@@ -1292,9 +1292,9 @@ Local errors returned before a response wrapper is created have header latency o
 
 `stargate.config.reloads` uses `stargate.config_kind` (`gateway_config`,
 `policies`) and bounded `stargate.outcome` (`success`, `error`,
-`transport_error`, `internal_context_error`). Preparation failures retain the
-current snapshot; repaired TLS files can activate on a later reload. No metric
-label contains a file path, target URL, token, or request ID.
+`transport_error`, `internal_context_error`, `quota_activation_error`). Preparation
+failures retain the current snapshot; repaired TLS files can activate on a later
+reload. No metric label contains a file path, target URL, token, or request ID.
 
 `stargate.gateway.response.disposals` counts completed disposal outcomes;
 `stargate.gateway.response.disposal.bytes` and
