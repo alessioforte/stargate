@@ -71,11 +71,14 @@ profile, and Redis 7.4+ (or Valkey 9.0+) with hash field expiry.
 The `replicated-logout` scenario also requires the Rust toolchain: it compiles
 and runs a test from the `store` crate, completing compilation before starting
 its Redis containers or pausing a replica.
-`--scenarios` selects a subset, `--unsupported-redis-image` changes the fixture
+`--scenarios` selects a subset of the default run or names the
+[audit delivery](#audit-delivery) scenarios, which run only when named.
+`--unsupported-redis-image` changes the fixture
 used for the capability rejection test, and `--output` writes the JSON report.
 Containers are disposable and bind to localhost only. Each scenario stops its Stargate processes and load workers and removes
-its Redis containers, including when an assertion fails. PostgreSQL is shared
-across scenarios and removed when the bench exits. The script exits non-zero
+its Redis containers with their anonymous volumes, including when an assertion
+fails. PostgreSQL is shared across scenarios and removed with its volume when
+the bench exits. The script exits non-zero
 at the first scenario whose behavior does not match.
 
 The project's other Redis suites are `benches/scripts/test_redis_prefix.py`,
@@ -354,3 +357,117 @@ from the first Sentinel announcement, plus `failover_timestamps.revocation_writt
 the existing announcement and write-acceptance timestamps, and the same
 `sentinel_watch` epoch and address samples. These are correctness checks of
 bounded failover behavior, not throughput or p99 comparisons.
+
+## Audit delivery
+
+Four more scenarios check that archive acknowledgements
+([Audit events](audit-events.md#archive-acknowledgements)) keep every audit
+event across a Redis data loss, and that a stopped archive causes no copies.
+They are not part of the default run:
+
+```bash
+cargo build --features cluster
+python3 benches/scripts/redis_failures.py \
+  --redis-image redis:7.4-alpine \
+  --postgres-image postgres:17-alpine \
+  --scenarios audit-empty,audit-cluster-failover,audit-sentinel-failover,audit-archive-stalled
+```
+
+| Scenario | Fault |
+| --- | --- |
+| `audit-empty` | One Redis instance without persistence is stopped and started again empty. |
+| `audit-cluster-failover` | The 3+3 Cluster master that owns the raw stream is killed and its replica is promoted. |
+| `audit-sentinel-failover` | The Sentinel primary is killed and one of its two replicas is promoted. |
+| `audit-archive-stalled` | The archive stops while Redis keeps every entry, a backlog builds up, then the archive resumes. |
+
+The bench runs its own archive. It reads `audit.raw` through the `archive`
+consumer group, which Stargate protects through
+`AUDIT_STREAM_CONSUMER_GROUPS`, and records each `event_id` with the SHA-256 of
+its payload. It writes the acknowledgement to `audit.acks.stargate` before it
+acknowledges the raw entry: `stored` for a new event, `duplicate` for the same
+hash, `dead_lettered` with `hash_conflict` for a different one. A missing group
+is recreated from `0`. Its records stand for the archive's own database, so
+they survive the Redis loss.
+
+Each loss scenario runs twice, on fresh Redis containers and a new Stargate
+process sharing the bench's PostgreSQL: first without acknowledgements, then
+with `AUDIT_ACK_STREAM` set. Three events are archived first. The archive then
+stops, three events are published and replicated, replication is cut, and the
+archive reads them on the primary alone; the promoted replica delivers them
+again. With the archive stopped once more, five events are published that only
+the failing Redis holds. The fault follows: the instance is emptied, or the
+primary is killed while its replicas, paused and disconnected before those five
+events, resume. Three events are created during the fault, then Redis recovers
+and the archive resumes. A failover with intact replication loses nothing,
+which is why the replicas stop replicating first.
+
+Without acknowledgements at least one event must be lost, and only among the
+five in transit; otherwise the fault proved nothing and the scenario fails.
+With acknowledgements every outbox row must reach the `archived` state within
+20 s, every event in transit must have been sent again, and every archived hash
+must equal the SHA-256 of the row's payload. The scenarios shorten the waits to
+seconds: `AUDIT_ACK_TIMEOUT_SECS=2`, `AUDIT_ACK_BACKOFF_MAX_SECS=4` and
+`AUDIT_RELAY_INTERVAL_MS=200`. Because the archive's group is protected, a
+resend also waits for the raw stream boundary's observation delay and clock
+margin, two seconds each with this timeout.
+
+`audit-archive-stalled` runs two Stargate processes sharing PostgreSQL and one
+Redis, as two replicas would, with `AUDIT_STREAM_MAXLEN=1000`,
+`AUDIT_RELAY_BATCH=50` and `AUDIT_REPUBLISH_BATCH=10`. After the first events
+are archived the archive stops, 400 events are created, and one more follows
+about every half second for 12 s, well past the acknowledgement timeout. During
+the stall every event must be published exactly once, both relays must report
+`running`, and the stream must never hold more entries than there are outbox
+rows. Resending the queued events would take the stream to 800 entries, where
+publication pauses. The archive then resumes, reading ten entries at a time
+with a 100 ms pause, so the backlog takes several relay cycles. Every event must
+become archived with a matching hash and a single send, both relays must still
+report `running`, and the archive must receive no copy.
+
+Each audit scenario's report entry adds an `audit` object with one entry per
+variant (`unacknowledged`, `acknowledged`): `created`, `in_transit`,
+`created_during_fault`, `archived`, `lost`, `republished` (sends after the
+first, over all rows), `duplicates` (`duplicate` outcomes written by the
+archive), `fault_seconds` (from the fault until Redis accepts writes) and
+`seconds_to_last_archived` (from the fault until the last event is archived and,
+with acknowledgements, marked in SQL; `null` when events were lost). The stalled
+scenario has only the `acknowledged` entry, which adds `backlog`,
+`max_stream_length` and `stall_seconds` and measures `seconds_to_last_archived`
+from the archive's resumption.
+
+### Measured audit results
+
+On 2026-12-20, three consecutive runs of the four audit scenarios passed on an
+Apple M1 Pro (macOS 27.3) with Docker 29.10.2, using the cluster debug binary.
+The host also ran unrelated containers; the one-minute load at the start of
+the runs was 11.8, 5.9 and 3.3. No run left a container or volume behind.
+Native images were pinned to these index digests:
+
+- Redis: `redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe`.
+- PostgreSQL: `postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325`.
+
+Each loss scenario created 20 outbox rows, including the setup's own events:
+five in transit and three during the fault. The table gives the values of the
+three runs; times are ranges in seconds, measured from the fault.
+
+| Scenario | Lost without acknowledgements | Archived with acknowledgements | Republished | Duplicates | Fault (s) | Last archived (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `audit-empty` | 5 of 20 | 20 of 20 | 5 | 0 | 0.45–0.54 | 5.24–5.34 |
+| `audit-cluster-failover` | 5 of 20 | 20 of 20 | 5 | 3 | 2.21–2.73 | 5.55–7.52 |
+| `audit-sentinel-failover` | 5 of 20 | 20 of 20 | 5 | 3 | 2.30–2.33 | 6.02–6.24 |
+
+Without acknowledgements every event in transit was lost and nothing was sent
+again. With them, each event in transit was sent once more and archived with
+its payload hash; the three duplicates are the events the archive had already
+confirmed on the failed primary, delivered again by the promoted replica.
+
+In `audit-archive-stalled` the stall lasted 12.2–12.8 s and created 427–428
+rows, 400 of them in the backlog. The stream held at most 420–422 entries, no
+row was sent twice and both relays reported `running` throughout. After the
+archive resumed, the last row was archived 5.02–5.16 s later, with no
+duplicate or copy received by the archive.
+
+The relay's live tests (`python3 benches/scripts/test_audit_relay.py`) cover
+the order in which the relay updates SQL before it removes acknowledgements
+from its group with XACK: acknowledgements read before a failed SQL update stay
+pending in the group and mark the rows on the next cycle.

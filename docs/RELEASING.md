@@ -30,6 +30,12 @@ account protection and the affected automation permissions.
      the container builder is pinned by hand.
    - Write `docs/releases/<version>.md`, the operator notes appended to the
      GitHub Release body.
+   - Whoever changed the audit relay (`src/aud/`), its stream commands
+     (`crates/store/src/redis/streams.rs`) or the outbox queries
+     (`crates/db/src/repo/outbox.rs` and `crates/db/src/repo/outbox/`) since the
+     last release runs `python3 benches/scripts/test_audit_relay.py` and the
+     [audit delivery scenarios](redis-failure-bench.md#audit-delivery) locally
+     and confirms they pass. CI runs neither.
 2. Run a dry run on `main`:
    `gh workflow run release.yml --ref main -f dry_run=true`. It uses the workspace
    version, runs the existing edge/cluster CI, builds each architecture on a

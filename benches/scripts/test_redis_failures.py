@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Regression tests for the failover sampling boundaries."""
 
+import hashlib
 import io
+import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import redis_failures as bench
 
@@ -248,6 +250,71 @@ class SentinelRecoveryTest(unittest.TestCase):
         self.assertEqual(bench.SentinelPromotion.reply(reader), [b"127.0.0.1", b"6379"])
         with self.assertRaises(OSError):
             bench.SentinelPromotion.reply(io.BytesIO(b"*2\r\n$9\r\n127.0"))
+
+
+class ArchiveContractTest(unittest.TestCase):
+    EVENT = "01JZ0000000000000000000001"
+
+    def archive(self, route):
+        archive = bench.Archive(route)
+        self.addCleanup(archive.close)
+        return archive
+
+    def test_outcomes_follow_the_recorded_payload_hash(self):
+        route = Mock()
+        archive = self.archive(route)
+        payload = json.dumps({"event_id": self.EVENT, "service": {"name": "stargate"}}).encode()
+        changed = json.dumps({"event_id": self.EVENT, "service": {"name": "stargate"},
+                              "action": "user.updated"}).encode()
+        foreign = json.dumps({"event_id": self.EVENT, "service": {"name": "other"}}).encode()
+        for entry, body in ((b"1-0", payload), (b"2-0", payload), (b"3-0", changed),
+                            (b"4-0", foreign), (b"5-0", b"not json")):
+            archive.deliver(entry, [b"payload", body])
+
+        commands = [args[1] for args, _ in route.call.call_args_list]
+        self.assertEqual(commands, ["XADD", "XACK"] * 3 + ["XACK"] * 2)
+        acknowledgements = [args[7:] for args, _ in route.call.call_args_list if args[1] == "XADD"]
+        fields = ["version", "1", "event_id", self.EVENT, "outcome"]
+        self.assertEqual([list(entry[:-2]) for entry in acknowledgements], [
+            [*fields, "stored"],
+            [*fields, "duplicate"],
+            [*fields, "dead_lettered", "reason", "hash_conflict"],
+        ])
+        for fields in acknowledgements:
+            self.assertEqual(fields[-2], "acked_at")
+            self.assertRegex(fields[-1], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+        self.assertEqual(route.call.call_args_list[-1],
+                         call(bench.AUDIT_STREAM, "XACK", bench.AUDIT_STREAM,
+                              bench.ARCHIVE_GROUP, b"5-0"))
+        self.assertEqual(archive.hash(self.EVENT), hashlib.sha256(payload).hexdigest())
+        self.assertEqual(archive.report(), {
+            "outcomes": {"stored": 1, "duplicate": 1, "hash_conflict": 1, "unaddressed": 2},
+            "copies": 2,
+        })
+
+    def test_a_missing_group_is_created_from_the_start(self):
+        route = Mock()
+        route.call.side_effect = [bench.RedisError("NOGROUP No such key"), b"OK"]
+        self.assertEqual(self.archive(route).read(">"), [])
+        route.call.assert_called_with(bench.AUDIT_STREAM, "XGROUP", "CREATE", bench.AUDIT_STREAM,
+                                      bench.ARCHIVE_GROUP, "0", "MKSTREAM")
+
+    def test_commands_follow_a_moved_reply_and_parse_nested_replies(self):
+        owner = bench.RespConnection.__new__(bench.RespConnection)
+        owner.sock = Mock()
+        owner.reader = io.BytesIO(b"*1\r\n*2\r\n$9\r\naudit.raw\r\n*1\r\n*2\r\n"
+                                  b"$3\r\n1-0\r\n*-1\r\n")
+        seed = Mock()
+        seed.call.side_effect = bench.RedisError("MOVED 1234 127.0.0.1:2002")
+        nodes = {2001: seed, 2002: owner}
+        with patch.object(bench, "RespConnection", side_effect=nodes.__getitem__):
+            route = bench.RedisRoute(lambda: 2001)
+            reply = route.call(bench.AUDIT_STREAM, "XREADGROUP", "STREAMS", bench.AUDIT_STREAM, "0")
+        self.assertEqual(reply, [[b"audit.raw", [[b"1-0", None]]]])
+        self.assertEqual(route.owners, {bench.AUDIT_STREAM: 2002})
+        owner.reader = io.BytesIO(b"-NOGROUP No such key\r\n")
+        with self.assertRaisesRegex(bench.RedisError, "^NOGROUP"):
+            owner.reply()
 
 
 if __name__ == "__main__":

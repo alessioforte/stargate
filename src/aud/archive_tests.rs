@@ -185,6 +185,24 @@ impl Fixture {
             .await?;
         Ok(())
     }
+
+    /// A reachable database without the outbox: every outbox query fails.
+    async fn database_without_outbox(&self) -> anyhow::Result<Service> {
+        let options = std::env::var("AUDIT_RELAY_TEST_DATABASE_URL")?
+            .parse::<db::PgConnectOptions>()?
+            .options([("search_path", "pg_catalog")]);
+        db::service::init_with_options(options).await
+    }
+
+    async fn pending_acknowledgements(&self) -> anyhow::Result<u64> {
+        let settings = self.config.archive.as_ref().unwrap();
+        let groups = self
+            .store
+            .stream_groups(&settings.stream, std::slice::from_ref(&settings.group))
+            .await?
+            .unwrap();
+        Ok(groups[0].pending)
+    }
 }
 
 fn ack(id: &str, outcome: &str, reason: Option<&str>) -> StreamEntry {
@@ -437,6 +455,50 @@ async fn acknowledgement_errors_and_pauses_keep_republication_closed() -> anyhow
     );
     assert_eq!(fixture.row(&new).await?.status(), OutboxStatus::Archived);
     assert_eq!(fixture.row(&due).await?.publish_attempts, 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires dedicated AUDIT_RELAY_TEST_DATABASE_URL and AUDIT_RELAY_TEST_REDIS_URL services"]
+async fn acknowledgements_read_before_a_sql_failure_apply_on_the_next_cycle() -> anyhow::Result<()>
+{
+    let fixture = Fixture::new(false).await?;
+    let mut replica = Replica::default();
+    let stored = fixture.event().await?;
+    let duplicate = fixture.event().await?;
+    assert_eq!(fixture.cycle(&mut replica).await?, Some(2));
+    fixture.confirm(&stored, "stored", None).await?;
+    fixture.confirm(&duplicate, "duplicate", None).await?;
+
+    // The relay reads both acknowledgements, then SQL fails before recording
+    // them. They must stay pending in the group rather than being acknowledged.
+    let unavailable = fixture.database_without_outbox().await?;
+    assert!(
+        relay_checked_once(
+            &unavailable,
+            &fixture.store,
+            &fixture.config,
+            &mut replica.status,
+            &mut replica.archive,
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(fixture.pending_acknowledgements().await?, 2);
+    for id in [&stored, &duplicate] {
+        assert_eq!(fixture.row(id).await?.status(), OutboxStatus::Published);
+    }
+
+    assert_eq!(fixture.cycle(&mut replica).await?, Some(0));
+    assert_eq!(fixture.pending_acknowledgements().await?, 0);
+    assert_eq!(
+        fixture.row(&stored).await?.ack_outcome,
+        Some(ArchiveOutcome::Stored)
+    );
+    assert_eq!(
+        fixture.row(&duplicate).await?.ack_outcome,
+        Some(ArchiveOutcome::Duplicate)
+    );
     Ok(())
 }
 
@@ -731,10 +793,7 @@ async fn archive_diagnostics_count_states_and_sample_independently_of_drain() ->
 
     // A reachable database without the outbox proves that a skipped sample
     // really performs no query, rather than producing the same result again.
-    let options = std::env::var("AUDIT_RELAY_TEST_DATABASE_URL")?
-        .parse::<db::PgConnectOptions>()?
-        .options([("search_path", "pg_catalog")]);
-    let unavailable = db::service::init_with_options(options).await?;
+    let unavailable = fixture.database_without_outbox().await?;
     replica
         .archive
         .diagnostics

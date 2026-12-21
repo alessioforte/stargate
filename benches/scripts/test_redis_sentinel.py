@@ -72,7 +72,7 @@ def main():
                 fixture.remove()
     finally:
         if postgres:
-            subprocess.run(['docker', 'rm', '-f', postgres], capture_output=True)
+            subprocess.run(['docker', 'rm', '-f', '-v', postgres], capture_output=True)
 
 
 if __name__ == '__main__':
