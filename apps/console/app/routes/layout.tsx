@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
-import { Center, Stack, Text } from "@mantine/core";
+import { Center, Loader, Stack, Text } from "@mantine/core";
 import {
   LuAppWindow,
   LuBot,
@@ -14,7 +14,7 @@ import {
   LuShieldCheck,
   LuUsers,
 } from "react-icons/lu";
-import { Shell, Loader, type NavigationGroup } from "@/components";
+import { Shell, type NavigationGroup } from "@/components";
 import { TranslationProvider, useTranslations } from "@/i18n";
 import useStore from "@/store";
 
@@ -192,7 +192,11 @@ const Layout = () => {
         onLogout={() => void logout(returnPath)}
         sessionUnavailable={adminSessionWarning}
       >
-        {loading && <Loader />}
+        {loading && (
+          <Center h="100%">
+            <Loader />
+          </Center>
+        )}
         {!loading && <Outlet />}
       </ConsoleShell>
     </TranslationProvider>
