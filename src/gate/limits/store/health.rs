@@ -94,12 +94,9 @@ impl LimitStoreHealth {
     }
 
     pub(super) fn failure(&self, point: LimitPoint, policy: OnStoreError, reason: &'static str) {
-        let outcome = match policy {
-            OnStoreError::Allow => "allowed",
-            OnStoreError::Deny => "denied",
-        };
+        let outcome = telemetry::limit_store_error_outcome(policy);
         // Metrics count every failure, independently of diagnostic/log windows.
-        telemetry::record_limit_store_error(point.name(), outcome);
+        telemetry::record_limit_store_error(point, policy);
         let mut state = self.point(point);
         if state.failure(Instant::now()) {
             tracing::warn!(

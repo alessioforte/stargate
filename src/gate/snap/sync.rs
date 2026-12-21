@@ -239,7 +239,7 @@ async fn synchronize(
                 }),
             ConfigKind::Policies => apply_policy_document(gate, &document.content)
                 .map(|_| ())
-                .map_err(|_| (false, "error")),
+                .map_err(|_| (false, crate::obs::telemetry::ConfigReloadOutcome::Error)),
         };
         match result {
             Ok(()) => state.applied(),
@@ -247,7 +247,7 @@ async fn synchronize(
                 if restart_required {
                     tracing::warn!(kind = kind.as_str(), %revision, "Gateway configuration restart required; keeping the active snapshot");
                 } else {
-                    tracing::error!(kind = kind.as_str(), %revision, outcome, "Configuration activation failed; keeping the active snapshot and retrying on the next tick");
+                    tracing::error!(kind = kind.as_str(), %revision, outcome = outcome.as_str(), "Configuration activation failed; keeping the active snapshot and retrying on the next tick");
                 }
             }
             Err(_) => {}

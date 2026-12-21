@@ -152,14 +152,24 @@ fn emit_metric_samples() {
     );
     telemetry::record_internal_context_queue("test", "primary", Duration::from_micros(10));
     #[cfg(all(feature = "postgres", feature = "redis"))]
-    telemetry::record_audit_relay_batch("success", 0, Duration::from_millis(250));
+    telemetry::record_audit_relay_batch(
+        telemetry::AuditRelayOutcome::Success,
+        0,
+        Duration::from_millis(250),
+    );
 
     telemetry::record_gateway_grpc_response("test", "test", 14);
     telemetry::record_gateway_resource("primary", 1);
-    telemetry::record_gateway_rejection("primary");
+    telemetry::record_gateway_rejection(telemetry::GatewayRejection::Primary);
     telemetry::record_gateway_timeout("total");
-    telemetry::record_limit_store_error("quota", "denied");
-    telemetry::record_config_reload("gateway_config", "success");
+    telemetry::record_limit_store_error(
+        crate::gate::limits::LimitPoint::Quota,
+        gate::cfg::OnStoreError::Deny,
+    );
+    telemetry::record_config_reload(
+        ::db::ent::ConfigKind::Gateway,
+        telemetry::ConfigReloadOutcome::Success,
+    );
     telemetry::record_gateway_failover("status", Some(503));
     telemetry::record_gateway_mirror("success");
     telemetry::record_gateway_replay_bytes(1);

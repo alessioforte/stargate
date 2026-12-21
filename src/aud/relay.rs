@@ -140,6 +140,7 @@ pub fn spawn() -> io::Result<()> {
         );
     }
 
+    telemetry::initialize_audit_counters(config.archive.is_some());
     let shutdown = Arc::new(Notify::new());
     let handle = tokio::spawn(run(shutdown.clone(), config));
     let relay = RelayHandle {
@@ -253,7 +254,11 @@ async fn run(shutdown: Arc<Notify>, config: RelayConfig) {
                 backoff = BACKOFF_BASE;
             }
             Ok(Some(count)) => {
-                telemetry::record_audit_relay_batch("success", count, started.elapsed());
+                telemetry::record_audit_relay_batch(
+                    telemetry::AuditRelayOutcome::Success,
+                    count,
+                    started.elapsed(),
+                );
                 backoff = BACKOFF_BASE;
                 delay = if count as i64 >= config.batch {
                     Duration::ZERO
@@ -264,7 +269,11 @@ async fn run(shutdown: Arc<Notify>, config: RelayConfig) {
             Err(error) => {
                 state.relay = "failing";
                 state.pause_reason = None;
-                telemetry::record_audit_relay_batch("error", 0, started.elapsed());
+                telemetry::record_audit_relay_batch(
+                    telemetry::AuditRelayOutcome::Error,
+                    0,
+                    started.elapsed(),
+                );
                 tracing::warn!(
                     %error,
                     backoff_ms = backoff.as_millis() as u64,

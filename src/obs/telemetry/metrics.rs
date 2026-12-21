@@ -1,4 +1,12 @@
+mod labels;
+#[cfg(all(feature = "postgres", feature = "redis"))]
+pub(crate) use labels::AuditRelayOutcome;
+pub(crate) use labels::{ConfigReloadOutcome, GatewayRejection};
+
 use super::INSTRUMENTATION_NAME;
+use crate::gate::limits::LimitPoint;
+use db::ent::ConfigKind;
+use gate::cfg::OnStoreError;
 use once_cell::sync::Lazy;
 use opentelemetry::{
     KeyValue, global,
@@ -225,6 +233,45 @@ static METRICS: Lazy<Metrics> = Lazy::new(|| {
     }
 });
 
+pub(super) fn initialize_alert_counters() {
+    for &point in LimitPoint::ALL {
+        for policy in [OnStoreError::Allow, OnStoreError::Deny] {
+            METRICS
+                .limit_store_errors
+                .add(0, &limit_store_error_attributes(point, policy));
+        }
+    }
+    for kind in [ConfigKind::Gateway, ConfigKind::Policies] {
+        for outcome in ConfigReloadOutcome::ALL {
+            METRICS
+                .config_reloads
+                .add(0, &config_reload_attributes(kind, outcome));
+        }
+    }
+    for kind in GatewayRejection::ALL {
+        METRICS
+            .gateway_rejections
+            .add(0, &[KeyValue::new("stargate.kind", kind.as_str())]);
+    }
+}
+
+/// Called only when the relay starts, after its configuration is validated.
+#[cfg(all(feature = "postgres", feature = "redis"))]
+pub(crate) fn initialize_audit_counters(acknowledgements: bool) {
+    METRICS.audit_relay_errors.add(
+        0,
+        &[KeyValue::new(
+            "stargate.outcome",
+            AuditRelayOutcome::Error.as_str(),
+        )],
+    );
+    if acknowledgements {
+        for outcome in crate::aud::AcknowledgementOutcome::ALL {
+            record_audit_acknowledgements(outcome, 0);
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum HttpRequestKind {
     Iam,
@@ -433,25 +480,32 @@ pub fn record_internal_context_issue(
 }
 
 #[cfg(all(feature = "postgres", feature = "redis"))]
-pub fn record_audit_relay_batch(outcome: &str, records: usize, elapsed: Duration) {
-    let attrs = [KeyValue::new("stargate.outcome", outcome.to_string())];
+pub fn record_audit_relay_batch(outcome: AuditRelayOutcome, records: usize, elapsed: Duration) {
+    let attrs = [KeyValue::new("stargate.outcome", outcome.as_str())];
     METRICS.audit_relay_records.add(records as u64, &attrs);
     METRICS
         .audit_relay_duration
         .record(elapsed.as_secs_f64(), &attrs);
-    if outcome == "error" {
+    if matches!(outcome, AuditRelayOutcome::Error) {
         METRICS.audit_relay_errors.add(1, &attrs);
     }
 }
 
-pub fn record_config_reload(kind: &str, outcome: &str) {
-    METRICS.config_reloads.add(
-        1,
-        &[
-            KeyValue::new("stargate.config_kind", kind.to_string()),
-            KeyValue::new("stargate.outcome", outcome.to_string()),
-        ],
-    );
+fn config_reload_attributes(kind: ConfigKind, outcome: ConfigReloadOutcome) -> [KeyValue; 2] {
+    let kind = match kind {
+        ConfigKind::Gateway => "gateway_config",
+        ConfigKind::Policies => "policies",
+    };
+    [
+        KeyValue::new("stargate.config_kind", kind),
+        KeyValue::new("stargate.outcome", outcome.as_str()),
+    ]
+}
+
+pub fn record_config_reload(kind: ConfigKind, outcome: ConfigReloadOutcome) {
+    METRICS
+        .config_reloads
+        .add(1, &config_reload_attributes(kind, outcome));
 }
 
 pub fn record_gateway_resource(kind: &'static str, delta: i64) {
@@ -459,10 +513,10 @@ pub fn record_gateway_resource(kind: &'static str, delta: i64) {
         .gateway_resources
         .add(delta, &[KeyValue::new("stargate.kind", kind)]);
 }
-pub fn record_gateway_rejection(kind: &'static str) {
+pub fn record_gateway_rejection(kind: GatewayRejection) {
     METRICS
         .gateway_rejections
-        .add(1, &[KeyValue::new("stargate.kind", kind)]);
+        .add(1, &[KeyValue::new("stargate.kind", kind.as_str())]);
 }
 pub fn record_gateway_timeout(phase: &'static str) {
     METRICS
@@ -480,14 +534,24 @@ pub fn record_gateway_transfer(phase: &'static str, outcome: &'static str, elaps
     );
 }
 
-pub fn record_limit_store_error(point: &'static str, outcome: &'static str) {
-    METRICS.limit_store_errors.add(
-        1,
-        &[
-            KeyValue::new("stargate.point", point),
-            KeyValue::new("stargate.outcome", outcome),
-        ],
-    );
+pub(crate) fn limit_store_error_outcome(policy: OnStoreError) -> &'static str {
+    match policy {
+        OnStoreError::Allow => "allowed",
+        OnStoreError::Deny => "denied",
+    }
+}
+
+fn limit_store_error_attributes(point: LimitPoint, policy: OnStoreError) -> [KeyValue; 2] {
+    [
+        KeyValue::new("stargate.point", point.name()),
+        KeyValue::new("stargate.outcome", limit_store_error_outcome(policy)),
+    ]
+}
+
+pub fn record_limit_store_error(point: LimitPoint, policy: OnStoreError) {
+    METRICS
+        .limit_store_errors
+        .add(1, &limit_store_error_attributes(point, policy));
 }
 
 /// The pipeline path a gateway request's backend work belongs to.
@@ -670,3 +734,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod startup_tests;

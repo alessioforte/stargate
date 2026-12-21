@@ -46,7 +46,7 @@ pub(in crate::gate) async fn apply_ingress_limit(
         return Ok(());
     }
     telemetry::record_gateway_policy("ingress", "denied");
-    telemetry::record_gateway_rejection("ingress");
+    telemetry::record_gateway_rejection(telemetry::GatewayRejection::Ingress);
     Err(limited_response(
         &decision,
         "ingress",

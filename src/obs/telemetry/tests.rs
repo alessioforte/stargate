@@ -247,12 +247,18 @@ async fn export_monitoring_instruments_to_a_real_collector() {
         Duration::from_millis(4),
     );
     super::record_gateway_failover("status", Some(503));
-    super::record_gateway_rejection("primary");
+    super::record_gateway_rejection(super::GatewayRejection::Primary);
     super::record_gateway_resource("primary", 1);
     super::record_gateway_resource("replay_memory", 1024);
-    super::record_limit_store_error("gateway_ingress", "denied");
-    super::record_config_reload("gateway_config", "transport_error");
+    super::record_limit_store_error(
+        crate::gate::limits::LimitPoint::GatewayIngress,
+        gate::cfg::OnStoreError::Deny,
+    );
+    super::record_config_reload(
+        ::db::ent::ConfigKind::Gateway,
+        super::ConfigReloadOutcome::TransportError,
+    );
     #[cfg(all(feature = "postgres", feature = "redis"))]
-    super::record_audit_relay_batch("error", 0, Duration::from_millis(1));
+    super::record_audit_relay_batch(super::AuditRelayOutcome::Error, 0, Duration::from_millis(1));
     guard.shutdown();
 }

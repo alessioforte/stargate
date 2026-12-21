@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 
 use pw::Hash;
 mod budget;
+use budget::Operation;
 #[cfg(test)]
 pub(crate) use budget::exhausted as with_exhausted_budget;
 
@@ -74,7 +75,7 @@ pub struct PasswordCheck {
 /// error) are distinct from admission failures.
 pub async fn check_password(password: String, hash: String) -> Result<PasswordCheck, HashError> {
     budget::current()
-        .run("verify", move || {
+        .run(Operation::Verify, move || {
             match Hash::verify_for_login(&password, &hash) {
                 Ok(verification) => PasswordCheck {
                     valid: true,
@@ -102,7 +103,7 @@ static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| {
 /// Hash on the bounded blocking pool, with a five-second admission deadline.
 pub async fn hash_password(password: String) -> Result<String, HashError> {
     budget::current()
-        .run("hash", move || Hash::encode(&password))
+        .run(Operation::Hash, move || Hash::encode(&password))
         .await?
         .map_err(|error| {
             tracing::error!(%error, "password hashing failed");
@@ -125,7 +126,7 @@ pub async fn try_rehash_password(password: String) -> Result<Option<String>, Has
 /// Verify sequential history entries while holding one process-wide permit.
 pub async fn matches_history(password: String, hashes: Vec<String>) -> Result<bool, HashError> {
     budget::current()
-        .run("history", move || {
+        .run(Operation::History, move || {
             Hash::matches_any(&password, hashes.iter().map(String::as_str))
         })
         .await

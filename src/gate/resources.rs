@@ -41,7 +41,7 @@ impl ProcessResources {
             return Err(ErrorResponse::new(ErrorCode::GatewayCancelled));
         }
         let permit = self.primary.clone().try_acquire_owned().map_err(|_| {
-            telemetry::record_gateway_rejection("primary");
+            telemetry::record_gateway_rejection(telemetry::GatewayRejection::Primary);
             ErrorResponse::new(ErrorCode::GatewayOverloaded)
         })?;
         Ok(Arc::new(Admission {
@@ -67,7 +67,7 @@ impl ProcessResources {
             .clone()
             .try_acquire_many_owned(bytes as u32)
             .map_err(|_| {
-                telemetry::record_gateway_rejection("replay_memory");
+                telemetry::record_gateway_rejection(telemetry::GatewayRejection::ReplayMemory);
                 ErrorResponse::new(ErrorCode::GatewayReplayMemoryExhausted)
             })?;
         Ok(ResourcePermit::new(permit, "replay_memory", bytes as i64))

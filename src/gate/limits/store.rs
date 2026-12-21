@@ -20,14 +20,14 @@ pub(crate) enum LimitPoint {
 }
 
 impl LimitPoint {
-    const ALL: &'static [Self] = &[
+    pub(crate) const ALL: &'static [Self] = &[
         Self::GatewayIngress,
         Self::IamIngress,
         Self::AdminPrincipal,
         Self::RateLimit,
         Self::Quota,
     ];
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::GatewayIngress => "gateway_ingress",
             Self::IamIngress => "iam_ingress",

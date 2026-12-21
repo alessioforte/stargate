@@ -30,6 +30,16 @@ pub(crate) enum AcknowledgementOutcome {
 }
 
 impl AcknowledgementOutcome {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Updated,
+        Self::AlreadyFinal,
+        Self::UnknownEvent,
+        Self::UnknownVersion,
+        Self::Invalid,
+        Self::SqlError,
+        Self::Deleted,
+    ];
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Updated => "updated",

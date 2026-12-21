@@ -30,10 +30,11 @@ pub(super) async fn apply_gateway_document(
 
 fn record(result: Result<u64, GatewayPreparationError>) -> Result<u64, GatewayPreparationError> {
     telemetry::record_config_reload(
-        "gateway_config",
-        result
-            .as_ref()
-            .map_or_else(|error| error.reload_outcome(), |_| "success"),
+        ::db::ent::ConfigKind::Gateway,
+        result.as_ref().map_or_else(
+            |error| error.reload_outcome(),
+            |_| telemetry::ConfigReloadOutcome::Success,
+        ),
     );
     result
 }
@@ -44,13 +45,19 @@ pub(crate) fn apply_policy_document(
 ) -> Result<bool, crate::err::ErrorResponse> {
     let policies =
         crate::iam::authz::rules::compile_policy_snapshot(content).inspect_err(|_| {
-            telemetry::record_config_reload("policies", "error");
+            telemetry::record_config_reload(
+                ::db::ent::ConfigKind::Policies,
+                telemetry::ConfigReloadOutcome::Error,
+            );
         })?;
     if gate.policy_snapshot.load().revision == policies.revision {
         return Ok(false);
     }
     gate.policy_snapshot.store(Arc::new(policies));
-    telemetry::record_config_reload("policies", "success");
+    telemetry::record_config_reload(
+        ::db::ent::ConfigKind::Policies,
+        telemetry::ConfigReloadOutcome::Success,
+    );
     Ok(true)
 }
 
