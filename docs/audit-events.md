@@ -235,6 +235,11 @@ When the archive is unavailable, budget PostgreSQL storage for the event rate
 times the longest expected outage, multiplied by the row size including indexes.
 Also budget for retained archived rows and accumulated dead-lettered rows.
 Rows awaiting an outcome remain in SQL even after reaching the send limit.
+While the archive is stopped, every relay cycle of each replica rereads the
+rows whose resend deadline has passed, and rows at the send limit stay at the
+head of that deadline index: the default stream capacity pauses publication
+near 90,000 such rows, about 80–100 ms of PostgreSQL time per cycle, while
+`AUDIT_STREAM_MAXLEN=0` leaves their number unbounded.
 
 ## Recovery after Redis data loss
 
