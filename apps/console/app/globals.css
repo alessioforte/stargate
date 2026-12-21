@@ -15,7 +15,7 @@
   --app-code-keyword: #a3245c;
 
   --app-control-height: 30px;
-  --app-font-size-caption: 11px;
+  --app-font-size-caption: 12px;
   --app-page-padding: 16px 20px 24px;
   --app-page-width: 1440px;
   --app-page-header-gap: var(--mantine-spacing-md);
@@ -34,7 +34,7 @@
   --app-user-name-width: 160px;
   --app-user-avatar-size: 24px;
   --app-user-identity-avatar-size: 30px;
-  --app-stat-size: 20px;
+  --app-stat-size: 22px;
 
   @media (max-width: $mantine-breakpoint-sm) {
     --app-page-padding: 12px 12px 20px;
@@ -133,7 +133,7 @@ a {
 
 /* Code editors sit flush inside panels and drawers. */
 .cm-editor {
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 
 .cm-editor .cm-scroller {

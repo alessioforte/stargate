@@ -67,7 +67,7 @@ export const theme = createTheme({
   colors: { brand, dark },
   fontFamily: sans,
   fontFamilyMonospace: mono,
-  fontSizes: { xs: "12px", sm: "13px", md: "13px", lg: "15px", xl: "17px" },
+  fontSizes: { xs: "13px", sm: "14px", md: "14px", lg: "16px", xl: "18px" },
   spacing: { xs: "6px", sm: "8px", md: "12px", lg: "16px", xl: "20px" },
   defaultRadius: "md",
   radius: { xs: "3px", sm: "4px", md: "6px", lg: "10px", xl: "16px" },
@@ -76,12 +76,12 @@ export const theme = createTheme({
     fontFamily: sans,
     fontWeight: "600",
     sizes: {
-      h1: { fontSize: "22px", lineHeight: "1.25" },
-      h2: { fontSize: "20px", lineHeight: "1.3" },
-      h3: { fontSize: "17px", lineHeight: "1.35" },
-      h4: { fontSize: "15px", lineHeight: "1.4" },
-      h5: { fontSize: "14px", lineHeight: "1.45" },
-      h6: { fontSize: "13px", lineHeight: "1.45" },
+      h1: { fontSize: "24px", lineHeight: "1.25" },
+      h2: { fontSize: "22px", lineHeight: "1.3" },
+      h3: { fontSize: "18px", lineHeight: "1.35" },
+      h4: { fontSize: "16px", lineHeight: "1.4" },
+      h5: { fontSize: "15px", lineHeight: "1.45" },
+      h6: { fontSize: "14px", lineHeight: "1.45" },
     },
   },
   components: {
@@ -134,7 +134,7 @@ export const theme = createTheme({
     NumberInput: NumberInput.extend({ defaultProps: { size: "xs" } }),
     MultiSelect: MultiSelect.extend({
       defaultProps: { size: "xs" },
-      // Leave room for the typing line at 13px without growing a single row.
+      // Leave room for the typing line at 14px without growing a single row.
       styles: (_, { size }) => ({
         input: {
           paddingBlock:
@@ -144,7 +144,7 @@ export const theme = createTheme({
     }),
     TagsInput: TagsInput.extend({
       defaultProps: { size: "xs" },
-      // Leave room for the typing line at 13px without growing a single row.
+      // Leave room for the typing line at 14px without growing a single row.
       styles: (_, { size }) => ({
         input: {
           paddingBlock:
@@ -195,7 +195,7 @@ export const theme = createTheme({
       defaultProps: { radius: "lg", withBorder: true },
     }),
     Code: Code.extend({
-      styles: { root: { fontSize: "12px" } },
+      styles: { root: { fontSize: "13px" } },
     }),
     Drawer: Drawer.extend({
       defaultProps: {
