@@ -11,7 +11,10 @@ use super::{
         ResponseHeaderMutations, apply_gateway_headers, apply_response_header_mutations,
         strip_internal_context_response,
     },
-    routing::router_matches,
+    routing::{
+        path::{invalid_path, prepare_path},
+        router_matches,
+    },
     upstream::headers::UpstreamHeaders,
     usage::StoreUsage,
 };
@@ -193,14 +196,23 @@ async fn handle_request(
     ingress::apply_ingress_limit(&runtime, &client_network, execution, usage)
         .instrument(tracing::debug_span!("gateway.ingress"))
         .await?;
+    let comparison = prepare_path(&mut req)?;
+    let path = comparison.as_deref().unwrap_or(req.uri().path());
     let router = {
         let _span = tracing::debug_span!("gateway.route_match").entered();
         graph
             .routers
             .iter()
-            .find(|router| router_matches(router, &req))
+            .find(|router| router_matches(router, &req, path))
+    };
+    // Only the selected router can admit an encoded slash. Never fall
+    // through to a lower-priority router for this decision.
+    if !router.is_some_and(|router| router.allow_encoded_slashes)
+        && req.uri().path().contains("%2F")
+    {
+        return Err(invalid_path());
     }
-    .ok_or_else(|| ErrorResponse::new(ErrorCode::GatewayRouteNotFound))?;
+    let router = router.ok_or_else(|| ErrorResponse::new(ErrorCode::GatewayRouteNotFound))?;
     // Public routes use the anonymous limit bucket even when credentials are
     // present. Every current policy kind consumes the verified identity.
     let (identity, commands) = if router.policies.is_empty() {
@@ -231,7 +243,7 @@ async fn handle_request(
 
     if let Some(telemetry) = req.extensions().get::<telemetry::HttpRequestTelemetry>() {
         telemetry.record_gateway(&router.name, &router.service, runtime.version);
-        if let Some(route) = super::routing::route_template(&router.matcher, &req) {
+        if let Some(route) = super::routing::route_template(&router.matcher, &req, path) {
             telemetry.record_route(route);
         }
     }
@@ -288,7 +300,7 @@ async fn handle_request(
             stargate.service = %router.service,
         )
         .entered();
-        apply_middlewares(graph, router, &mut req, &mut state)?;
+        apply_middlewares(graph, router, &mut req, &mut state, comparison.as_deref())?;
     }
 
     let request_id = request_id_from(req.extensions());

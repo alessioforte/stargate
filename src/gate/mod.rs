@@ -46,6 +46,7 @@ use snap::{load_gateway_document, prepare_gateway_document};
 use std::{convert::Infallible, sync::Arc};
 
 pub async fn init() -> anyhow::Result<Arc<Gate>> {
+    std::sync::LazyLock::force(&routing::path::CONSOLE_PREFIX);
     let document = load_gateway_document().await?;
     let prepared = prepare_gateway_document(&document)?;
     let policies = crate::iam::authz::storage::load_policies_document().await?;

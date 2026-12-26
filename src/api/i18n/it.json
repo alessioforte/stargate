@@ -113,6 +113,7 @@
     "social.email_invalid": "L'account del provider di identità ha un indirizzo email che Stargate non può usare",
     "social.account_not_provisioned": "Non esiste un account per questa email: chiedi un invito a un amministratore",
     "social.state_generation_failed": "Non è stato possibile generare lo stato OAuth",
+    "gateway.path_invalid": "Il percorso della richiesta al gateway non è valido",
     "gateway.route_not_found": "Rotta del gateway non trovata",
     "gateway.policy_not_found": "La policy configurata del gateway non è stata trovata",
     "gateway.middleware_not_found": "Il middleware configurato del gateway non è stato trovato",

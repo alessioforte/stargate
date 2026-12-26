@@ -33,29 +33,44 @@ fn set_span_name(span: &tracing::Span, name: &str) {
     span.context().span().update_name(name.to_owned());
 }
 
+#[derive(Default)]
+struct RequestFields {
+    path: OnceLock<()>,
+    route: OnceLock<String>,
+    error: OnceLock<String>,
+}
+
 #[derive(Clone)]
 pub(crate) struct HttpRequestTelemetry {
     span: tracing::Span,
     method: &'static str,
-    route: Arc<OnceLock<String>>,
-    error: Arc<OnceLock<String>>,
+    fields: Arc<RequestFields>,
 }
 impl HttpRequestTelemetry {
     pub(crate) fn new(span: tracing::Span, method: &'static str) -> Self {
         Self {
             span,
             method,
-            route: Arc::default(),
-            error: Arc::default(),
+            fields: Arc::default(),
         }
     }
     pub(crate) fn record_route(&self, route: &str) {
-        if self.route.set(route.to_owned()).is_ok() {
+        if self.fields.route.set(route.to_owned()).is_ok() {
             self.span.record("http.route", route);
             set_span_name(
                 &self.span,
                 &format!("{} {route}", operation_method(self.method)),
             );
+        }
+    }
+    /// The span already has its path from creation. Ignore later values, which
+    /// the SDK would append as a second attribute.
+    pub(crate) fn keep_initial_path(&self) {
+        let _ = self.fields.path.set(());
+    }
+    pub(crate) fn record_path(&self, path: &str) {
+        if self.fields.path.set(()).is_ok() {
+            self.span.record("url.path", path);
         }
     }
     pub(crate) fn record_gateway(&self, router: &str, service: &str, version: u64) {
@@ -64,7 +79,7 @@ impl HttpRequestTelemetry {
         self.span.record("stargate.config_version", version);
     }
     pub(crate) fn record_error(&self, error: &str) {
-        if self.error.set(error.to_owned()).is_ok() {
+        if self.fields.error.set(error.to_owned()).is_ok() {
             self.span.record("error.type", error);
             self.span.record("otel.status_code", "ERROR");
         }
@@ -81,10 +96,10 @@ impl HttpRequestTelemetry {
             KeyValue::new("url.scheme", scheme),
             KeyValue::new("stargate.request.kind", kind.as_str()),
         ];
-        if let Some(route) = self.route.get() {
+        if let Some(route) = self.fields.route.get() {
             attrs.push(KeyValue::new("http.route", route.clone()));
         }
-        if let Some(error) = self.error.get() {
+        if let Some(error) = self.fields.error.get() {
             attrs.push(KeyValue::new("error.type", error.clone()));
         }
         attrs

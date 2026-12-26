@@ -51,11 +51,12 @@ pub(super) fn measure() -> Vec<Value> {
             request.extensions_mut().insert(crate::srv::test_connection(
                 "127.0.0.1:1234".parse().unwrap(),
             ));
+            let path = gate::comparison_path(request.uri().path());
             assert_eq!(
                 graph
                     .routers
                     .iter()
-                    .position(|router| router_matches(router, &request)),
+                    .position(|router| router_matches(router, &request, &path)),
                 Some(count - 1)
             );
             let started = Instant::now();
@@ -67,7 +68,13 @@ pub(super) fn measure() -> Vec<Value> {
                         graph
                             .routers
                             .iter()
-                            .find(|router| router_matches(black_box(router), black_box(&request)))
+                            .find(|router| {
+                                router_matches(
+                                    black_box(router),
+                                    black_box(&request),
+                                    black_box(&path),
+                                )
+                            })
                             .unwrap(),
                     );
                 }

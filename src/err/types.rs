@@ -157,6 +157,7 @@ pub enum ErrorCode {
     IamRateLimitExceeded,
     IamLimiterUnavailable,
     IamOverloaded,
+    GatewayPathInvalid,
     GatewayRouteNotFound,
     GatewayPolicyNotFound,
     GatewayMiddlewareNotFound,
@@ -311,6 +312,7 @@ impl ErrorCode {
         Self::IamRateLimitExceeded,
         Self::IamLimiterUnavailable,
         Self::IamOverloaded,
+        Self::GatewayPathInvalid,
         Self::GatewayRouteNotFound,
         Self::GatewayPolicyNotFound,
         Self::GatewayMiddlewareNotFound,
@@ -473,6 +475,7 @@ impl ErrorCode {
             Self::IamRateLimitExceeded => "iam.rate_limit_exceeded",
             Self::IamLimiterUnavailable => "iam.limiter_unavailable",
             Self::IamOverloaded => "iam.overloaded",
+            Self::GatewayPathInvalid => "gateway.path_invalid",
             Self::GatewayRouteNotFound => "gateway.route_not_found",
             Self::GatewayPolicyNotFound => "gateway.policy_not_found",
             Self::GatewayMiddlewareNotFound => "gateway.middleware_not_found",
@@ -1044,6 +1047,11 @@ impl ErrorCode {
                 Status::SERVICE_UNAVAILABLE,
                 Availability,
                 "Request rate limiter is unavailable",
+            ),
+            Self::GatewayPathInvalid => definition(
+                Status::BAD_REQUEST,
+                Request,
+                "Gateway request path is invalid",
             ),
             Self::GatewayRouteNotFound => {
                 definition(Status::NOT_FOUND, NotFound, "Gateway route not found")

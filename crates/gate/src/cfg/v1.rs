@@ -1,9 +1,10 @@
 use super::OnStoreError;
 use super::graph::{
     CompileError, CompiledConfig, HeaderValueNode, HttpGraph, InternalContextNode, MatchExprNode,
-    MiddlewareNode, MirrorServiceNode, NamedValuePredicate, PathPredicate, PolicyNode,
-    ResponseBodyNode, RouterNode, ServiceNode, SourceIpPredicate, TimeoutOverride, TransportNode,
-    UpstreamNode, UpstreamTargetNode, ValuePredicate, WebSocketLimits, WeightedServiceNode,
+    MiddlewareNode, MirrorServiceNode, NamedValuePredicate, PathPredicate, PathTemplate,
+    PolicyNode, ResponseBodyNode, RouterNode, ServiceNode, SourceIpPredicate, TimeoutOverride,
+    TransportNode, UpstreamNode, UpstreamTargetNode, ValuePredicate, WebSocketLimits,
+    WeightedServiceNode,
 };
 use super::limit::{default_on_store_error, is_default_on_store_error};
 use super::{
@@ -70,7 +71,7 @@ impl Config {
             .validate_rate()
             .map_err(|message| CompileError::new("limits.default", message))?;
         let upstreams = compile_upstreams(&self.http.upstreams)?;
-        let middlewares = compile_middlewares(&self.http.middlewares)?;
+        let middlewares = compile_middlewares(&self.http.middlewares, &self.http.routers)?;
         let policies = compile_policies(&self.http.policies, &self.limits)?;
 
         validate_service_refs(&self.http.services, &upstreams)?;
@@ -329,6 +330,9 @@ pub enum AuthStrategy {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Router {
+    /// Preserve %2F inside path segments on this router.
+    #[serde(default)]
+    pub allow_encoded_slashes: bool,
     #[serde(default)]
     pub response_mode: ResponseMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -593,12 +597,50 @@ fn compile_internal_context(
     }))
 }
 
+fn compile_path(
+    value: &str,
+    field: String,
+    allow_encoded_slashes: bool,
+) -> Result<String, CompileError> {
+    crate::canonical_path(value, allow_encoded_slashes)
+        .map(|path| path.into_owned())
+        .map_err(|message| CompileError::new(field, message))
+}
+
+fn compile_prefix(
+    value: &str,
+    field: String,
+    allow_encoded_slashes: bool,
+) -> Result<String, CompileError> {
+    let mut prefix = compile_path(value, field, allow_encoded_slashes)?;
+    if prefix.len() > 1 && prefix.ends_with('/') {
+        prefix.pop();
+    }
+    Ok(prefix)
+}
+
+fn compile_match_prefix(
+    value: &str,
+    field: String,
+    allow_encoded_slashes: bool,
+) -> Result<String, CompileError> {
+    let prefix = compile_prefix(value, field, allow_encoded_slashes)?;
+    Ok(crate::comparison_path(&prefix).into_owned())
+}
+
 fn compile_middlewares(
     middlewares: &IndexMap<String, Middleware>,
+    routers: &IndexMap<String, Router>,
 ) -> Result<IndexMap<String, MiddlewareNode>, CompileError> {
     let mut out = IndexMap::new();
-
+    // A shared prefix must be valid on every router that uses it.
+    let restricted: HashSet<_> = routers
+        .values()
+        .filter(|router| !router.allow_encoded_slashes)
+        .flat_map(|router| &router.middlewares)
+        .collect();
     for (name, middleware) in middlewares {
+        let allow_encoded_slashes = !restricted.contains(name);
         let node = match middleware {
             Middleware::StripPrefix { prefixes } => {
                 if prefixes.is_empty() {
@@ -608,27 +650,41 @@ fn compile_middlewares(
                     ));
                 }
                 MiddlewareNode::StripPrefix {
-                    prefixes: prefixes.clone(),
+                    prefixes: prefixes
+                        .iter()
+                        .enumerate()
+                        .map(|(index, prefix)| {
+                            compile_match_prefix(
+                                prefix,
+                                format!("http.middlewares.{name}.prefixes[{index}]"),
+                                allow_encoded_slashes,
+                            )
+                        })
+                        .collect::<Result<_, _>>()?,
                 }
             }
-            Middleware::AddPrefix { prefix } => {
-                if prefix.is_empty() {
-                    return Err(CompileError::new(
-                        format!("http.middlewares.{}.prefix", name),
-                        "prefix cannot be empty",
-                    ));
-                }
-                MiddlewareNode::AddPrefix {
-                    prefix: prefix.clone(),
-                }
-            }
+            Middleware::AddPrefix { prefix } => MiddlewareNode::AddPrefix {
+                prefix: compile_prefix(
+                    prefix,
+                    format!("http.middlewares.{name}.prefix"),
+                    allow_encoded_slashes,
+                )?,
+            },
             Middleware::ReplacePathRegex {
                 pattern,
                 replacement,
-            } => MiddlewareNode::ReplacePathRegex {
-                pattern: compile_regex(format!("http.middlewares.{}.pattern", name), pattern)?,
-                replacement: replacement.clone(),
-            },
+            } => {
+                if replacement.contains(['?', '#']) {
+                    return Err(CompileError::new(
+                        format!("http.middlewares.{name}.replacement"),
+                        "path replacement cannot contain a query or fragment",
+                    ));
+                }
+                MiddlewareNode::ReplacePathRegex {
+                    pattern: compile_regex(format!("http.middlewares.{name}.pattern"), pattern)?,
+                    replacement: replacement.clone(),
+                }
+            }
             Middleware::PreserveHost => MiddlewareNode::PreserveHost,
             Middleware::RequestHeaders { add, set, remove } => MiddlewareNode::RequestHeaders {
                 add: compile_headers(format!("http.middlewares.{}.add", name), add)?,
@@ -1130,6 +1186,7 @@ fn compile_routers(
         let websocket = compile_websocket(&router.websocket, name)?;
 
         out.push(RouterNode {
+            allow_encoded_slashes: router.allow_encoded_slashes,
             name: name.clone(),
             response_mode: router.response_mode,
             request_timeout,
@@ -1137,7 +1194,11 @@ fn compile_routers(
             websocket,
             priority: router.priority.unwrap_or(0),
             order,
-            matcher: compile_match_expr(&router.matcher, format!("http.routers.{}.match", name))?,
+            matcher: compile_match_expr(
+                &router.matcher,
+                format!("http.routers.{}.match", name),
+                router.allow_encoded_slashes,
+            )?,
             service: router.service.clone(),
             middlewares: router.middlewares.clone(),
             policies: router.policies.clone(),
@@ -1183,7 +1244,11 @@ fn compile_websocket(
     Ok(limits)
 }
 
-fn compile_match_expr(expr: &MatchExpr, path: String) -> Result<MatchExprNode, CompileError> {
+fn compile_match_expr(
+    expr: &MatchExpr,
+    path: String,
+    allow_encoded_slashes: bool,
+) -> Result<MatchExprNode, CompileError> {
     match expr {
         MatchExpr::All(values) => {
             if values.is_empty() {
@@ -1196,7 +1261,13 @@ fn compile_match_expr(expr: &MatchExpr, path: String) -> Result<MatchExprNode, C
                 values
                     .iter()
                     .enumerate()
-                    .map(|(idx, value)| compile_match_expr(value, format!("{}.all[{}]", path, idx)))
+                    .map(|(idx, value)| {
+                        compile_match_expr(
+                            value,
+                            format!("{}.all[{}]", path, idx),
+                            allow_encoded_slashes,
+                        )
+                    })
                     .collect::<Result<Vec<_>, _>>()?,
             ))
         }
@@ -1211,13 +1282,20 @@ fn compile_match_expr(expr: &MatchExpr, path: String) -> Result<MatchExprNode, C
                 values
                     .iter()
                     .enumerate()
-                    .map(|(idx, value)| compile_match_expr(value, format!("{}.any[{}]", path, idx)))
+                    .map(|(idx, value)| {
+                        compile_match_expr(
+                            value,
+                            format!("{}.any[{}]", path, idx),
+                            allow_encoded_slashes,
+                        )
+                    })
                     .collect::<Result<Vec<_>, _>>()?,
             ))
         }
         MatchExpr::Not(value) => Ok(MatchExprNode::Not(Box::new(compile_match_expr(
             value,
             format!("{}.not", path),
+            allow_encoded_slashes,
         )?))),
         MatchExpr::Host(value) => Ok(MatchExprNode::Host(compile_value_match(
             value,
@@ -1240,6 +1318,7 @@ fn compile_match_expr(expr: &MatchExpr, path: String) -> Result<MatchExprNode, C
         MatchExpr::Path(value) => Ok(MatchExprNode::Path(compile_path_match(
             value,
             format!("{}.path", path),
+            allow_encoded_slashes,
         )?)),
         MatchExpr::Header(value) => Ok(MatchExprNode::Header(compile_named_value_match(
             value,
@@ -1332,17 +1411,30 @@ fn compile_value_match(value: &ValueMatch, path: String) -> Result<ValuePredicat
     Ok(matches.pop().unwrap().1)
 }
 
-fn compile_path_match(value: &PathMatch, path: String) -> Result<PathPredicate, CompileError> {
+fn compile_path_match(
+    value: &PathMatch,
+    path: String,
+    allow_encoded_slashes: bool,
+) -> Result<PathPredicate, CompileError> {
     let mut matches = Vec::new();
 
     if let Some(v) = &value.exact {
-        matches.push(PathPredicate::Exact(v.clone()));
+        let canonical = compile_path(v, format!("{path}.exact"), allow_encoded_slashes)?;
+        matches.push(PathPredicate::Exact {
+            comparison: crate::comparison_path(&canonical).into_owned(),
+            canonical,
+        });
     }
     if let Some(v) = &value.prefix {
-        matches.push(PathPredicate::Prefix(v.clone()));
+        matches.push(PathPredicate::Prefix(compile_match_prefix(
+            v,
+            format!("{path}.prefix"),
+            allow_encoded_slashes,
+        )?));
     }
     if let Some(v) = &value.template {
-        matches.push(PathPredicate::Template(v.clone()));
+        let canonical = compile_path(v, format!("{path}.template"), allow_encoded_slashes)?;
+        matches.push(PathPredicate::Template(PathTemplate::new(canonical)));
     }
     if let Some(v) = &value.regex {
         matches.push(PathPredicate::Regex(compile_regex(
@@ -1435,6 +1527,90 @@ mod tests {
 
     fn parse_config(yaml: &str) -> Config {
         serde_saphyr::from_str(yaml).expect("config should parse")
+    }
+
+    #[test]
+    fn path_matchers_and_middleware_prefixes_are_canonical() {
+        let mut raw = serde_json::to_value(Config::default()).unwrap();
+        raw["http"] = serde_json::json!({
+            "services": {"local": {"kind": "direct_response", "status": 200}},
+            "middlewares": {
+                "strip": {"kind": "strip_prefix", "prefixes": ["/%61pi/%40scope/"]},
+                "add": {"kind": "add_prefix", "prefix": "/v%32/%40scope"}
+            },
+            "routers": {"api": {
+                "match": {"any": [
+                    {"path": {"exact": "/%61pi/a%3ab/"}},
+                    {"path": {"prefix": "/%61pi/%40scope/"}},
+                    {"path": {"template": "/%61pi/{id}"}}
+                ]},
+                "middlewares": ["strip", "add"], "service": "local"
+            }}
+        });
+        let compile = |raw| {
+            serde_json::from_value::<Config>(raw)
+                .unwrap()
+                .compile()
+                .map(|cfg| cfg.http)
+        };
+        let graph = compile(raw.clone()).unwrap();
+        let router = &graph.routers[0];
+        assert!(!router.allow_encoded_slashes);
+        let MatchExprNode::Any(paths) = &router.matcher else {
+            panic!()
+        };
+        assert!(
+            matches!(&paths[0], MatchExprNode::Path(PathPredicate::Exact { canonical, comparison }) if canonical == "/api/a%3Ab/" && comparison == "/api/a:b/")
+        );
+        assert!(
+            matches!(&paths[1], MatchExprNode::Path(PathPredicate::Prefix(s)) if s == "/api/@scope")
+        );
+        assert!(
+            matches!(&paths[2], MatchExprNode::Path(PathPredicate::Template(s)) if s.canonical == "/api/{id}")
+        );
+        assert!(
+            matches!(&graph.middlewares["strip"], MiddlewareNode::StripPrefix { prefixes } if prefixes == &["/api/@scope"])
+        );
+        assert!(
+            matches!(&graph.middlewares["add"], MiddlewareNode::AddPrefix { prefix } if prefix == "/v2/%40scope")
+        );
+
+        for (op, value) in [
+            ("exact", "/a%2fb"),
+            ("prefix", "/a//"),
+            ("template", "/%2e/{id}"),
+        ] {
+            let mut bad = raw.clone();
+            bad["http"]["routers"]["api"]["match"]["any"][1]["path"] =
+                serde_json::json!({(op):value});
+            assert_eq!(
+                compile(bad).unwrap_err().path,
+                format!("http.routers.api.match.any[1].path.{op}")
+            );
+        }
+        let mut bad = raw.clone();
+        bad["http"]["middlewares"]["strip"]["prefixes"][0] = "/%".into();
+        assert_eq!(
+            compile(bad).unwrap_err().path,
+            "http.middlewares.strip.prefixes[0]"
+        );
+        for replacement in ["/items?q=$1", "/items#$1"] {
+            let mut bad = raw.clone();
+            bad["http"]["middlewares"]["rewrite"] = serde_json::json!({
+                "kind":"replace_path_regex", "pattern":"^/api/(.*)$", "replacement":replacement
+            });
+            assert_eq!(
+                compile(bad).unwrap_err().path,
+                "http.middlewares.rewrite.replacement"
+            );
+        }
+        raw["http"]["middlewares"]["add"]["prefix"] = "/a%2fb".into();
+        assert_eq!(
+            compile(raw.clone()).unwrap_err().path,
+            "http.middlewares.add.prefix"
+        );
+        raw["http"]["routers"]["api"]["allow_encoded_slashes"] = true.into();
+        assert!(compile(raw).unwrap().routers[0].allow_encoded_slashes);
     }
 
     #[test]

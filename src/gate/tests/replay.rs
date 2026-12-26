@@ -352,6 +352,139 @@ mod ingress {
     }
 
     #[tokio::test]
+    async fn failover_and_mirror_sign_the_canonical_paths() {
+        use crate::ctx::{RequestContext, sign};
+        use ctx::{ContextVerifier, ExpectedRequest, StaticKeyResolver, VerifierConfig};
+        use serde_json::json;
+
+        const CHILD: &str = "STARGATE_TEST_SIGNED_PATHS";
+        const ISSUER: &str = "https://issuer.example.com";
+        const KID: &str = "stargate-internal-test";
+        const REQUEST_ID: &str = "01JZ000000000000000000000R";
+        if std::env::var_os(CHILD).is_none() {
+            let output = crate::conf::child_test::run(
+                "gate::tests::replay::ingress::failover_and_mirror_sign_the_canonical_paths",
+                |command| {
+                    command
+                        .env(CHILD, "1")
+                        .env("INTERNAL_CONTEXT_ISSUER", ISSUER)
+                        .env("INTERNAL_CONTEXT_KID", KID)
+                        .env(
+                            "INTERNAL_CONTEXT_PRIVATE_KEY_PATH",
+                            concat!(
+                                env!("CARGO_MANIFEST_DIR"),
+                                "/crates/ctx/tests/fixtures/private.pem"
+                            ),
+                        )
+                        .env("INTERNAL_CONTEXT_JWKS_PATH", "jwks.json");
+                },
+            );
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let jwk: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/crates/ctx/tests/fixtures/public.jwk.json"
+        )))
+        .unwrap();
+        std::fs::write("jwks.json", json!({"keys":[jwk]}).to_string()).unwrap();
+        sign::init().unwrap();
+
+        let primary = Upstream::start(Outcome::Status(503)).await;
+        let backup = Upstream::start(Outcome::Status(200)).await;
+        let mirror = Upstream::start(Outcome::Status(200)).await;
+        let mut raw = serde_json::to_value(config(&primary, &backup)).unwrap();
+        let http = &mut raw["http"];
+        http["upstreams"]["mirror"] = json!({"targets":[{"url":mirror.url}]});
+        for name in ["primary", "backup", "mirror"] {
+            http["upstreams"][name]["internal_context"] = json!({"audience":"urn:orders"});
+        }
+        http["services"]["mirror"] = json!({"kind":"load_balancer","upstream":"mirror"});
+        http["services"]["root"] = json!({
+            "kind":"mirror","service":"entry","mirrors":[{"service":"mirror","percent":100}]
+        });
+        http["middlewares"] = json!({
+            "strip": {"kind":"strip_prefix","prefixes":["/%61pi", "/@scope"]},
+            "rewrite": {"kind":"replace_path_regex","pattern":"^/orders/","replacement":"/%69tems/"},
+            "alias": {"kind":"replace_path_regex","pattern":"^/alias/%40","replacement":"/%40"},
+            "add": {"kind":"add_prefix","prefix":"/v%32"}
+        });
+        http["routers"]["entry"] = json!({
+            "priority":1, "match":{"path":{"template":"/api/%6Frders/{id}/"}},
+            "service":"root","middlewares":["strip","rewrite","add"]
+        });
+        http["routers"]["public"] = json!({
+            "match":{"path":{"prefix":"/"}}, "service":"backup", "middlewares":["alias","strip"]
+        });
+        let gate = Arc::new(test_support::gate(serde_json::from_value(raw).unwrap()));
+        let cases = [
+            (
+                "/%61pi/orders/a%3ab/?q=%2f",
+                "/api/orders/a%3Ab/",
+                "/v2/items/a%3Ab/?q=%2f",
+            ),
+            ("/a%3Ab", "/a%3Ab", "/a%3Ab"),
+            ("/a%2Bb", "/a%2Bb", "/a%2Bb"),
+            ("/%40scope/a%3Ab", "/%40scope/a%3Ab", "/a%3Ab"),
+            ("/alias/%40scope/x%2by", "/alias/%40scope/x%2By", "/x%2By"),
+        ];
+        for (input, _, _) in cases {
+            let mut req = request(&gate, Method::GET, Body::empty());
+            *req.uri_mut() = input.parse().unwrap();
+            req.extensions_mut().insert(RequestContext::new(
+                REQUEST_ID.into(),
+                jiff::Timestamp::now(),
+                None,
+                None,
+                None,
+            ));
+            assert_eq!(send(req).await.status(), StatusCode::OK, "{input}");
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while gate.resources.tracked_tasks() > 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+
+        let resolver =
+            StaticKeyResolver::from_rsa_pem(KID, sign::test_support::PUBLIC_KEY).unwrap();
+        let verifier = ContextVerifier::new(
+            VerifierConfig::new(ISSUER, "urn:orders", 5).unwrap(),
+            Arc::new(resolver),
+        );
+        for (upstream, expected) in [
+            (primary, &cases[..1]),
+            (backup, &cases[..]),
+            (mirror, &cases[..1]),
+        ] {
+            let records = upstream.records();
+            assert_eq!(records.len(), expected.len());
+            for (record, &(_, original, forwarded)) in records.iter().zip(expected) {
+                assert_eq!(record.uri, forwarded);
+                let trusted = verifier
+                    .verify(
+                        record.headers["stargate-context"].to_str().unwrap(),
+                        ExpectedRequest {
+                            method: "GET",
+                            encoded_path: record.uri.path(),
+                            request_id: REQUEST_ID,
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(trusted.context().request.original_path, original);
+                assert_eq!(trusted.context().request.path, record.uri.path());
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn mutations_stream_past_the_replay_cap_without_reserving_failover_storage() {
         for method in [Method::POST, Method::PATCH] {
             for declared_length in [false, true] {

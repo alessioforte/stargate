@@ -1,3 +1,5 @@
+mod paths;
+
 use crate::{
     api::{
         plane::{Plane, PlaneSet},
@@ -160,7 +162,9 @@ async fn iam_routes_reject_a_body_over_the_explicit_limit() {
 #[tokio::test]
 async fn a_listener_serves_only_the_planes_it_declares() {
     let upstream = Upstream::start().await;
-    let gate = Arc::new(test_support::gate(config(&upstream.url)));
+    let mut config = config(&upstream.url);
+    config.http.routers["backend"].allow_encoded_slashes = true;
+    let gate = Arc::new(test_support::gate(config));
     let identity = spawn_listener(
         "identity",
         PlaneSet::parse("identity").unwrap(),
@@ -202,6 +206,19 @@ async fn a_listener_serves_only_the_planes_it_declares() {
         status(api.addresses[0], "/assets/").await,
         StatusCode::OK.as_u16()
     );
+    // A literal path no admin route matches is proxied too. One that only
+    // decodes to a control-plane path is not.
+    assert_eq!(
+        body(api.addresses[0], "/admin/unknown").await,
+        "GET /admin/unknown 0"
+    );
+    for path in ["/%61dmin/unknown", "/admin%2Funknown", "/%73targate%2fx"] {
+        assert_eq!(
+            status(api.addresses[0], path).await,
+            StatusCode::NOT_FOUND.as_u16(),
+            "{path}"
+        );
+    }
 
     // Management: probes, and nothing else.
     assert_eq!(
@@ -291,13 +308,12 @@ async fn the_implicit_listener_keeps_serving_the_probes() {
 }
 
 #[tokio::test]
-async fn a_gateway_only_listener_forwards_the_client_path_unchanged() {
+async fn a_gateway_only_listener_preserves_the_trailing_slash() {
     let upstream = Upstream::start().await;
     let gate = Arc::new(test_support::gate(config(&upstream.url)));
     let gateway = spawn_listener("gateway", PlaneSet::parse("gateway").unwrap(), gate).await;
 
-    // No normalisation and no IAM routes: the upstream receives the path the
-    // client sent, and the server's own routes are not served here.
+    // The gateway keeps the trailing slash even for a path served elsewhere by IAM.
     for path in ["/assets/", "/docs/"] {
         assert_eq!(
             body(gateway.addresses[0], path).await,
@@ -453,7 +469,7 @@ fn plane_sets_parse_and_print_their_planes() {
 }
 
 #[tokio::test]
-async fn gateway_hands_paths_to_the_upstream_unchanged() {
+async fn gateway_fallback_keeps_the_trailing_slash() {
     let upstream = Upstream::start().await;
     let app = app_for(&upstream, IamHosts::default());
     for path in ["/assets/", "/docs/terms/"] {
@@ -480,7 +496,7 @@ async fn gateway_hands_paths_to_the_upstream_unchanged() {
 }
 
 #[tokio::test]
-async fn hosts_outside_the_iam_planes_reach_the_gateway_with_the_client_path() {
+async fn hosts_outside_the_iam_planes_keep_the_trailing_slash() {
     let upstream = Upstream::start().await;
     let hosts =
         IamHosts::parse(Some("identity.example.com"), "https://identity.example.com").unwrap();
@@ -953,8 +969,10 @@ async fn only_a_tls_listener_marks_cookies_secure_and_sends_hsts() {
 
 #[tokio::test]
 async fn listeners_without_admin_reserve_control_plane_paths_on_iam_hosts() {
-    let upstream = Upstream::start().await;
-    let gate = Arc::new(test_support::gate(config(&upstream.url)));
+    let (url, mut paths, server) = paths::recording_upstream().await;
+    let mut config = config(&url);
+    config.http.routers["backend"].allow_encoded_slashes = true;
+    let gate = Arc::new(test_support::gate(config));
     let hosts =
         IamHosts::parse(Some("identity.example.com"), "https://identity.example.com").unwrap();
     for planes in ["identity,gateway", "gateway"] {
@@ -964,16 +982,23 @@ async fn listeners_without_admin_reserve_control_plane_paths_on_iam_hosts() {
             hosts.clone(),
         )
         .layer(Extension(gate.clone()));
-        for path in [
-            "/admin",
-            "/admin/",
-            "/admin/me",
-            "/admin/unknown",
-            "/admin/me/",
-            "/stargate",
-            "/stargate/",
-            "/stargate/users",
-            "/stargate/assets/app.js",
+        for (path, canonical) in [
+            ("/%61dmin", "/admin"),
+            ("/%61dmin/me", "/admin/me"),
+            ("/%73targate/users", "/stargate/users"),
+            ("/admin%2Fusers", "/admin%2Fusers"),
+            ("/admin%2fusers", "/admin%2Fusers"),
+            ("/stargate%2Fusers", "/stargate%2Fusers"),
+            ("/%73targate%2fusers", "/stargate%2Fusers"),
+            ("/admin", "/admin"),
+            ("/admin/", "/admin/"),
+            ("/admin/me", "/admin/me"),
+            ("/admin/unknown", "/admin/unknown"),
+            ("/admin/me/", "/admin/me/"),
+            ("/stargate", "/stargate"),
+            ("/stargate/", "/stargate/"),
+            ("/stargate/users", "/stargate/users"),
+            ("/stargate/assets/app.js", "/stargate/assets/app.js"),
         ] {
             for method in [Method::GET, Method::POST, Method::OPTIONS] {
                 let response = router
@@ -989,6 +1014,7 @@ async fn listeners_without_admin_reserve_control_plane_paths_on_iam_hosts() {
                     .await
                     .unwrap();
                 assert_eq!(response.status(), StatusCode::NOT_FOUND, "{planes} {path}");
+                assert!(paths.is_empty(), "{planes} {path}");
             }
             let response = router
                 .clone()
@@ -1002,9 +1028,10 @@ async fn listeners_without_admin_reserve_control_plane_paths_on_iam_hosts() {
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::OK, "non-IAM host {path}");
-            assert_eq!(text(response).await, format!("GET {path} 0"));
+            assert_eq!(paths.try_recv().unwrap(), canonical);
         }
     }
+    server.abort();
 }
 
 #[tokio::test]
@@ -1034,20 +1061,20 @@ async fn documentation_contains_only_the_listeners_planes() {
 async fn the_configured_console_path_is_reserved_on_public_listeners() {
     const CHILD: &str = "STARGATE_CUSTOM_CONSOLE_BOUNDARY_TEST";
     if std::env::var_os(CHILD).is_none() {
-        let output = crate::conf::child_test::run(
-            "api::plane::tests::the_configured_console_path_is_reserved_on_public_listeners",
-            |command| {
-                command
-                    .env(CHILD, "1")
-                    .env("CONSOLE_APP_BASE_PATH", "/control");
-            },
-        );
-        assert!(
-            output.status.success(),
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        for mount in ["/control/@ops", "/control/%40ops"] {
+            let output = crate::conf::child_test::run(
+                "api::plane::tests::the_configured_console_path_is_reserved_on_public_listeners",
+                |command| {
+                    command.env(CHILD, "1").env("CONSOLE_APP_BASE_PATH", mount);
+                },
+            );
+            assert!(
+                output.status.success(),
+                "{mount}\n{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
         return;
     }
     let upstream = Upstream::start().await;
@@ -1060,10 +1087,14 @@ async fn the_configured_console_path_is_reserved_on_public_listeners() {
         &upstream.url,
     )))));
     for path in [
-        "/control",
-        "/control/",
-        "/control/users",
-        "/control/assets/app.js",
+        "/control/@ops",
+        "/%63ontrol/@ops",
+        "/con%74rol/@ops/users",
+        "/control/@ops/",
+        "/control/@ops/users",
+        "/control/@ops/assets/app.js",
+        "/control/%40ops/users",
+        "/control%2F%40ops%2Fusers",
     ] {
         assert_eq!(
             router

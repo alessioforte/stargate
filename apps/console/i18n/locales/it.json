@@ -484,6 +484,8 @@
   "unknownLimitReference": "Seleziona un limite esistente.",
   "scope": "Ambito",
   "onMissing": "Se mancante",
+  "allowEncodedSlashes": "Consenti barre codificate",
+  "allowEncodedSlashesDescription": "Mantieni %2F nel percorso inviato al servizio a monte.",
   "responseMode": "Durata della risposta",
   "routerRequestTimeout": "Timeout della richiesta",
   "routerUploadIdleTimeout": "Timeout di inattività del caricamento",

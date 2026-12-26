@@ -90,6 +90,21 @@ fn http2_client() -> Client<HttpConnector, Body> {
 }
 
 #[tokio::test]
+async fn invalid_grpc_paths_return_invalid_argument() {
+    let gate = Arc::new(test_support::gate(gate::cfg::Config::default()));
+    let mut request = Request::builder()
+        .method("POST")
+        .uri("/example.Service//Method")
+        .header("content-type", "application/grpc")
+        .body(Body::empty())
+        .unwrap();
+    request.extensions_mut().insert(gate);
+    let response = service(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["grpc-status"], "3");
+}
+
+#[tokio::test]
 async fn tonic_unary_and_server_streaming_pass_through_gateway() {
     let (upstream, reporter) = health_server().await;
     let gate = Arc::new(test_support::gate(config(&upstream.url)));
