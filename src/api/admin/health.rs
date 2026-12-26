@@ -191,6 +191,15 @@ fn health_response(gate: &Gate, dependencies: DependencyHealth) -> Response {
     (status, Json(body)).into_response()
 }
 
+/// Readiness diagnostics and authentication failures have distinct envelopes.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+enum AdminHealthUnavailable {
+    Health(Box<AdminHealth>),
+    State(ErrorResponse),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,13 +450,4 @@ mod fail_open_tests {
         })
         .await;
     }
-}
-
-/// Readiness diagnostics and authentication failures have distinct envelopes.
-#[derive(serde::Serialize, utoipa::ToSchema)]
-#[serde(untagged)]
-#[allow(dead_code)]
-enum AdminHealthUnavailable {
-    Health(Box<AdminHealth>),
-    State(ErrorResponse),
 }
