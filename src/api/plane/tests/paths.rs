@@ -9,14 +9,14 @@ use tokio::{
     io::AsyncWriteExt,
     net::{TcpListener, TcpStream},
     sync::mpsc,
+    task::JoinHandle,
 };
 use tokio_tungstenite::{connect_async, tungstenite::Error};
 
-#[tokio::test]
-async fn http_and_websocket_use_the_same_path_rules() {
+async fn recording_upstream() -> (String, mpsc::UnboundedReceiver<http::Uri>, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let (observed, mut paths) = mpsc::unbounded_channel();
+    let (observed, paths) = mpsc::unbounded_channel();
     let upstream = Router::new().fallback(move |mut request: Request| {
         let observed = observed.clone();
         async move {
@@ -33,6 +33,40 @@ async fn http_and_websocket_use_the_same_path_rules() {
     });
     let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
 
+    (url, paths, server)
+}
+
+async fn protected_path(url: &str, matcher: serde_json::Value) -> super::RunningListeners {
+    let mut raw = serde_json::to_value(config(url)).unwrap();
+    let http = &mut raw["http"];
+    http["policies"]["login"] = json!({"kind":"auth", "strategies":["jwt"]});
+    http["routers"]["members"] = json!({
+        "priority":1, "match":{"path":matcher}, "policies":["login"], "service":"backend"
+    });
+    let gate = Arc::new(test_support::gate(serde_json::from_value(raw).unwrap()));
+    spawn_listener("gateway", PlaneSet::of(Plane::Gateway), gate).await
+}
+
+#[tokio::test]
+async fn literal_and_encoded_utf8_paths_share_the_same_policy() {
+    let (url, mut paths, server) = recording_upstream().await;
+    for prefix in ["/caff%C3%A8", "/caffè"] {
+        let gateway = protected_path(&url, json!({"prefix":prefix})).await;
+        let address = gateway.addresses[0];
+        for path in ["/caffè/x", "/caff%C3%A8/x"] {
+            assert_eq!(super::status(address, path).await, 401, "{prefix} {path}");
+        }
+        assert!(paths.is_empty());
+        assert_eq!(super::status(address, "/thé/x").await, 200);
+        assert_eq!(paths.try_recv().unwrap(), "/th%C3%A9/x");
+        gateway.stop().await;
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn http_and_websocket_use_the_same_path_rules() {
+    let (url, mut paths, server) = recording_upstream().await;
     let mut raw = serde_json::to_value(config(&url)).unwrap();
     let http = &mut raw["http"];
     http["policies"]["login"] = json!({"kind":"auth", "strategies":["jwt"]});

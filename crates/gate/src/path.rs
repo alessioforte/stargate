@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, fmt::Write};
 
 /// One encoded path for configuration, routing and dispatch. The router decides
 /// whether to admit a retained %2F, so segment checks must work either way.
@@ -13,13 +13,22 @@ pub fn canonical_path(
     // RFC 3986 §§2.1, 2.3 and 6.2.2. Never decode a reserved character.
     let mut output = String::new();
     let mut start = 0;
-    for (index, byte) in path.bytes().enumerate() {
-        match byte {
-            b'%' => {}
-            b'\\' | b'?' | b'#' | b'<' | b'>' | b'`' | 0..=b' ' | 127 => {
+    for (index, ch) in path.char_indices() {
+        match ch {
+            '%' => {}
+            '\\' | '?' | '#' | '<' | '>' | '`' | '\0'..=' ' | '\x7f' => {
                 return Err("invalid path character");
             }
-            _ => continue,
+            c if c.is_ascii() => continue,
+            _ => {
+                // RFC 3987 §3.1 maps literal non-ASCII text to its UTF-8 octets.
+                output.push_str(&path[start..index]);
+                start = index + ch.len_utf8();
+                for byte in &path.as_bytes()[index..start] {
+                    write!(output, "%{byte:02X}").unwrap();
+                }
+                continue;
+            }
         }
         let hex = path
             .as_bytes()
@@ -49,9 +58,7 @@ pub fn canonical_path(
         if unreserved {
             output.push(char::from(decoded));
         } else {
-            output.push('%');
-            output.push(char::from(hex[0].to_ascii_uppercase()));
-            output.push(char::from(hex[1].to_ascii_uppercase()));
+            write!(output, "%{decoded:02X}").unwrap();
         }
         start = index + 3;
     }
@@ -108,6 +115,15 @@ mod tests {
             canonical_path(expected, true),
             Ok(Cow::Borrowed(_))
         ));
+    }
+
+    #[test]
+    fn literal_utf8_uses_uppercase_escapes() {
+        assert_eq!(canonical_path("/caffè", false).unwrap(), "/caff%C3%A8");
+        assert_eq!(
+            canonical_path("/%61è茶/%3a💡", false).unwrap(),
+            "/a%C3%A8%E8%8C%B6/%3A%F0%9F%92%A1"
+        );
     }
 
     #[test]
