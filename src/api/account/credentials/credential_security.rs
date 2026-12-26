@@ -729,7 +729,7 @@ async fn completed_password_login_suite() {
     use crate::iam::oidc::{interactions, request::AuthorizationRequest};
     use crate::iam::otp::{
         DEFAULT_MFA_PURPOSE,
-        types::{PendingMfaLogin, StoredOtpChallenge},
+        types::{LoginFirstFactor, PendingMfaLogin, StoredOtpChallenge},
         util,
     };
 
@@ -832,7 +832,9 @@ async fn completed_password_login_suite() {
             login_generation: None,
         },
         auth_time: now as usize,
-        requested_org_id: None,
+        first_factor: LoginFirstFactor::Password {
+            requested_org_id: None,
+        },
         created_at_unix: now,
         expires_at_unix: now + 300,
     };

@@ -2,9 +2,9 @@
 //!
 //! Browsers start at `/oauth/{provider}/start`, which binds a `state` to a
 //! cookie and redirects to the provider; its callback (`/oauth/{provider}`)
-//! signs in and redirects to the auth app. API clients instead take a
-//! `state` from `POST /oauth/state`, run the provider's authorization
-//! themselves, and get the tokens from the callback as JSON.
+//! redirects to the auth app for login MFA or organization selection.
+//! API clients take a `state` from `POST /oauth/state`, run the provider's
+//! authorization themselves, and get a challenge or tokens as JSON.
 
 pub mod github;
 pub mod google;
@@ -17,6 +17,8 @@ use crate::conf::features::{SelfServiceRefusal, features};
 use crate::ctx::audit_request_from;
 use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::fed::state::{BrowserSignIn, OAuthState, create_oauth_state, take_oauth_state};
+use crate::iam::otp::service::maybe_start_login_mfa;
+use crate::iam::otp::types::{LoginFirstFactor, LoginMfaRequiredResponse};
 use crate::iam::sess::issuance::{IssuedSession, start_user_session};
 use crate::web::request::RequestExt;
 use axum::extract::{Query, Request};
@@ -256,8 +258,14 @@ async fn browser_callback(
     let Some(code) = nonempty(query.code.as_deref()) else {
         return login_failure(return_to, LoginError::Failed, secure);
     };
-    match signed_in(provider, code, audit_request, locale).await {
-        Ok(session) => {
+    match sign_in(provider, code, audit_request, locale).await {
+        Ok(FederatedLogin::MfaRequired(challenge)) => {
+            let mut params = vec![("challenge_id", challenge.challenge_id.as_str())];
+            params.extend(return_to.map(|value| ("return_to", value)));
+            let location = crate::web::links::auth_app_redirect("login/mfa", &params);
+            redirect(&location, &[state_cookie("", 0, secure)])
+        }
+        Ok(FederatedLogin::SignedIn(session)) => {
             let params: Vec<(&str, &str)> = return_to
                 .map(|return_to| vec![("return_to", return_to)])
                 .unwrap_or_default();
@@ -287,30 +295,40 @@ async fn api_callback(
 ) -> Result<Response, ErrorResponse> {
     let code = nonempty(query.code.as_deref())
         .ok_or_else(|| ErrorResponse::new(ErrorCode::SocialAuthorizationCodeMissing))?;
-    session_response(
-        signed_in(provider, code, audit_request, locale).await?,
-        secure,
-    )
+    match sign_in(provider, code, audit_request, locale).await? {
+        FederatedLogin::MfaRequired(challenge) => Ok(challenge.into_response()),
+        FederatedLogin::SignedIn(session) => session_response(session, secure),
+    }
 }
 
-async fn signed_in(
+pub(crate) enum FederatedLogin {
+    MfaRequired(LoginMfaRequiredResponse),
+    SignedIn(IssuedSession),
+}
+
+async fn sign_in(
     provider: Provider,
     code: &str,
     audit_request: TrustedAuditRequest,
     locale: Option<tools::Locale>,
-) -> Result<IssuedSession, ErrorResponse> {
+) -> Result<FederatedLogin, ErrorResponse> {
     let user = provider.sign_in(code, audit_request, locale).await?;
-    start_federated_session(user).await
+    start_federated_login(user).await
 }
 
 /// Sign a provider identity in. The generation is read as soon as the account
 /// is known, before any session state is written, so a full revocation cannot
 /// leave a session created by a callback that started before it.
-pub(crate) async fn start_federated_session(
+pub(crate) async fn start_federated_login(
     user: db::ent::User,
-) -> Result<IssuedSession, ErrorResponse> {
+) -> Result<FederatedLogin, ErrorResponse> {
     let generation = crate::iam::auth::login_generation::LoginGeneration::read(&user.id).await?;
     let auth_time = jiff::Timestamp::now().as_second() as usize;
+    if let Some(challenge) =
+        maybe_start_login_mfa(&user, auth_time, LoginFirstFactor::Federated, &generation).await?
+    {
+        return Ok(FederatedLogin::MfaRequired(challenge));
+    }
     start_user_session(
         user,
         auth_time,
@@ -319,6 +337,7 @@ pub(crate) async fn start_federated_session(
         &generation,
     )
     .await
+    .map(FederatedLogin::SignedIn)
 }
 
 /// Why a browser sign-in failed, as the auth app's login page reads it from
@@ -330,6 +349,8 @@ enum LoginError {
     EmailInvalid,
     AccountNotProvisioned,
     DomainNotAllowed,
+    TooManyAttempts,
+    ServerError,
     Failed,
 }
 
@@ -341,6 +362,8 @@ impl LoginError {
             Self::EmailInvalid => "social_email_invalid",
             Self::AccountNotProvisioned => "social_account_not_provisioned",
             Self::DomainNotAllowed => "social_domain_not_allowed",
+            Self::TooManyAttempts => "too_many_attempts",
+            Self::ServerError => "server_error",
             Self::Failed => "social_failed",
         }
     }
@@ -353,6 +376,9 @@ impl From<&ErrorResponse> for LoginError {
             ErrorCode::SocialEmailInvalid => Self::EmailInvalid,
             ErrorCode::SocialAccountNotProvisioned => Self::AccountNotProvisioned,
             ErrorCode::SignupDomainNotAllowed => Self::DomainNotAllowed,
+            ErrorCode::SocialTokenExchangeFailed | ErrorCode::SocialUserInfoFailed => Self::Failed,
+            _ if error.status == StatusCode::TOO_MANY_REQUESTS => Self::TooManyAttempts,
+            _ if error.status.is_server_error() => Self::ServerError,
             _ => Self::Failed,
         }
     }

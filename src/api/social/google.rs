@@ -37,7 +37,7 @@ pub async fn get_google_start(req: Request) -> Result<Response, ErrorResponse> {
     get,
     path = "/oauth/google",
     tags = ["OAuth"],
-    description = "Google's callback. A sign-in started at `/oauth/google/start` redirects to the auth app (the organization picker, or the login page with `error`). A `state` from `POST /oauth/state` gets the tokens as JSON. The Google authorization must include the `email` scope: the account is matched or created by its verified email.",
+    description = "Google's callback. A sign-in started at `/oauth/google/start` redirects to the auth app for required email verification, organization selection or a login error. With a `state` from `POST /oauth/state`, the callback returns JSON. If MFA is required, submit the code to `PUT /account/login/mfa/challenges/{challenge_id}` to get tokens. The Google authorization must include the `email` scope: the account is matched or created by its verified email.",
     params(
         ("code" = Option<String>, Query, description = "Authorization code"),
         ("state" = Option<String>, Query, description = "OAuth state token"),
@@ -45,12 +45,15 @@ pub async fn get_google_start(req: Request) -> Result<Response, ErrorResponse> {
     ),
     responses(
         (status = 200, description = "OK (`POST /oauth/state` sign-ins)", body = crate::api::account::AuthResponse),
+        (status = 202, description = "Login MFA required", body = crate::api::account::otp::LoginMfaRequiredResponse),
         (status = 302, description = "Browser sign-ins: to the auth app"),
         (status = 400, description = "Missing code or invalid state", body = ErrorResponse),
         (status = 403, description = "The Google account's email is not verified or is an address Stargate cannot use (`social.email_unverified`, `social.email_invalid`), or no Stargate account uses it and `SIGNUP_MODE` does not create one (`social.account_not_provisioned`, `signup.domain_not_allowed`)", body = ErrorResponse),
         (status = 404, description = "Google sign-in is not configured on this server (`feature.disabled`)", body = ErrorResponse),
+        (status = 429, description = "Too many verification-code requests", body = ErrorResponse),
         (status = 500, description = "Internal Server Error", body = ErrorResponse),
         (status = 502, description = "Bad Gateway", body = ErrorResponse),
+        (status = 503, description = "Service Unavailable", body = ErrorResponse),
     )
 )]
 pub async fn get_google(req: Request) -> Response {

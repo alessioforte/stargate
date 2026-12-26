@@ -15,8 +15,9 @@ use super::rate::{
     check_and_record_step_up_request,
 };
 use super::types::{
-    LoginMfaRequiredResponse, MfaMethodsResponse, MfaVerificationResponse, OtpChallengeResponse,
-    OtpMethod, PendingMfaLogin, StoredOtpChallenge, VerifiedChallenge, VerifiedPendingLogin,
+    LoginFirstFactor, LoginMfaRequiredResponse, MfaMethodsResponse, MfaVerificationResponse,
+    OtpChallengeResponse, OtpMethod, PendingMfaLogin, StoredOtpChallenge, VerifiedChallenge,
+    VerifiedPendingLogin,
 };
 use super::util::{
     current_unix_time, email_otp_config, email_otp_pepper, invalid_or_expired_code,
@@ -175,7 +176,7 @@ pub(crate) async fn login_mfa_required(user: &db::ent::User) -> Result<bool, Err
 pub(crate) async fn maybe_start_login_mfa(
     user: &db::ent::User,
     auth_time: usize,
-    requested_org_id: Option<&str>,
+    first_factor: LoginFirstFactor,
     generation: &crate::iam::auth::login_generation::LoginGeneration,
 ) -> Result<Option<LoginMfaRequiredResponse>, ErrorResponse> {
     let policy = mfa_policy_for_user(user).await?;
@@ -195,7 +196,7 @@ pub(crate) async fn maybe_start_login_mfa(
             user,
             method,
             auth_time,
-            requested_org_id,
+            first_factor,
             generation,
             current_unix_time()?,
         )
@@ -208,7 +209,7 @@ async fn start_email_login_mfa(
     user: &db::ent::User,
     method: OtpMethod,
     auth_time: usize,
-    requested_org_id: Option<&str>,
+    first_factor: LoginFirstFactor,
     generation: &crate::iam::auth::login_generation::LoginGeneration,
     now: u64,
 ) -> Result<LoginMfaRequiredResponse, ErrorResponse> {
@@ -234,7 +235,7 @@ async fn start_email_login_mfa(
         method,
         challenge,
         auth_time,
-        requested_org_id: requested_org_id.map(str::to_string),
+        first_factor,
         created_at_unix: now,
         expires_at_unix: response.expires_at_unix,
     };
@@ -270,7 +271,7 @@ pub(crate) async fn complete_login_mfa(
     (
         db::ent::User,
         usize,
-        Option<String>,
+        LoginFirstFactor,
         crate::iam::auth::login_generation::LoginGeneration,
     ),
     ErrorResponse,
@@ -296,7 +297,7 @@ pub(crate) async fn complete_login_mfa(
     Ok((
         user,
         pending.auth_time,
-        pending.requested_org_id,
+        pending.first_factor,
         pending.login_generation,
     ))
 }

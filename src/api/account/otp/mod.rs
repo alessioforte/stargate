@@ -8,7 +8,6 @@ pub use crate::iam::otp::{
     MfaMethodsResponse, MfaMode, MfaVerificationResponse, OtpChallengeResponse, OtpMethod,
     PasswordlessEmailOtpRequestBody, PasswordlessEmailOtpVerifyRequestBody,
 };
-pub(crate) use login_mfa::maybe_start_login_mfa;
 pub use login_mfa::put_login_mfa_challenge;
 pub use mfa::{get_mfa_methods, post_mfa_challenge, put_mfa_challenge};
 pub use passwordless::{post_login_email_otp, put_login_email_otp};
