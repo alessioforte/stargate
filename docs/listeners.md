@@ -70,12 +70,14 @@ every listener states its own values.
 ### Planes
 
 On IAM hosts, listeners without `admin` reserve `/admin` and the configured
-Console path (including descendants) with `404`. On an IAM host, a gateway
-request that decodes to one of these paths also receives `404` before router
-selection. This check treats `%2F` as a separator even when the router allows
-encoded slashes. Other hosts keep gateway routing. Identity and admin listeners
-serve `/docs`, containing only the planes that listener serves. Admin API
-credentials must use `Authorization: Bearer` or `x-api-key` headers.
+Console path (including descendants) with `404`. On a listener with both `admin`
+and `gateway`, a literal path under `/admin` that no admin route matches follows
+gateway routing. An encoded path that becomes one of these paths only after
+decoding receives `404` before router selection on every listener. This check
+treats `%2F` as a separator even when the router allows encoded slashes. Other
+hosts keep gateway routing. Identity and admin listeners serve `/docs`,
+containing only the planes that listener serves. Admin API credentials must use
+`Authorization: Bearer` or `x-api-key` headers.
 
 | Plane        | Routes                                                                 |
 | ------------ | ---------------------------------------------------------------------- |

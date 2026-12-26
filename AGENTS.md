@@ -1671,10 +1671,11 @@ restores it before canonicalizing the path and forwards the canonical result
 after rewrites. The upstream owns preflights and content encoding.
 Listeners without the admin plane reserve `/admin` and the configured Console
 base path (including their descendants) on IAM hosts with `404`, even with a
-catch-all gateway router. Paths that become reserved after decoding on IAM
-hosts also receive `404`. This check treats `%2F` as a separator. Other hosts
-keep gateway routing. Identity and admin listeners serve `/docs` for their own
-planes only.
+catch-all gateway router. On every listener, a path on an IAM host that becomes
+one of these only after decoding receives `404` too. This check treats `%2F` as
+a separator. A literal path that the admin plane does not match follows gateway
+routing. Other hosts keep gateway routing. Identity and admin listeners serve
+`/docs` for their own planes only.
 IAM APIs never authenticate session/access tokens from query parameters. Signup
 verification (`GET /signup`) and password-reset verification
 (`GET /account/credentials`) take the opaque link token in `Authorization:

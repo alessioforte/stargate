@@ -162,7 +162,9 @@ async fn iam_routes_reject_a_body_over_the_explicit_limit() {
 #[tokio::test]
 async fn a_listener_serves_only_the_planes_it_declares() {
     let upstream = Upstream::start().await;
-    let gate = Arc::new(test_support::gate(config(&upstream.url)));
+    let mut config = config(&upstream.url);
+    config.http.routers["backend"].allow_encoded_slashes = true;
+    let gate = Arc::new(test_support::gate(config));
     let identity = spawn_listener(
         "identity",
         PlaneSet::parse("identity").unwrap(),
@@ -204,6 +206,19 @@ async fn a_listener_serves_only_the_planes_it_declares() {
         status(api.addresses[0], "/assets/").await,
         StatusCode::OK.as_u16()
     );
+    // A literal path no admin route matches is proxied too. One that only
+    // decodes to a control-plane path is not.
+    assert_eq!(
+        body(api.addresses[0], "/admin/unknown").await,
+        "GET /admin/unknown 0"
+    );
+    for path in ["/%61dmin/unknown", "/admin%2Funknown", "/%73targate%2fx"] {
+        assert_eq!(
+            status(api.addresses[0], path).await,
+            StatusCode::NOT_FOUND.as_u16(),
+            "{path}"
+        );
+    }
 
     // Management: probes, and nothing else.
     assert_eq!(
@@ -1046,20 +1061,20 @@ async fn documentation_contains_only_the_listeners_planes() {
 async fn the_configured_console_path_is_reserved_on_public_listeners() {
     const CHILD: &str = "STARGATE_CUSTOM_CONSOLE_BOUNDARY_TEST";
     if std::env::var_os(CHILD).is_none() {
-        let output = crate::conf::child_test::run(
-            "api::plane::tests::the_configured_console_path_is_reserved_on_public_listeners",
-            |command| {
-                command
-                    .env(CHILD, "1")
-                    .env("CONSOLE_APP_BASE_PATH", "/control/@ops");
-            },
-        );
-        assert!(
-            output.status.success(),
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        for mount in ["/control/@ops", "/control/%40ops"] {
+            let output = crate::conf::child_test::run(
+                "api::plane::tests::the_configured_console_path_is_reserved_on_public_listeners",
+                |command| {
+                    command.env(CHILD, "1").env("CONSOLE_APP_BASE_PATH", mount);
+                },
+            );
+            assert!(
+                output.status.success(),
+                "{mount}\n{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
         return;
     }
     let upstream = Upstream::start().await;
