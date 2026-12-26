@@ -72,7 +72,8 @@ every listener states its own values.
 On IAM hosts, listeners without `admin` reserve `/admin` and the configured
 Console path (including descendants) with `404`. On an IAM host, a gateway
 request that decodes to one of these paths also receives `404` before router
-selection. Other hosts keep gateway routing. Identity and admin listeners
+selection. This check treats `%2F` as a separator even when the router allows
+encoded slashes. Other hosts keep gateway routing. Identity and admin listeners
 serve `/docs`, containing only the planes that listener serves. Admin API
 credentials must use `Authorization: Bearer` or `x-api-key` headers.
 

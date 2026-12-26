@@ -697,21 +697,32 @@ Path matcher operators:
 - `template`, for example `/api/users/{id}`
 - `regex`
 
-After ingress admission, the gateway matches a canonical path. Following
+After ingress admission, the gateway builds a canonical path. Following
 RFC 3986 §§2.1 and 2.3, it decodes percent-encoded ASCII letters, digits and
-`-._~`, and uppercases the hex digits in all other escapes. For example,
-`/items/%41%3ab/` becomes `/items/A%3Ab/`. The query is separate and path
-processing leaves it unchanged.
+`-._~`, and uppercases the hex digits in all other escapes. It percent-encodes
+literal non-ASCII text as UTF-8 bytes. For example, `/items/%41%3ab/` becomes
+`/items/A%3Ab/` and `/caffè` becomes `/caff%C3%A8`. The query is separate and
+path processing leaves it unchanged.
 
-The gateway preserves a trailing slash. Neither `exact: /health` nor
+All four matchers compare paths with printable ASCII escapes (`%20` through
+`%7E`) decoded, except for `%2F` and `%25`. Thus `/items/A%3Ab/` matches
+`exact: /items/A:b/`, while `/a%252Fb` and `/a%2Fb` remain distinct. Write
+route regexes with the printable characters themselves, as in `^/@scope/`,
+and use uppercase escapes for encoded slashes (`%2F`), percent signs (`%25`),
+control characters and non-ASCII bytes. Regex syntax applies as written.
+
+The compiler applies the same path rules to `exact`, `prefix`, `template` and
+the prefixes of `strip_prefix` and `add_prefix`. These values start with `/`.
+In a template, `{id}` is a parameter and `%7Bid%7D` matches the literal text
+`{id}`. The gateway preserves a trailing slash. Neither `exact: /health` nor
 `template: /api/users/{id}` matches its counterpart with an extra trailing
-slash. Use a segment `prefix` or a `regex` to accept both forms. The compiler
-applies the same path rules to `exact`, `prefix`, `template` and the prefixes of
-`strip_prefix` and `add_prefix`. These values start with `/`. A trailing slash on
-a prefix is optional. Regular expressions run as written against the canonical
-path. Each rewrite produces another canonical path before the next middleware
-or policy runs. HTTP, WebSocket and gRPC upstreams, including failovers and
-mirrors, receive the resulting path.
+slash. Use a segment `prefix` or a `regex` to accept both forms. A trailing
+slash on a prefix is optional.
+
+Each rewrite produces another canonical path before the next middleware or
+policy runs. HTTP, WebSocket and gRPC upstreams, including failovers and
+mirrors, receive the resulting canonical path. The signed context retains
+the canonical paths before and after rewrites.
 
 Invalid paths return `400 gateway.path_invalid` (gRPC `INVALID_ARGUMENT`).
 This includes incomplete or invalid percent escapes, backslashes (literal or
@@ -720,8 +731,10 @@ checks also treat `%2F` as a separator. When checking for dot segments the
 gateway ignores parameters starting with `;` or `%3B`.
 
 Encoded slashes require `allow_encoded_slashes: true` on the selected router.
-The default is `false`. Enable this only for an API that accepts encoded slashes
-inside identifiers. For example, the following router forwards
+The default is `false`. Enable this only on a specific router for an API that
+accepts encoded slashes inside identifiers. Keep it off on a general router
+that also covers paths with their own routes. For example, `/reports%2Fx`
+does not match `prefix: /reports`. The following router forwards
 `/projects/a%2fb` as `/projects/a%2Fb` and keeps the other checks in force.
 
 ```yaml
@@ -777,7 +790,12 @@ http:
 
 ## Middleware
 
-Path rewrite:
+A rewrite changes only the path. `strip_prefix` uses the same comparison as a
+route prefix and removes the corresponding segments from the canonical path.
+For example, stripping `/@scope` from `/%40scope/a%3Ab` leaves `/a%3Ab`.
+`add_prefix` prepends the canonical prefix. The `pattern` in
+`replace_path_regex` runs on the canonical path, so `^/%40scope/` selects an
+encoded `@`. A `replacement` containing a literal `?` or `#` fails compilation.
 
 ```yaml
 http:
