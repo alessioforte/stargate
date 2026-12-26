@@ -65,6 +65,35 @@ async fn literal_and_encoded_utf8_paths_share_the_same_policy() {
 }
 
 #[tokio::test]
+async fn every_path_matcher_applies_the_same_policy_to_printable_escapes() {
+    let (url, mut paths, server) = recording_upstream().await;
+    for (prefix, encoded) in [("/@scope", "/%40scope/x"), ("/a:b", "/a%3Ab/x")] {
+        for matcher in [
+            json!({"prefix":prefix}),
+            json!({"exact":format!("{prefix}/x")}),
+            json!({"template":format!("{prefix}/{{id}}")}),
+            json!({"regex":format!("^{prefix}/.+$")}),
+        ] {
+            let gateway = protected_path(&url, matcher.clone()).await;
+            let address = gateway.addresses[0];
+            assert_eq!(super::status(address, encoded).await, 401, "{matcher}");
+            let error = connect_async(format!("ws://{address}{encoded}"))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(error, Error::Http(ref response) if response.status() == 401),
+                "{matcher}: {error}"
+            );
+            assert!(paths.is_empty());
+            assert_eq!(super::status(address, "/public").await, 200);
+            assert_eq!(paths.try_recv().unwrap(), "/public");
+            gateway.stop().await;
+        }
+    }
+    server.abort();
+}
+
+#[tokio::test]
 async fn http_and_websocket_use_the_same_path_rules() {
     let (url, mut paths, server) = recording_upstream().await;
     let mut raw = serde_json::to_value(config(&url)).unwrap();
@@ -73,6 +102,10 @@ async fn http_and_websocket_use_the_same_path_rules() {
     http["routers"]["resources"] = json!({
         "priority": 1, "match":{"path":{"prefix":"/resources"}},
         "service":"backend", "policies":["login"]
+    });
+    http["routers"]["single"] = json!({
+        "priority": 1, "match":{"path":{"exact":"/a%2Fb"}},
+        "service":"backend", "allow_encoded_slashes":true, "policies":["login"]
     });
     http["routers"]["ids"] = json!({
         "priority": 1, "match":{"path":{"regex":"^/(projects|x)/"}},
@@ -103,7 +136,8 @@ async fn http_and_websocket_use_the_same_path_rules() {
         ("/a/..%2fb", 400),
         ("/a/%2e%2e%2fb", 400),
         ("//a/b", 400),
-        ("/a%2fb", 400),
+        ("/a%2fc", 400),
+        ("/a%2Fb", 401),
         ("/%2fa/b", 400),
         ("/./a/b", 400),
         ("/a/..;p/b", 400),
@@ -152,6 +186,7 @@ async fn http_and_websocket_use_the_same_path_rules() {
 
     for (input, expected) in [
         ("/projects/a%2Fb", "/projects/a%2Fb"),
+        ("/a%252Fb", "/a%252Fb"),
         ("/%70rojects/a%2fb?x=%2f%61", "/projects/a%2Fb?x=%2f%61"),
         ("/a%20b%3a/%c3%a8/", "/a%20b%3A/%C3%A8/"),
         ("/a;p=1/", "/a;p=1/"),

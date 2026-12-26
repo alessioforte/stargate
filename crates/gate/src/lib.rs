@@ -4,4 +4,4 @@ mod path;
 
 pub use cfg::graph;
 pub use gate::{DynLoadBalancer, PolicySnapshot, Runtime, RuntimeBuilder};
-pub use path::canonical_path;
+pub use path::{canonical_path, comparison_path};

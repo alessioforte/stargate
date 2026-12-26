@@ -196,13 +196,14 @@ async fn handle_request(
     ingress::apply_ingress_limit(&runtime, &client_network, execution, usage)
         .instrument(tracing::debug_span!("gateway.ingress"))
         .await?;
-    prepare_path(&mut req)?;
+    let comparison = prepare_path(&mut req)?;
+    let path = comparison.as_deref().unwrap_or(req.uri().path());
     let router = {
         let _span = tracing::debug_span!("gateway.route_match").entered();
         graph
             .routers
             .iter()
-            .find(|router| router_matches(router, &req))
+            .find(|router| router_matches(router, &req, path))
     };
     // Only the selected router can admit an encoded slash. Never fall
     // through to a lower-priority router for this decision.
@@ -242,7 +243,7 @@ async fn handle_request(
 
     if let Some(telemetry) = req.extensions().get::<telemetry::HttpRequestTelemetry>() {
         telemetry.record_gateway(&router.name, &router.service, runtime.version);
-        if let Some(route) = super::routing::route_template(&router.matcher, &req) {
+        if let Some(route) = super::routing::route_template(&router.matcher, &req, path) {
             telemetry.record_route(route);
         }
     }
@@ -299,7 +300,7 @@ async fn handle_request(
             stargate.service = %router.service,
         )
         .entered();
-        apply_middlewares(graph, router, &mut req, &mut state)?;
+        apply_middlewares(graph, router, &mut req, &mut state, comparison.as_deref())?;
     }
 
     let request_id = request_id_from(req.extensions());

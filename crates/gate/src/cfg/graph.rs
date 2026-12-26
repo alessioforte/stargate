@@ -3,6 +3,7 @@ use crate::cfg::{
     CompiledIngress, CompiledRuntimeSettings, Limit, LoadBalancer, MtlsConfig, ResponseMode,
     {AuthStrategy, EnvProfile, LimitScope, OnMissingOrg, UpstreamProtocol},
 };
+pub use crate::path::PathTemplate;
 use indexmap::IndexMap;
 use regex::Regex;
 use std::error::Error;
@@ -226,9 +227,12 @@ pub enum ValuePredicate {
 
 #[derive(Debug, Clone)]
 pub enum PathPredicate {
-    Exact(String),
+    Exact {
+        canonical: String,
+        comparison: String,
+    },
     Prefix(String),
-    Template(String),
+    Template(PathTemplate),
     Regex(Regex),
 }
 

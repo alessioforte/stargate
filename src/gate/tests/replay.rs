@@ -409,25 +409,42 @@ mod ingress {
             "kind":"mirror","service":"entry","mirrors":[{"service":"mirror","percent":100}]
         });
         http["middlewares"] = json!({
-            "strip": {"kind":"strip_prefix","prefixes":["/%61pi"]},
+            "strip": {"kind":"strip_prefix","prefixes":["/%61pi", "/@scope"]},
             "rewrite": {"kind":"replace_path_regex","pattern":"^/orders/","replacement":"/%69tems/"},
+            "alias": {"kind":"replace_path_regex","pattern":"^/alias/%40","replacement":"/%40"},
             "add": {"kind":"add_prefix","prefix":"/v%32"}
         });
         http["routers"]["entry"] = json!({
-            "match":{"path":{"template":"/api/%6Frders/{id}/"}},
+            "priority":1, "match":{"path":{"template":"/api/%6Frders/{id}/"}},
             "service":"root","middlewares":["strip","rewrite","add"]
         });
+        http["routers"]["public"] = json!({
+            "match":{"path":{"prefix":"/"}}, "service":"backup", "middlewares":["alias","strip"]
+        });
         let gate = Arc::new(test_support::gate(serde_json::from_value(raw).unwrap()));
-        let mut req = request(&gate, Method::GET, Body::empty());
-        *req.uri_mut() = "/%61pi/orders/a%3ab/?q=%2f".parse().unwrap();
-        req.extensions_mut().insert(RequestContext::new(
-            REQUEST_ID.into(),
-            jiff::Timestamp::now(),
-            None,
-            None,
-            None,
-        ));
-        assert_eq!(send(req).await.status(), StatusCode::OK);
+        let cases = [
+            (
+                "/%61pi/orders/a%3ab/?q=%2f",
+                "/api/orders/a%3Ab/",
+                "/v2/items/a%3Ab/?q=%2f",
+            ),
+            ("/a%3Ab", "/a%3Ab", "/a%3Ab"),
+            ("/a%2Bb", "/a%2Bb", "/a%2Bb"),
+            ("/%40scope/a%3Ab", "/%40scope/a%3Ab", "/a%3Ab"),
+            ("/alias/%40scope/x%2by", "/alias/%40scope/x%2By", "/x%2By"),
+        ];
+        for (input, _, _) in cases {
+            let mut req = request(&gate, Method::GET, Body::empty());
+            *req.uri_mut() = input.parse().unwrap();
+            req.extensions_mut().insert(RequestContext::new(
+                REQUEST_ID.into(),
+                jiff::Timestamp::now(),
+                None,
+                None,
+                None,
+            ));
+            assert_eq!(send(req).await.status(), StatusCode::OK, "{input}");
+        }
         tokio::time::timeout(Duration::from_secs(5), async {
             while gate.resources.tracked_tasks() > 0 {
                 tokio::task::yield_now().await;
@@ -442,26 +459,28 @@ mod ingress {
             VerifierConfig::new(ISSUER, "urn:orders", 5).unwrap(),
             Arc::new(resolver),
         );
-        for upstream in [primary, backup, mirror] {
+        for (upstream, expected) in [
+            (primary, &cases[..1]),
+            (backup, &cases[..]),
+            (mirror, &cases[..1]),
+        ] {
             let records = upstream.records();
-            assert_eq!(records.len(), 1);
-            let record = &records[0];
-            assert_eq!(record.uri, "/v2/items/a%3Ab/?q=%2f");
-            let trusted = verifier
-                .verify(
-                    record.headers["stargate-context"].to_str().unwrap(),
-                    ExpectedRequest {
-                        method: "GET",
-                        encoded_path: record.uri.path(),
-                        request_id: REQUEST_ID,
-                    },
-                )
-                .unwrap();
-            assert_eq!(
-                trusted.context().request.original_path,
-                "/api/orders/a%3Ab/"
-            );
-            assert_eq!(trusted.context().request.path, record.uri.path());
+            assert_eq!(records.len(), expected.len());
+            for (record, &(_, original, forwarded)) in records.iter().zip(expected) {
+                assert_eq!(record.uri, forwarded);
+                let trusted = verifier
+                    .verify(
+                        record.headers["stargate-context"].to_str().unwrap(),
+                        ExpectedRequest {
+                            method: "GET",
+                            encoded_path: record.uri.path(),
+                            request_id: REQUEST_ID,
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(trusted.context().request.original_path, original);
+                assert_eq!(trusted.context().request.path, record.uri.path());
+            }
         }
     }
 

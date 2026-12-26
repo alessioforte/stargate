@@ -8,24 +8,29 @@ use gate::{canonical_path, graph::PathPredicate};
 use http::{Uri, uri::PathAndQuery};
 use std::borrow::Cow;
 
-pub(in crate::gate) fn prepare_path(req: &mut Request) -> Result<(), ErrorResponse> {
+/// Keep the request URI canonical. Return a separate comparison string only
+/// when routing needs a different spelling of the path.
+pub(in crate::gate) fn prepare_path(req: &mut Request) -> Result<Option<String>, ErrorResponse> {
     // Defer %2F admission until the canonical path has selected a router.
-    let Cow::Owned(path) = canonical_path(req.uri().path(), true).map_err(|_| invalid_path())?
-    else {
-        return Ok(());
-    };
-    if let Some(telemetry) = req.extensions().get::<HttpRequestTelemetry>() {
-        telemetry.record_path(&path);
+    if let Cow::Owned(path) = canonical_path(req.uri().path(), true).map_err(|_| invalid_path())? {
+        if let Some(telemetry) = req.extensions().get::<HttpRequestTelemetry>() {
+            telemetry.record_path(&path);
+        }
+        // IAM dispatch has already run on the original URI. A decoded control-plane
+        // path on the same host is reserved even on a gateway-only listener.
+        if req.extensions().get::<IamHost>().is_some()
+            && (path_prefix_matches(&path, "/admin")
+                || path_prefix_matches(&path, &console_app_base_path()))
+        {
+            return Err(ErrorResponse::new(ErrorCode::GatewayRouteNotFound));
+        }
+        replace_path(req, path)?;
     }
-    // IAM dispatch has already run on the original URI. A decoded control-plane
-    // path on the same host is reserved even on a gateway-only listener.
-    if req.extensions().get::<IamHost>().is_some()
-        && (path_prefix_matches(&path, "/admin")
-            || path_prefix_matches(&path, &console_app_base_path()))
-    {
-        return Err(ErrorResponse::new(ErrorCode::GatewayRouteNotFound));
-    }
-    replace_path(req, path)
+
+    Ok(match gate::comparison_path(req.uri().path()) {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(path) => Some(path),
+    })
 }
 
 pub(in crate::gate) fn replace_path(
@@ -48,9 +53,9 @@ pub(in crate::gate) fn invalid_path() -> ErrorResponse {
 
 pub(in crate::gate) fn path_matches(predicate: &PathPredicate, path: &str) -> bool {
     match predicate {
-        PathPredicate::Exact(expected) => path == expected,
+        PathPredicate::Exact { comparison, .. } => path == comparison,
         PathPredicate::Prefix(expected) => path_prefix_matches(path, expected),
-        PathPredicate::Template(expected) => template_matches(expected, path),
+        PathPredicate::Template(template) => template.matches(path),
         PathPredicate::Regex(expected) => expected.is_match(path),
     }
 }
@@ -66,29 +71,6 @@ pub(in crate::gate) fn path_prefix_matches(path: &str, prefix: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-fn template_matches(template: &str, path: &str) -> bool {
-    let mut templates = path_segments(template);
-    let mut paths = path_segments(path);
-    loop {
-        match (templates.next(), paths.next()) {
-            (None, None) => return true,
-            (Some(template), Some(path)) if is_template_segment(template) || template == path => {}
-            _ => return false,
-        }
-    }
-}
-
-fn is_template_segment(segment: &str) -> bool {
-    segment.starts_with('{') && segment.ends_with('}') && segment.len() > 2
-}
-
-fn path_segments(path: &str) -> impl Iterator<Item = &str> {
-    (path != "/")
-        .then(|| path.trim_start_matches('/').split('/'))
-        .into_iter()
-        .flatten()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,16 +84,6 @@ mod tests {
             ("/users/", "/users", true),
         ] {
             assert_eq!(path_prefix_matches(path, prefix), expected);
-        }
-        for (template, path, expected) in [
-            ("/users/{id}", "/users/42", true),
-            ("/users/{id}", "/users/42/", false),
-            ("/users/{id}", "/users/", true),
-            ("/users/{}", "/users/42", false),
-            ("/", "/", true),
-            ("/users/{id}/", "/users/42/", true),
-        ] {
-            assert_eq!(template_matches(template, path), expected);
         }
     }
 }

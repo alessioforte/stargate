@@ -14,6 +14,7 @@ pub fn apply_middlewares(
     router: &RouterNode,
     req: &mut Request<Body>,
     state: &mut RequestState,
+    original_comparison: Option<&str>,
 ) -> Result<(), ErrorResponse> {
     for middleware_name in &router.middlewares {
         let middleware = graph.middlewares.get(middleware_name).ok_or_else(|| {
@@ -23,17 +24,31 @@ pub fn apply_middlewares(
 
         match middleware {
             MiddlewareNode::StripPrefix { prefixes } => {
+                let comparison = if state.path == state.original_path {
+                    Cow::Borrowed(original_comparison.unwrap_or(&state.path))
+                } else {
+                    gate::comparison_path(&state.path)
+                };
                 let Some(prefix) = prefixes
                     .iter()
-                    .find(|prefix| path_prefix_matches(&state.path, prefix))
+                    .find(|prefix| path_prefix_matches(&comparison, prefix))
                 else {
                     continue;
                 };
-                if prefix != "/" {
-                    state.path.drain(..prefix.len());
-                    if state.path.is_empty() {
-                        state.path.push('/');
-                    }
+                if prefix == "/" {
+                    continue;
+                }
+
+                // Both forms have the same literal slashes, even when an
+                // escape in the prefix changes its byte length.
+                let end = state
+                    .path
+                    .match_indices('/')
+                    .nth(prefix.matches('/').count())
+                    .map_or(state.path.len(), |(index, _)| index);
+                state.path.drain(..end);
+                if state.path.is_empty() {
+                    state.path.push('/');
                 }
             }
             MiddlewareNode::AddPrefix { prefix } => {

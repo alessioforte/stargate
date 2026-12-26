@@ -1,9 +1,10 @@
 use super::OnStoreError;
 use super::graph::{
     CompileError, CompiledConfig, HeaderValueNode, HttpGraph, InternalContextNode, MatchExprNode,
-    MiddlewareNode, MirrorServiceNode, NamedValuePredicate, PathPredicate, PolicyNode,
-    ResponseBodyNode, RouterNode, ServiceNode, SourceIpPredicate, TimeoutOverride, TransportNode,
-    UpstreamNode, UpstreamTargetNode, ValuePredicate, WebSocketLimits, WeightedServiceNode,
+    MiddlewareNode, MirrorServiceNode, NamedValuePredicate, PathPredicate, PathTemplate,
+    PolicyNode, ResponseBodyNode, RouterNode, ServiceNode, SourceIpPredicate, TimeoutOverride,
+    TransportNode, UpstreamNode, UpstreamTargetNode, ValuePredicate, WebSocketLimits,
+    WeightedServiceNode,
 };
 use super::limit::{default_on_store_error, is_default_on_store_error};
 use super::{
@@ -618,6 +619,15 @@ fn compile_prefix(
     Ok(prefix)
 }
 
+fn compile_match_prefix(
+    value: &str,
+    field: String,
+    allow_encoded_slashes: bool,
+) -> Result<String, CompileError> {
+    let prefix = compile_prefix(value, field, allow_encoded_slashes)?;
+    Ok(crate::comparison_path(&prefix).into_owned())
+}
+
 fn compile_middlewares(
     middlewares: &IndexMap<String, Middleware>,
     routers: &IndexMap<String, Router>,
@@ -644,7 +654,7 @@ fn compile_middlewares(
                         .iter()
                         .enumerate()
                         .map(|(index, prefix)| {
-                            compile_prefix(
+                            compile_match_prefix(
                                 prefix,
                                 format!("http.middlewares.{name}.prefixes[{index}]"),
                                 allow_encoded_slashes,
@@ -1409,25 +1419,22 @@ fn compile_path_match(
     let mut matches = Vec::new();
 
     if let Some(v) = &value.exact {
-        matches.push(PathPredicate::Exact(compile_path(
-            v,
-            format!("{path}.exact"),
-            allow_encoded_slashes,
-        )?));
+        let canonical = compile_path(v, format!("{path}.exact"), allow_encoded_slashes)?;
+        matches.push(PathPredicate::Exact {
+            comparison: crate::comparison_path(&canonical).into_owned(),
+            canonical,
+        });
     }
     if let Some(v) = &value.prefix {
-        matches.push(PathPredicate::Prefix(compile_prefix(
+        matches.push(PathPredicate::Prefix(compile_match_prefix(
             v,
             format!("{path}.prefix"),
             allow_encoded_slashes,
         )?));
     }
     if let Some(v) = &value.template {
-        matches.push(PathPredicate::Template(compile_path(
-            v,
-            format!("{path}.template"),
-            allow_encoded_slashes,
-        )?));
+        let canonical = compile_path(v, format!("{path}.template"), allow_encoded_slashes)?;
+        matches.push(PathPredicate::Template(PathTemplate::new(canonical)));
     }
     if let Some(v) = &value.regex {
         matches.push(PathPredicate::Regex(compile_regex(
@@ -1528,13 +1535,13 @@ mod tests {
         raw["http"] = serde_json::json!({
             "services": {"local": {"kind": "direct_response", "status": 200}},
             "middlewares": {
-                "strip": {"kind": "strip_prefix", "prefixes": ["/%61pi/"]},
-                "add": {"kind": "add_prefix", "prefix": "/v%32"}
+                "strip": {"kind": "strip_prefix", "prefixes": ["/%61pi/%40scope/"]},
+                "add": {"kind": "add_prefix", "prefix": "/v%32/%40scope"}
             },
             "routers": {"api": {
                 "match": {"any": [
                     {"path": {"exact": "/%61pi/a%3ab/"}},
-                    {"path": {"prefix": "/%61pi/"}},
+                    {"path": {"prefix": "/%61pi/%40scope/"}},
                     {"path": {"template": "/%61pi/{id}"}}
                 ]},
                 "middlewares": ["strip", "add"], "service": "local"
@@ -1553,17 +1560,19 @@ mod tests {
             panic!()
         };
         assert!(
-            matches!(&paths[0], MatchExprNode::Path(PathPredicate::Exact(s)) if s == "/api/a%3Ab/")
-        );
-        assert!(matches!(&paths[1], MatchExprNode::Path(PathPredicate::Prefix(s)) if s == "/api"));
-        assert!(
-            matches!(&paths[2], MatchExprNode::Path(PathPredicate::Template(s)) if s == "/api/{id}")
+            matches!(&paths[0], MatchExprNode::Path(PathPredicate::Exact { canonical, comparison }) if canonical == "/api/a%3Ab/" && comparison == "/api/a:b/")
         );
         assert!(
-            matches!(&graph.middlewares["strip"], MiddlewareNode::StripPrefix { prefixes } if prefixes == &["/api"])
+            matches!(&paths[1], MatchExprNode::Path(PathPredicate::Prefix(s)) if s == "/api/@scope")
         );
         assert!(
-            matches!(&graph.middlewares["add"], MiddlewareNode::AddPrefix { prefix } if prefix == "/v2")
+            matches!(&paths[2], MatchExprNode::Path(PathPredicate::Template(s)) if s.canonical == "/api/{id}")
+        );
+        assert!(
+            matches!(&graph.middlewares["strip"], MiddlewareNode::StripPrefix { prefixes } if prefixes == &["/api/@scope"])
+        );
+        assert!(
+            matches!(&graph.middlewares["add"], MiddlewareNode::AddPrefix { prefix } if prefix == "/v2/%40scope")
         );
 
         for (op, value) in [
