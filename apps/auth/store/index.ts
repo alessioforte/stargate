@@ -3,6 +3,7 @@ import { devtools } from "zustand/middleware";
 import {
   clearPendingMfa,
   clearPendingPasswordless,
+  getPendingMfa,
   storePendingMfa,
   storePendingPasswordless,
 } from "@/lib/auth-flow";
@@ -213,6 +214,22 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
       status: "authenticated",
       tokens: response.data,
     };
+  },
+  resumeLoginMfa: (challengeId) => {
+    if (challengeId === null) {
+      if (!get().pendingMfa) set({ pendingMfa: getPendingMfa() });
+      return;
+    }
+
+    // A provider callback replaces any older challenge in this tab.
+    if (!/^[a-f0-9]{32}$/i.test(challengeId)) {
+      clearPendingMfa();
+      set({ pendingMfa: null });
+      return;
+    }
+    const challenge = { challengeId, method: "email" } as const;
+    storePendingMfa(challenge);
+    set({ pendingMfa: challenge, authStatus: "mfa_required" });
   },
   verifyMFAChallenge: async (challengeId, code) => {
     set({

@@ -314,7 +314,7 @@ async fn social_race() {
     let pause = Pause::new(Stage::Registration);
     let (result, ()) = tokio::time::timeout(Duration::from_secs(30), async {
         tokio::join!(
-            pause.scope(crate::api::social::start_federated_session(user.clone())),
+            pause.scope(crate::api::social::start_federated_login(user.clone())),
             async {
                 pause.wait().await;
                 registry::revoke_all_sessions(&user.id).await.unwrap();

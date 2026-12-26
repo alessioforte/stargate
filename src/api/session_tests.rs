@@ -6,6 +6,8 @@ mod creation_fence;
 #[cfg(feature = "redis")]
 mod delayed_publication;
 mod delegated;
+#[cfg(all(feature = "sqlite", feature = "memory"))]
+mod login_mfa;
 
 use crate::data::{db, store::use_store};
 use crate::iam::{

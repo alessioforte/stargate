@@ -1,12 +1,14 @@
 use super::{AuthResponse, UserCredentials};
 use crate::api::account::credentials::expired::maybe_password_expired_response;
-use crate::api::account::otp::{LoginMfaRequiredResponse, maybe_start_login_mfa};
+use crate::api::account::otp::LoginMfaRequiredResponse;
 use crate::api::account::session::issue_password_session;
 use crate::err::{ErrorCode, ErrorResponse};
 use crate::iam::auth::login_guard;
+use crate::iam::otp::service::maybe_start_login_mfa;
+use crate::iam::otp::types::LoginFirstFactor;
 use crate::web::request::RequestExt;
 use axum::extract::Request;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use db::ent::CredentialType;
 
 #[utoipa::path(
@@ -42,10 +44,13 @@ pub async fn post_login(req: Request) -> Result<Response, ErrorResponse> {
 
     let auth_time = jiff::Timestamp::now().as_second() as usize;
 
-    if let Some(response) =
-        maybe_start_login_mfa(&user, auth_time, credentials.org_id.as_deref(), &generation).await?
+    let first_factor = LoginFirstFactor::Password {
+        requested_org_id: credentials.org_id.clone(),
+    };
+    if let Some(challenge) =
+        maybe_start_login_mfa(&user, auth_time, first_factor, &generation).await?
     {
-        return Ok(response);
+        return Ok(challenge.into_response());
     }
 
     // For MFA users the expiry check runs after MFA verification instead, so
