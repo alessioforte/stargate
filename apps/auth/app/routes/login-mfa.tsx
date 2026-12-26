@@ -11,42 +11,33 @@ import {
   Title,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import {
-  clearPendingMfa,
-  getPendingMfa,
-  getReturnTo,
-  hrefWithReturnTo,
-  storePendingMfa,
-  storeReturnTo,
-} from "@/lib/auth-flow";
+import { getReturnTo, hrefWithReturnTo, storeReturnTo } from "@/lib/auth-flow";
 import { useTranslations } from "@/i18n";
-import type { LoginMFAResponse } from "@/services/types";
 import useStore from "@/store";
 import { useRouterLike } from "../../lib/navigation";
 
 export default function LoginMFAPage() {
   const t = useTranslations();
   const router = useRouterLike();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const loading = useStore((state) => state.loading);
   const message = useStore((state) => state.message);
-  const pendingMfa = useStore((state) => state.pendingMfa);
+  const challenge = useStore((state) => state.pendingMfa);
+  const resumeLoginMfa = useStore((state) => state.resumeLoginMfa);
   const verifyMFAChallenge = useStore((state) => state.verifyMFAChallenge);
-  const returnToParam = searchParams.get("return_to");
   const returnTo = getReturnTo(searchParams);
-  const [storedChallenge] = useState<LoginMFAResponse | null>(() =>
-    getPendingMfa(),
-  );
   const [localError, setLocalError] = useState<string | null>(null);
-  const challenge = pendingMfa ?? storedChallenge;
 
   useEffect(() => {
-    storeReturnTo(returnToParam);
-
-    if (pendingMfa) {
-      storePendingMfa(pendingMfa);
+    storeReturnTo(searchParams.get("return_to"));
+    const challengeId = searchParams.get("challenge_id");
+    resumeLoginMfa(challengeId);
+    if (challengeId !== null) {
+      const params = new URLSearchParams(searchParams);
+      params.delete("challenge_id");
+      setSearchParams(params, { replace: true });
     }
-  }, [pendingMfa, returnToParam]);
+  }, [resumeLoginMfa, searchParams, setSearchParams]);
 
   const form = useForm({
     initialValues: {
@@ -70,7 +61,6 @@ export default function LoginMFAPage() {
     );
 
     if (result.status === "authenticated") {
-      clearPendingMfa();
       router.replace(hrefWithReturnTo("/select-organization", returnTo));
     }
   };
