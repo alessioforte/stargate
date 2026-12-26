@@ -697,12 +697,50 @@ Path matcher operators:
 - `template`, for example `/api/users/{id}`
 - `regex`
 
-The gateway matches the path exactly as the client sends it. Stargate does not
-strip a trailing slash, so `exact: /health` does not match `/health/` and a
-`template` such as `/api/users/{id}` does not match `/api/users/42/`; use
-`prefix` or `regex` to accept both forms. On gateway routes Stargate forwards
-`OPTIONS` preflights to the upstream, adds no CORS headers, and does not
-compress the responses: CORS and content encoding belong to the upstream.
+After ingress admission, the gateway matches a canonical path. Following
+RFC 3986 §§2.1 and 2.3, it decodes percent-encoded ASCII letters, digits and
+`-._~`, and uppercases the hex digits in all other escapes. For example,
+`/items/%41%3ab/` becomes `/items/A%3Ab/`. The query is separate and path
+processing leaves it unchanged.
+
+The gateway preserves a trailing slash. Neither `exact: /health` nor
+`template: /api/users/{id}` matches its counterpart with an extra trailing
+slash. Use a segment `prefix` or a `regex` to accept both forms. The compiler
+applies the same path rules to `exact`, `prefix`, `template` and the prefixes of
+`strip_prefix` and `add_prefix`. These values start with `/`. A trailing slash on
+a prefix is optional. Regular expressions run as written against the canonical
+path. Each rewrite produces another canonical path before the next middleware
+or policy runs. HTTP, WebSocket and gRPC upstreams, including failovers and
+mirrors, receive the resulting path.
+
+Invalid paths return `400 gateway.path_invalid` (gRPC `INVALID_ARGUMENT`).
+This includes incomplete or invalid percent escapes, backslashes (literal or
+encoded), empty segments between slashes, and `.` or `..` segments. The segment
+checks also treat `%2F` as a separator. When checking for dot segments the
+gateway ignores parameters starting with `;` or `%3B`.
+
+Encoded slashes require `allow_encoded_slashes: true` on the selected router.
+The default is `false`. Enable this only for an API that accepts encoded slashes
+inside identifiers. For example, the following router forwards
+`/projects/a%2fb` as `/projects/a%2Fb` and keeps the other checks in force.
+
+```yaml
+http:
+  routers:
+    project:
+      match: { path: { template: "/projects/{id}" } }
+      allow_encoded_slashes: true
+      service: projects
+```
+
+Put the required policies on the general route and open only specific
+exceptions. Path parameters such as `/items;color=blue/` remain part of the
+matched path. Some upstream frameworks remove these parameters before
+selecting a resource. Check how the upstream interprets them when defining
+exceptions.
+
+The gateway forwards `OPTIONS` preflights to the upstream, adds no CORS
+headers and leaves response compression to the upstream.
 
 Value matcher operators for `host`, `header`, `query`, and `cookie`:
 

@@ -70,8 +70,9 @@ every listener states its own values.
 ### Planes
 
 On IAM hosts, listeners without `admin` reserve `/admin` and the configured
-Console path (including descendants) with `404`; a gateway catch-all cannot
-forward them. Other hosts keep gateway routing. Identity and admin listeners
+Console path (including descendants) with `404`. On an IAM host, a gateway
+request that decodes to one of these paths also receives `404` before router
+selection. Other hosts keep gateway routing. Identity and admin listeners
 serve `/docs`, containing only the planes that listener serves. Admin API
 credentials must use `Authorization: Bearer` or `x-api-key` headers.
 
@@ -108,8 +109,9 @@ reads, consent, logout confirmation) keep the full guard even with
 
 Host selection (`IAM_HOSTS`) still applies per request. On a listener that
 serves both IAM planes and the gateway, a request on an IAM host falls through
-to the gateway when no IAM route matches, exactly as on the implicit listener;
-the gateway receives the path the client sent. A listener that serves IAM
+to the gateway when no IAM route matches, exactly as on the implicit listener.
+The gateway restores the trailing slash for its own [path checks and routing](config-v1.md#routing)
+and forwards the canonical path after rewrites. A listener that serves IAM
 planes without the gateway answers `404` for paths no IAM route matches, so a
 public listener does not forward `/admin` to a backend.
 

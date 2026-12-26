@@ -390,8 +390,15 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    websocket`). Capture the original peer and host; operator middleware may then
    supply forwarding metadata, and a client `Connection` header can no longer
    remove it.
-3. Match compiled v1 routers (descending `priority`, declaration order for ties).
-   An unmatched request returns `404` without verifying credentials.
+3. Canonicalize the path with `gate::canonical_path` (also used to compile
+   path matchers and middleware prefixes). Decode RFC 3986 unreserved bytes,
+   uppercase other escapes and keep the trailing slash and query. Match compiled
+   v1 routers in descending `priority`, declaration order for ties. Only the
+   selected router can permit `%2F` with `allow_encoded_slashes: true`. Malformed
+   escapes, backslashes, empty interior segments and dot segments return
+   `400 gateway.path_invalid` even with this option. Segment checks include
+   encoded separators and ignore path parameters for dot segments.
+   Unmatched valid paths return `404` without verifying credentials.
 4. Verify API key / JWT / OAuth token only when the router has policies that use
    identity (auth, access control, rate limit or quota). Routes with no policies
    use an anonymous identity, including for upstream context. An anonymous
@@ -401,6 +408,8 @@ exercise forwarding headers). Guide: `docs/listeners.md`.
    The `token`, `access_token`, and `jwt` query parameters are read only when an
    attached `auth` policy sets `allow_query_token: true`.
 5. Apply route middlewares (path rewrite, preserve host, header transforms).
+   Canonicalize and check each rewrite before continuing. Signed context binds
+   `original_path` to the canonical match path and `path` to the dispatched path.
 6. Apply policies in fixed order: auth, access control, rate limit, quota.
 7. Build an execution tree that keeps each service's failover rules and mirrors;
    weighted choices and mirror sampling are deterministic per request; upstream
@@ -1653,13 +1662,13 @@ the management plane. `dispatch::HostDispatch` sends allowed
 hosts through the IAM planes and their per-plane ingress limit; the gateway is their
 fallback only when the listener serves it. Other hosts and hostless requests go
 directly to the gateway when `IAM_HOSTS` is configured, where the gateway ingress
-limit still applies. Path normalization, CORS, and compression belong to the
-planes Stargate answers itself: a trailing slash is trimmed before those routes
-match and the gateway plane restores the client's URI, so an upstream receives
-the path the client sent and owns its own preflights and content encoding.
+limit still applies. IAM trims the trailing slash for its own routes. The gateway
+restores it before canonicalizing the path and forwards the canonical result
+after rewrites. The upstream owns preflights and content encoding.
 Listeners without the admin plane reserve `/admin` and the configured Console
 base path (including their descendants) on IAM hosts with `404`, even with a
-catch-all gateway router. Other hosts keep gateway routing. `/docs` is served on
+catch-all gateway router. Paths that become reserved after decoding on IAM
+hosts also receive `404`. Other hosts keep gateway routing. `/docs` is served on
 identity and admin listeners and includes only the planes that listener serves.
 IAM APIs never authenticate session/access tokens from query parameters. Signup
 verification (`GET /signup`) and password-reset verification
