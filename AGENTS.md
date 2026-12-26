@@ -709,7 +709,8 @@ own logout, `revoke_session`, `revoke_all_sessions`, `revoke_org_sessions`) also
 notifies the linked clients through OIDC Back-Channel Logout (`iam/oidc/backchannel_logout.rs`).
 Each record also keeps how the user signed in (`amr`, RFC 8176), set by the sign-in
 path through `start_user_session` (`iam/sess/issuance.rs`) / `NewSession`: `pwd`,
-`pwd otp mfa` (login MFA), `otp` (passwordless), `fed` (Google/GitHub). An email code verified in the session
+`pwd otp mfa` (password with login MFA), `otp` (passwordless), `fed` (Google/GitHub)
+or `fed otp mfa` (Google/GitHub with login MFA). An email code verified in the session
 (`PUT /account/mfa/challenges/{id}`) calls `add_otp_factor` (`oidc::authentication::with_otp`);
 an org switch keeps the methods.
 
@@ -871,12 +872,16 @@ Source layout:
 - `src/api/social`: Google/GitHub consumer login. Browsers start at
   `/oauth/{provider}/start?return_to=` (state bound to an HttpOnly `social_state` cookie,
   `Path=/oauth`), the callback `/oauth/{provider}` consumes the state atomically,
-  signs in (`start_user_session`, amr `fed`), and redirects to the auth app's org
-  picker then `return_to`, or to its login page with `error=social_*`.
+  reads the login generation and checks the user's MFA policy. If required it
+  redirects to `/auth/login/mfa?challenge_id=...&return_to=...` without starting
+  a session. The page replaces any pending challenge in the tab and removes
+  `challenge_id` from the URL. A completed sign-in goes through the auth app's
+  org picker to `return_to`. A failure goes back to login with `error=social_*`,
+  `too_many_attempts` (429) or `server_error` (challenge startup failure).
   `return_to` must be a path or a URL on the issuer /
   `OAUTH_BASE_URL` / `AUTH_PUBLIC_BASE_URL` / `TRUSTED_ORIGINS` / `CORS_ORIGINS` origins or
   the one the request reached (else `400`, logged). `POST /oauth/state` states (API
-  clients) get JSON tokens.
+  clients) get JSON tokens or the same `202` MFA challenge as `POST /account/login`.
 - `src/api/admin/oauth_clients.rs`: client CRUD.
 
 Endpoints:
@@ -1114,6 +1119,12 @@ Login behavior:
 
 - `POST /account/login` verifies the password first; if MFA is required it returns
   `202` with `mfaRequired`, `challengeId`, method, expiry, TTL, max attempts.
+- Google and GitHub sign-in use the same `maybe_start_login_mfa` and per-user
+  limits. `PendingMfaLogin` carries the first factor and login generation.
+  Only password challenges check password expiry, remember the client network
+  and renew the device cookie on completion. Social challenges use
+  `start_user_session` with `fed otp mfa`. For Google sign-in with Gmail,
+  the same account controls the inbox that receives the second factor.
 - Passwordless email OTP is disabled when MFA is required (no single-factor downgrade).
 
 MFA policy:

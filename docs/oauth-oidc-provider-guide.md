@@ -581,7 +581,12 @@ values (RFC 8176):
 | Password (hosted login, `/oauth/login`, `/account/login`) | `["pwd"]` | `urn:stargate:acr:single-factor` |
 | Password and email code (login MFA) | `["pwd", "otp", "mfa"]` | `urn:stargate:acr:multi-factor` |
 | Email code only (passwordless) | `["otp"]` | `urn:stargate:acr:single-factor` |
-| Google or GitHub | `["fed"]` | `urn:stargate:acr:single-factor` |
+| Google or GitHub alone | `["fed"]` | `urn:stargate:acr:single-factor` |
+| Google or GitHub and email code (login MFA) | `["fed", "otp", "mfa"]` | `urn:stargate:acr:multi-factor` |
+
+Stargate applies its [login MFA policy](features.md#social-sign-in) to
+Google and GitHub sign-in. The second factor is an email code. For a Google
+account with a Gmail address, the same account controls the inbox.
 
 `fed` is not registered by RFC 8176; other providers use it for federated
 sign-in. An email code verified later in the session (`POST
