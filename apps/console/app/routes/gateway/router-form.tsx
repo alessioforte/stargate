@@ -4,6 +4,7 @@ import {
   MultiSelect,
   NumberInput,
   Select,
+  Switch,
   TextInput,
 } from "@mantine/core";
 import { useTranslations } from "@/i18n";
@@ -33,6 +34,7 @@ interface Props extends GatewayNamedFormProps {
 interface FormValues {
   name: string;
   priority: number | string;
+  allowEncodedSlashes: boolean;
   matcher: MatchValues;
   service: string;
   middlewares: string[];
@@ -62,6 +64,7 @@ function routerToFormValues(
     return {
       name: selectedName,
       priority: 100,
+      allowEncodedSlashes: false,
       matcher: matchToFormValues(null),
       service: "",
       middlewares: [],
@@ -80,6 +83,7 @@ function routerToFormValues(
     name: selectedName,
     priority:
       typeof selectedValue.priority === "number" ? selectedValue.priority : "",
+    allowEncodedSlashes: selectedValue.allow_encoded_slashes === true,
     matcher: matchToFormValues(selectedValue.match),
     service:
       typeof selectedValue.service === "string" ? selectedValue.service : "",
@@ -134,6 +138,7 @@ function formValuesToRouter(
 
   const router: JsonRecord = {
     response_mode: values.responseMode,
+    allow_encoded_slashes: values.allowEncodedSlashes,
     match: match.value,
     service,
     middlewares: values.middlewares,
@@ -192,6 +197,14 @@ const RouterForm: React.FC<Props> = (props) => {
         label={t("priority")}
         value={values.priority}
         onChange={(priority) => setField("priority", priority)}
+      />
+      <Switch
+        label={t("allowEncodedSlashes")}
+        description={t("allowEncodedSlashesDescription")}
+        checked={values.allowEncodedSlashes}
+        onChange={(event) =>
+          setField("allowEncodedSlashes", event.currentTarget.checked)
+        }
       />
       <Select
         variant="filled"

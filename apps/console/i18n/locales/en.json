@@ -484,6 +484,8 @@
   "unknownLimitReference": "Select an existing limit.",
   "scope": "Scope",
   "onMissing": "On missing",
+  "allowEncodedSlashes": "Allow encoded slashes",
+  "allowEncodedSlashesDescription": "Keep %2F encoded in the path sent to the upstream.",
   "responseMode": "Response lifetime",
   "routerRequestTimeout": "Request timeout",
   "routerUploadIdleTimeout": "Upload idle timeout",
