@@ -74,107 +74,6 @@ fn is_forbidden_name_char(ch: char) -> bool {
         )
 }
 
-#[cfg(test)]
-mod identity_tests {
-    use super::{
-        MAX_EMAIL_LEN, MAX_NICKNAME_LEN, canonical_nickname, clean_display_name,
-        display_name_is_valid, email_fits_column, nickname_is_valid,
-    };
-
-    #[test]
-    fn an_address_fits_the_column_up_to_254_octets() {
-        assert!(email_fits_column("ada@example.com"));
-        assert!(email_fits_column(&format!(
-            "{}@{}",
-            "a".repeat(64),
-            "b".repeat(MAX_EMAIL_LEN - 64 - 1)
-        )));
-        assert!(!email_fits_column(&format!(
-            "{}@{}",
-            "a".repeat(64),
-            "b".repeat(MAX_EMAIL_LEN - 64)
-        )));
-    }
-
-    #[test]
-    fn a_nickname_fits_the_column_up_to_254_octets() {
-        let at_limit = "n".repeat(MAX_NICKNAME_LEN);
-        assert!(nickname_is_valid(&at_limit, "ada@example.com"));
-        assert!(!nickname_is_valid(
-            &"n".repeat(MAX_NICKNAME_LEN + 1),
-            "ada@example.com"
-        ));
-    }
-
-    #[test]
-    fn nicknames_are_case_insensitive_and_cannot_claim_another_address() {
-        assert_eq!(canonical_nickname("  Admin "), "admin");
-        assert!(nickname_is_valid("Alice", "alice@example.com"));
-        assert!(nickname_is_valid("Alice@Example.com", "alice@example.com"));
-        assert!(!nickname_is_valid(
-            "victim@example.com",
-            "mallory@example.com"
-        ));
-        assert!(!nickname_is_valid("   ", "alice@example.com"));
-    }
-
-    #[test]
-    fn display_names_reject_control_characters_and_line_separators() {
-        for name in [
-            "Ada\rLovelace",
-            "Ada\nLovelace",
-            "Ada\u{2028}Lovelace",
-            "Ada\u{2029}Lovelace",
-        ] {
-            assert!(!display_name_is_valid(name), "{name:?}");
-        }
-        for name in ["Ada Lovelace", "Gracía", "O'Brien-Smith", ""] {
-            assert!(display_name_is_valid(name), "{name:?}");
-        }
-    }
-
-    /// The invisible characters that reorder or hide rendered text. They are
-    /// the bidirectional embeddings and overrides (U+202A–U+202E), the
-    /// bidirectional isolates (U+2066–U+2069), the zero-width space, the word
-    /// joiner, and the byte-order mark.
-    const INVISIBLE_ORDER_CHARS: [char; 12] = [
-        '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
-        '\u{2068}', '\u{2069}', '\u{200B}', '\u{2060}', '\u{FEFF}',
-    ];
-
-    #[test]
-    fn display_names_reject_invisible_order_characters() {
-        for ch in INVISIBLE_ORDER_CHARS {
-            let name = format!("Ada{ch}Lovelace");
-            assert!(!display_name_is_valid(&name), "{ch:?}");
-            assert_eq!(clean_display_name(&name).as_deref(), Some("AdaLovelace"));
-        }
-    }
-
-    #[test]
-    fn display_names_keep_joiners_and_direction_marks() {
-        for ch in ['\u{200C}', '\u{200D}', '\u{200E}', '\u{200F}', '\u{061C}'] {
-            let name = format!("Ada{ch}Lovelace");
-            assert!(display_name_is_valid(&name), "{ch:?}");
-            assert_eq!(clean_display_name(&name).as_deref(), Some(name.as_str()));
-        }
-    }
-
-    #[test]
-    fn cleaning_a_display_name_removes_the_forbidden_characters() {
-        assert_eq!(
-            clean_display_name("Ada\r\nLovelace").as_deref(),
-            Some("AdaLovelace")
-        );
-        assert_eq!(
-            clean_display_name("Ada\u{2028}Lovelace").as_deref(),
-            Some("AdaLovelace")
-        );
-        assert_eq!(clean_display_name("\r\n\u{2029}"), None);
-        assert_eq!(clean_display_name("Ada").as_deref(), Some("Ada"));
-    }
-}
-
 #[derive(sqlx::FromRow, Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct User {
@@ -297,5 +196,106 @@ impl Profile {
     pub fn attrs(mut self, attrs: Value) -> Self {
         self.attrs = attrs;
         self
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::{
+        MAX_EMAIL_LEN, MAX_NICKNAME_LEN, canonical_nickname, clean_display_name,
+        display_name_is_valid, email_fits_column, nickname_is_valid,
+    };
+
+    #[test]
+    fn an_address_fits_the_column_up_to_254_octets() {
+        assert!(email_fits_column("ada@example.com"));
+        assert!(email_fits_column(&format!(
+            "{}@{}",
+            "a".repeat(64),
+            "b".repeat(MAX_EMAIL_LEN - 64 - 1)
+        )));
+        assert!(!email_fits_column(&format!(
+            "{}@{}",
+            "a".repeat(64),
+            "b".repeat(MAX_EMAIL_LEN - 64)
+        )));
+    }
+
+    #[test]
+    fn a_nickname_fits_the_column_up_to_254_octets() {
+        let at_limit = "n".repeat(MAX_NICKNAME_LEN);
+        assert!(nickname_is_valid(&at_limit, "ada@example.com"));
+        assert!(!nickname_is_valid(
+            &"n".repeat(MAX_NICKNAME_LEN + 1),
+            "ada@example.com"
+        ));
+    }
+
+    #[test]
+    fn nicknames_are_case_insensitive_and_cannot_claim_another_address() {
+        assert_eq!(canonical_nickname("  Admin "), "admin");
+        assert!(nickname_is_valid("Alice", "alice@example.com"));
+        assert!(nickname_is_valid("Alice@Example.com", "alice@example.com"));
+        assert!(!nickname_is_valid(
+            "victim@example.com",
+            "mallory@example.com"
+        ));
+        assert!(!nickname_is_valid("   ", "alice@example.com"));
+    }
+
+    #[test]
+    fn display_names_reject_control_characters_and_line_separators() {
+        for name in [
+            "Ada\rLovelace",
+            "Ada\nLovelace",
+            "Ada\u{2028}Lovelace",
+            "Ada\u{2029}Lovelace",
+        ] {
+            assert!(!display_name_is_valid(name), "{name:?}");
+        }
+        for name in ["Ada Lovelace", "Gracía", "O'Brien-Smith", ""] {
+            assert!(display_name_is_valid(name), "{name:?}");
+        }
+    }
+
+    /// The invisible characters that reorder or hide rendered text. They are
+    /// the bidirectional embeddings and overrides (U+202A–U+202E), the
+    /// bidirectional isolates (U+2066–U+2069), the zero-width space, the word
+    /// joiner, and the byte-order mark.
+    const INVISIBLE_ORDER_CHARS: [char; 12] = [
+        '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
+        '\u{2068}', '\u{2069}', '\u{200B}', '\u{2060}', '\u{FEFF}',
+    ];
+
+    #[test]
+    fn display_names_reject_invisible_order_characters() {
+        for ch in INVISIBLE_ORDER_CHARS {
+            let name = format!("Ada{ch}Lovelace");
+            assert!(!display_name_is_valid(&name), "{ch:?}");
+            assert_eq!(clean_display_name(&name).as_deref(), Some("AdaLovelace"));
+        }
+    }
+
+    #[test]
+    fn display_names_keep_joiners_and_direction_marks() {
+        for ch in ['\u{200C}', '\u{200D}', '\u{200E}', '\u{200F}', '\u{061C}'] {
+            let name = format!("Ada{ch}Lovelace");
+            assert!(display_name_is_valid(&name), "{ch:?}");
+            assert_eq!(clean_display_name(&name).as_deref(), Some(name.as_str()));
+        }
+    }
+
+    #[test]
+    fn cleaning_a_display_name_removes_the_forbidden_characters() {
+        assert_eq!(
+            clean_display_name("Ada\r\nLovelace").as_deref(),
+            Some("AdaLovelace")
+        );
+        assert_eq!(
+            clean_display_name("Ada\u{2028}Lovelace").as_deref(),
+            Some("AdaLovelace")
+        );
+        assert_eq!(clean_display_name("\r\n\u{2029}"), None);
+        assert_eq!(clean_display_name("Ada").as_deref(), Some("Ada"));
     }
 }
