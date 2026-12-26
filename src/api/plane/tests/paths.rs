@@ -13,7 +13,8 @@ use tokio::{
 };
 use tokio_tungstenite::{connect_async, tungstenite::Error};
 
-async fn recording_upstream() -> (String, mpsc::UnboundedReceiver<http::Uri>, JoinHandle<()>) {
+pub(super) async fn recording_upstream()
+-> (String, mpsc::UnboundedReceiver<http::Uri>, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (observed, paths) = mpsc::unbounded_channel();

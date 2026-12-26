@@ -954,8 +954,10 @@ async fn only_a_tls_listener_marks_cookies_secure_and_sends_hsts() {
 
 #[tokio::test]
 async fn listeners_without_admin_reserve_control_plane_paths_on_iam_hosts() {
-    let upstream = Upstream::start().await;
-    let gate = Arc::new(test_support::gate(config(&upstream.url)));
+    let (url, mut paths, server) = paths::recording_upstream().await;
+    let mut config = config(&url);
+    config.http.routers["backend"].allow_encoded_slashes = true;
+    let gate = Arc::new(test_support::gate(config));
     let hosts =
         IamHosts::parse(Some("identity.example.com"), "https://identity.example.com").unwrap();
     for planes in ["identity,gateway", "gateway"] {
@@ -969,6 +971,10 @@ async fn listeners_without_admin_reserve_control_plane_paths_on_iam_hosts() {
             ("/%61dmin", "/admin"),
             ("/%61dmin/me", "/admin/me"),
             ("/%73targate/users", "/stargate/users"),
+            ("/admin%2Fusers", "/admin%2Fusers"),
+            ("/admin%2fusers", "/admin%2Fusers"),
+            ("/stargate%2Fusers", "/stargate%2Fusers"),
+            ("/%73targate%2fusers", "/stargate%2Fusers"),
             ("/admin", "/admin"),
             ("/admin/", "/admin/"),
             ("/admin/me", "/admin/me"),
@@ -993,6 +999,7 @@ async fn listeners_without_admin_reserve_control_plane_paths_on_iam_hosts() {
                     .await
                     .unwrap();
                 assert_eq!(response.status(), StatusCode::NOT_FOUND, "{planes} {path}");
+                assert!(paths.is_empty(), "{planes} {path}");
             }
             let response = router
                 .clone()
@@ -1006,9 +1013,10 @@ async fn listeners_without_admin_reserve_control_plane_paths_on_iam_hosts() {
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::OK, "non-IAM host {path}");
-            assert_eq!(text(response).await, format!("GET {canonical} 0"));
+            assert_eq!(paths.try_recv().unwrap(), canonical);
         }
     }
+    server.abort();
 }
 
 #[tokio::test]
@@ -1043,7 +1051,7 @@ async fn the_configured_console_path_is_reserved_on_public_listeners() {
             |command| {
                 command
                     .env(CHILD, "1")
-                    .env("CONSOLE_APP_BASE_PATH", "/control");
+                    .env("CONSOLE_APP_BASE_PATH", "/control/@ops");
             },
         );
         assert!(
@@ -1064,12 +1072,14 @@ async fn the_configured_console_path_is_reserved_on_public_listeners() {
         &upstream.url,
     )))));
     for path in [
-        "/control",
-        "/%63ontrol",
-        "/con%74rol/users",
-        "/control/",
-        "/control/users",
-        "/control/assets/app.js",
+        "/control/@ops",
+        "/%63ontrol/@ops",
+        "/con%74rol/@ops/users",
+        "/control/@ops/",
+        "/control/@ops/users",
+        "/control/@ops/assets/app.js",
+        "/control/%40ops/users",
+        "/control%2F%40ops%2Fusers",
     ] {
         assert_eq!(
             router

@@ -6,7 +6,28 @@ use crate::{
 use axum::extract::Request;
 use gate::{canonical_path, graph::PathPredicate};
 use http::{Uri, uri::PathAndQuery};
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::LazyLock};
+
+pub(in crate::gate) static CONSOLE_PREFIX: LazyLock<String> = LazyLock::new(|| {
+    let path = console_app_base_path();
+    let canonical = canonical_path(&path, true).unwrap_or(Cow::Borrowed(&path));
+    gate::comparison_path(&canonical).replace("%2F", "/")
+});
+
+// IAM dispatch has already run on the original URI. Reserve each control-plane
+// prefix even when its separators are encoded on a gateway-only listener.
+fn reserved_path(path: &str) -> bool {
+    let encoded = path.contains("%2F");
+    ["/admin", CONSOLE_PREFIX.as_str()]
+        .into_iter()
+        .any(|prefix| {
+            if !encoded {
+                return path_prefix_matches(path, prefix);
+            }
+            let mut segments = path.split("%2F").flat_map(|part| part.split('/'));
+            prefix.split('/').all(|part| segments.next() == Some(part))
+        })
+}
 
 /// Keep the request URI canonical. Return a separate comparison string only
 /// when routing needs a different spelling of the path.
@@ -16,18 +37,14 @@ pub(in crate::gate) fn prepare_path(req: &mut Request) -> Result<Option<String>,
         if let Some(telemetry) = req.extensions().get::<HttpRequestTelemetry>() {
             telemetry.record_path(&path);
         }
-        // IAM dispatch has already run on the original URI. A decoded control-plane
-        // path on the same host is reserved even on a gateway-only listener.
-        if req.extensions().get::<IamHost>().is_some()
-            && (path_prefix_matches(&path, "/admin")
-                || path_prefix_matches(&path, &console_app_base_path()))
-        {
-            return Err(ErrorResponse::new(ErrorCode::GatewayRouteNotFound));
-        }
         replace_path(req, path)?;
     }
 
-    Ok(match gate::comparison_path(req.uri().path()) {
+    let comparison = gate::comparison_path(req.uri().path());
+    if req.extensions().get::<IamHost>().is_some() && reserved_path(&comparison) {
+        return Err(ErrorResponse::new(ErrorCode::GatewayRouteNotFound));
+    }
+    Ok(match comparison {
         Cow::Borrowed(_) => None,
         Cow::Owned(path) => Some(path),
     })
