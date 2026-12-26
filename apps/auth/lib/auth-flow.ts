@@ -6,6 +6,11 @@ const RETURN_TO_KEY = "stargate.auth.return_to";
 const PENDING_MFA_KEY = "stargate.auth.pending_mfa";
 const PENDING_PASSWORDLESS_KEY = "stargate.auth.pending_passwordless";
 
+export type PendingMfaChallenge = Pick<
+  LoginMFAResponse,
+  "challengeId" | "method"
+>;
+
 export interface PendingPasswordlessChallenge extends OtpChallengeResponse {
   email: string;
 }
@@ -136,12 +141,12 @@ export function redirectToReturnTo(
   router.replace(target);
 }
 
-export function storePendingMfa(challenge: LoginMFAResponse) {
+export function storePendingMfa(challenge: PendingMfaChallenge) {
   writeJson(PENDING_MFA_KEY, challenge);
 }
 
 export function getPendingMfa() {
-  return readJson<LoginMFAResponse>(PENDING_MFA_KEY);
+  return readJson<PendingMfaChallenge>(PENDING_MFA_KEY);
 }
 
 export function clearPendingMfa() {

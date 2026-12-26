@@ -138,7 +138,7 @@ export default class AuthService {
   async verifyMFAChallenge(challengeId: string, code: string) {
     const response = await this.http.request<LoginResponse>({
       method: "PUT",
-      url: `${this.baseURL}/account/login/mfa/challenges/${challengeId}`,
+      url: `${this.baseURL}/account/login/mfa/challenges/${encodeURIComponent(challengeId)}`,
       data: { code },
     });
     return response;

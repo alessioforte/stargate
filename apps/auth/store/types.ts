@@ -10,7 +10,10 @@ import type {
   SignupCompleteRequest,
   SignupVerificationResponse,
 } from "@/services/types";
-import type { PendingPasswordlessChallenge } from "@/lib/auth-flow";
+import type {
+  PendingMfaChallenge,
+  PendingPasswordlessChallenge,
+} from "@/lib/auth-flow";
 
 export interface AppMessage {
   type: "info" | "success" | "warning" | "error";
@@ -138,7 +141,7 @@ export interface State {
   message: AppMessage | null;
   loading: boolean;
   authStatus: AuthStatus;
-  pendingMfa: LoginMFAResponse | null;
+  pendingMfa: PendingMfaChallenge | null;
   pendingPasswordless: PendingPasswordlessChallenge | null;
   signup: SignupVerificationResponse | null;
   tokens: LoginResponse | null;
@@ -159,6 +162,7 @@ export interface Actions {
   loadApiMessages: (locale?: "en" | "it") => Promise<void>;
   loadFeatures: () => Promise<void>;
   login: (credentials: LoginRequest) => Promise<AuthActionResult>;
+  resumeLoginMfa: (challengeId: string | null) => void;
   verifyMFAChallenge: (
     challengeId: string,
     code: string,

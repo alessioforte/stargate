@@ -164,7 +164,7 @@ async fn json_and_form_races(hash: &str) {
 async fn park_mfa_login(user: &User, ip: &str) -> (String, String) {
     use crate::iam::otp::{
         DEFAULT_MFA_PURPOSE, OtpMethod,
-        types::{PendingMfaLogin, StoredOtpChallenge},
+        types::{LoginFirstFactor, PendingMfaLogin, StoredOtpChallenge},
         util,
     };
     let (_, _, generation, _) =
@@ -193,7 +193,9 @@ async fn park_mfa_login(user: &User, ip: &str) -> (String, String) {
             login_generation: None,
         },
         auth_time: now as usize,
-        requested_org_id: None,
+        first_factor: LoginFirstFactor::Password {
+            requested_org_id: None,
+        },
         created_at_unix: now,
         expires_at_unix: now + 300,
     };

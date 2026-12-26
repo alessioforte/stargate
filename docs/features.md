@@ -107,11 +107,18 @@ an upstream error.
 
 The hosted login page then shows "Continue with Google" / "Continue with
 GitHub". The button goes to `/oauth/{provider}/start?return_to=...`, which
-redirects to the provider; the provider returns to Stargate's callback, which
-signs the user in (session cookie) and continues to the organization picker
-and then `return_to`, as after a password sign-in. Inside an OpenID Connect
-authorization, the parked request resumes. A refused sign-in goes back to the
-login page with the reason.
+redirects to the provider. When the provider returns, Stargate applies the
+same MFA policy and code request limits as for password sign-in. If the
+account needs MFA, the browser goes to `/auth/login/mfa` to enter the emailed
+code. Stargate starts the session and sets its cookie only after the code
+is verified. Sign-in then continues through the organization picker to
+`return_to`, resuming any parked OpenID Connect request. If the challenge
+cannot start, the callback redirects to the login page with
+`error=too_many_attempts` for a rate limit or `error=server_error` for a
+server failure.
+
+The second factor is an email code. For a Google account with a Gmail
+address, whoever controls the Google account also has access to that inbox.
 
 Register these callbacks with the providers:
 
@@ -136,8 +143,11 @@ Details:
   or the origin the browser reached Stargate at. Both origin lists are read
   and validated at startup: an invalid entry stops the server. Others get
   `400` and a warning in the log that names the value.
-- API clients can run the provider authorization themselves: take a `state`
-  from `POST /oauth/state`, and the callback answers the tokens as JSON.
+- API clients can run the provider authorization themselves using a `state`
+  from `POST /oauth/state`. The callback returns JSON tokens (`200`) or the
+  same `202` challenge as `POST /account/login` when MFA is required. Send
+  `{"code":"..."}` to `PUT /account/login/mfa/challenges/{challenge_id}`
+  using the returned `challengeId` to complete sign-in and receive tokens.
 
 ## Console
 

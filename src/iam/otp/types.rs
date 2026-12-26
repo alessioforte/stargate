@@ -90,6 +90,13 @@ pub(crate) struct StoredOtpChallenge {
     pub(crate) login_generation: Option<crate::iam::auth::login_generation::LoginGeneration>,
 }
 
+/// Only a password login can request an organization and recognize a device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum LoginFirstFactor {
+    Password { requested_org_id: Option<String> },
+    Federated,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct PendingMfaLogin {
     pub(crate) login_generation: crate::iam::auth::login_generation::LoginGeneration,
@@ -97,9 +104,7 @@ pub(crate) struct PendingMfaLogin {
     pub(crate) method: OtpMethod,
     pub(crate) challenge: StoredOtpChallenge,
     pub(crate) auth_time: usize,
-    /// Org explicitly requested at password login, honored when the session
-    /// is finally issued after MFA verification.
-    pub(crate) requested_org_id: Option<String>,
+    pub(crate) first_factor: LoginFirstFactor,
     pub(crate) created_at_unix: u64,
     pub(crate) expires_at_unix: u64,
 }
