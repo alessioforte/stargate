@@ -43,10 +43,8 @@ pub(in crate::gate) fn prepare_path(req: &mut Request) -> Result<Option<String>,
     let original = req.uri().path();
     // Defer %2F admission until the canonical path has selected a router.
     let canonical = canonical_path(original, true).map_err(|_| invalid_path())?;
-    if let Cow::Owned(path) = &canonical
-        && let Some(telemetry) = req.extensions().get::<HttpRequestTelemetry>()
-    {
-        telemetry.record_path(path);
+    if let Some(telemetry) = req.extensions().get::<HttpRequestTelemetry>() {
+        telemetry.record_path(&canonical);
     }
 
     let comparison = gate::comparison_path(&canonical);

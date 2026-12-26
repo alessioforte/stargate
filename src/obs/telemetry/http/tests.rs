@@ -114,6 +114,12 @@ fn attributes<'a>(attrs: impl Iterator<Item = &'a KeyValue>) -> BTreeMap<String,
         .map(|kv| (kv.key.as_str().into(), kv.value.to_string()))
         .collect()
 }
+/// A server span that ended without a response.
+#[cfg(feature = "memory")]
+fn abandoned(span: &SpanData) -> bool {
+    span.span_kind == opentelemetry::trace::SpanKind::Server
+        && !attributes(span.attributes.iter()).contains_key("http.response.status_code")
+}
 async fn send(app: &Router, method: &str, path: &str) {
     let mut req = Request::builder()
         .method(method)
@@ -331,11 +337,22 @@ async fn server_spans_and_metrics_follow_http_conventions_without_query_values()
 
     #[cfg(feature = "memory")]
     {
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let silent_url = format!("http://{}", silent.local_addr().unwrap());
         let mut config = serde_json::to_value(gate::cfg::Config::default()).unwrap();
-        config["http"] = serde_json::json!({"services":{"ok":{"kind":"direct_response","status":200}},
-            "routers":{"template":{"match":{"path":{"template":"/objects/{id}"}},"service":"ok"},
-            "prefix":{"match":{"path":{"prefix":"/prefix"}},"service":"ok"},
-            "exact":{"match":{"path":{"exact":"/exact"}},"service":"ok"}}});
+        config["http"] = serde_json::json!({
+            "upstreams":{"silent":{"targets":[{"url":silent_url}]}},
+            "services":{
+                "ok":{"kind":"direct_response","status":200},
+                "silent":{"kind":"load_balancer","upstream":"silent"}
+            },
+            "routers":{
+                "template":{"match":{"path":{"template":"/objects/{id}"}},"service":"ok"},
+                "prefix":{"match":{"path":{"prefix":"/prefix"}},"service":"ok"},
+                "exact":{"match":{"path":{"exact":"/exact"}},"service":"ok"},
+                "silent":{"match":{"path":{"prefix":"/silent"}},"service":"silent"}
+            }
+        });
         let gate = Arc::new(crate::gate::test_support::gate(
             serde_json::from_value(config).unwrap(),
         ));
@@ -356,6 +373,19 @@ async fn server_spans_and_metrics_follow_http_conventions_without_query_values()
         ] {
             send(&app, "GET", path).await;
         }
+        // The client leaves once the request has reached the upstream.
+        tokio::select! {
+            _ = send(&app, "GET", "/silent/a%3Ab") => panic!("the upstream never answers"),
+            accepted = silent.accept() => drop(accepted.unwrap()),
+        }
+        // Its connection attempt can keep the span open a little longer.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !traces.0.lock().unwrap().iter().any(abandoned) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("the abandoned request ends its span");
     }
     emit_metric_samples();
     let manual = HttpRequestTelemetry::new(
@@ -442,6 +472,11 @@ async fn server_spans_and_metrics_follow_http_conventions_without_query_values()
             "http.status_code",
         ] {
             assert!(!attrs.contains_key(old), "{old}");
+        }
+        #[cfg(feature = "memory")]
+        if abandoned(span) {
+            assert_eq!(attrs["url.path"], "/silent/a%3Ab");
+            continue;
         }
         let status = attrs["http.response.status_code"].parse::<u16>().unwrap();
         assert_eq!(

@@ -63,6 +63,11 @@ impl HttpRequestTelemetry {
             );
         }
     }
+    /// The span already has its path from creation. Ignore later values, which
+    /// the SDK would append as a second attribute.
+    pub(crate) fn keep_initial_path(&self) {
+        let _ = self.fields.path.set(());
+    }
     pub(crate) fn record_path(&self, path: &str) {
         if self.fields.path.set(()).is_ok() {
             self.span.record("url.path", path);

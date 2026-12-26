@@ -213,6 +213,9 @@ pub async fn trace_middleware(
     ));
 
     let request_telemetry = telemetry::HttpRequestTelemetry::new(span.clone(), method);
+    if deferred_path.is_none() {
+        request_telemetry.keep_initial_path();
+    }
     req.extensions_mut().insert(request_telemetry.clone());
     let mut response = next.run(req).instrument(span.clone()).await;
     if let Some(path) = deferred_path {
