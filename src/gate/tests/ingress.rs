@@ -106,6 +106,7 @@ async fn error_code(response: Response) -> String {
 async fn invalid_credentials_protected_and_missing_routes_consume_ingress_before_authentication() {
     for (path, header, credential, status) in [
         ("/open", "x-api-key", "invalid-key", StatusCode::OK),
+        ("/a//b", "x-api-key", "invalid-key", StatusCode::BAD_REQUEST),
         (
             "/open",
             "authorization",

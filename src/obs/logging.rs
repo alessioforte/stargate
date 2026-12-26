@@ -141,7 +141,13 @@ pub async fn trace_middleware(
     let method = telemetry::normalized_method(req.method().as_str());
     let original_method =
         (method != req.method().as_str()).then(|| req.method().as_str().to_owned());
-    let path = req.uri().path().to_string();
+    // The SDK appends attributes on updates. Defer escaped paths so the
+    // gateway can record the canonical value once, after ingress admission.
+    let escaped_path = req
+        .uri()
+        .path()
+        .contains('%')
+        .then(|| req.uri().path().to_owned());
     let scheme = if req.is_https() { "https" } else { "http" };
     let authority = req.uri().authority().cloned().or_else(|| {
         req.headers()
@@ -176,7 +182,7 @@ pub async fn trace_middleware(
         http.request.method = method,
         http.request.method_original = original_method.as_deref(),
         http.route = tracing::field::Empty,
-        url.path = %path,
+        url.path = escaped_path.is_none().then_some(req.uri().path()),
         url.scheme = scheme,
         server.address = server_address.as_deref(),
         server.port = server_port.map(i64::from),
@@ -212,6 +218,9 @@ pub async fn trace_middleware(
     let request_telemetry = telemetry::HttpRequestTelemetry::new(span.clone(), method);
     req.extensions_mut().insert(request_telemetry.clone());
     let mut response = next.run(req).instrument(span.clone()).await;
+    if let Some(path) = escaped_path {
+        request_telemetry.record_path(&path);
+    }
     span.record("http.response.status_code", response.status().as_u16());
     if response.status().is_server_error() {
         request_telemetry.record_error(&response.status().as_u16().to_string());

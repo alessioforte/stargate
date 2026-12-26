@@ -1,5 +1,50 @@
-use gate::graph::PathPredicate;
+use crate::{
+    conf::{apps::console_app_base_path, hosts::IamHost},
+    err::{ErrorCode, ErrorResponse},
+    obs::telemetry::HttpRequestTelemetry,
+};
+use axum::extract::Request;
+use gate::{canonical_path, graph::PathPredicate};
+use http::{Uri, uri::PathAndQuery};
 use std::borrow::Cow;
+
+pub(in crate::gate) fn prepare_path(req: &mut Request) -> Result<(), ErrorResponse> {
+    // Defer %2F admission until the canonical path has selected a router.
+    let Cow::Owned(path) = canonical_path(req.uri().path(), true).map_err(|_| invalid_path())?
+    else {
+        return Ok(());
+    };
+    if let Some(telemetry) = req.extensions().get::<HttpRequestTelemetry>() {
+        telemetry.record_path(&path);
+    }
+    // IAM dispatch has already run on the original URI. A decoded control-plane
+    // path on the same host is reserved even on a gateway-only listener.
+    if req.extensions().get::<IamHost>().is_some()
+        && (path_prefix_matches(&path, "/admin")
+            || path_prefix_matches(&path, &console_app_base_path()))
+    {
+        return Err(ErrorResponse::new(ErrorCode::GatewayRouteNotFound));
+    }
+    replace_path(req, path)
+}
+
+pub(in crate::gate) fn replace_path(
+    req: &mut Request,
+    mut path: String,
+) -> Result<(), ErrorResponse> {
+    if let Some(query) = req.uri().query() {
+        path.push('?');
+        path.push_str(query);
+    }
+    let mut parts = req.uri().clone().into_parts();
+    parts.path_and_query = Some(PathAndQuery::try_from(path).map_err(|_| invalid_path())?);
+    *req.uri_mut() = Uri::from_parts(parts).map_err(|_| invalid_path())?;
+    Ok(())
+}
+
+pub(in crate::gate) fn invalid_path() -> ErrorResponse {
+    ErrorResponse::new(ErrorCode::GatewayPathInvalid)
+}
 
 pub(in crate::gate) fn path_matches(predicate: &PathPredicate, path: &str) -> bool {
     match predicate {
@@ -11,20 +56,18 @@ pub(in crate::gate) fn path_matches(predicate: &PathPredicate, path: &str) -> bo
 }
 
 pub(in crate::gate) fn path_prefix_matches(path: &str, prefix: &str) -> bool {
-    let prefix = normalized_path(prefix);
     if prefix == "/" {
         return path.starts_with('/');
     }
 
     path == prefix
         || path
-            .strip_prefix(prefix.as_ref())
+            .strip_prefix(prefix)
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
 fn template_matches(template: &str, path: &str) -> bool {
-    let template = normalized_path(template);
-    let mut templates = path_segments(&template);
+    let mut templates = path_segments(template);
     let mut paths = path_segments(path);
     loop {
         match (templates.next(), paths.next()) {
@@ -46,66 +89,14 @@ fn path_segments(path: &str) -> impl Iterator<Item = &str> {
         .flatten()
 }
 
-fn normalized_path(path: &str) -> Cow<'_, str> {
-    let path = path.trim();
-    if path.is_empty() || path == "/" {
-        return Cow::Borrowed("/");
-    }
-    if path.starts_with('/') {
-        Cow::Borrowed(path.trim_end_matches('/'))
-    } else {
-        Cow::Owned(format!("/{}", path.trim_end_matches('/')))
-    }
-}
-
-pub(in crate::gate) fn normalize_path(path: &str) -> String {
-    normalized_path(path).into_owned()
-}
-
-pub(in crate::gate) fn strip_prefix(path: &str, prefix: &str) -> String {
-    let prefix = normalized_path(prefix);
-    if path == prefix {
-        return "/".to_string();
-    }
-
-    if let Some(rest) = path.strip_prefix(prefix.as_ref())
-        && rest.starts_with('/')
-    {
-        return normalize_path(rest);
-    }
-
-    path.to_string()
-}
-
-pub(in crate::gate) fn add_prefix(path: &str, prefix: &str) -> String {
-    let path = normalize_path(path);
-    let prefix = normalized_path(prefix);
-    if path == "/" {
-        prefix.into_owned()
-    } else if prefix == "/" {
-        path
-    } else {
-        format!("{}{}", prefix, path)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn normalization_and_matching_preserve_segment_boundaries() {
-        for (raw, expected) in [
-            ("", "/"),
-            (" / ", "/"),
-            ("users///", "/users"),
-            ("///", ""),
-            (" /a//b/ ", "/a//b"),
-        ] {
-            assert_eq!(normalize_path(raw), expected);
-        }
+    fn compiled_paths_match_on_segment_boundaries() {
         for (path, prefix, expected) in [
-            ("/users/42", " users/ ", true),
+            ("/users/42", "/users", true),
             ("/users2", "/users", false),
             ("/", "/", true),
             ("/users/", "/users", true),
@@ -113,12 +104,12 @@ mod tests {
             assert_eq!(path_prefix_matches(path, prefix), expected);
         }
         for (template, path, expected) in [
-            (" /users/{id}/ ", "/users/42", true),
+            ("/users/{id}", "/users/42", true),
             ("/users/{id}", "/users/42/", false),
             ("/users/{id}", "/users/", true),
             ("/users/{}", "/users/42", false),
             ("/", "/", true),
-            ("/users//{id}", "/users//42", true),
+            ("/users/{id}/", "/users/42/", true),
         ] {
             assert_eq!(template_matches(template, path), expected);
         }

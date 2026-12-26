@@ -1,0 +1,135 @@
+use super::{
+    Plane, PlaneSet, config, read_response, response_body, response_status, spawn_listener,
+    test_support,
+};
+use axum::{Router, body::Body, extract::Request, response::Response};
+use serde_json::json;
+use std::sync::Arc;
+use tokio::{
+    io::AsyncWriteExt,
+    net::{TcpListener, TcpStream},
+    sync::mpsc,
+};
+use tokio_tungstenite::{connect_async, tungstenite::Error};
+
+#[tokio::test]
+async fn http_and_websocket_use_the_same_path_rules() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (observed, mut paths) = mpsc::unbounded_channel();
+    let upstream = Router::new().fallback(move |mut request: Request| {
+        let observed = observed.clone();
+        async move {
+            observed.send(request.uri().clone()).unwrap();
+            if hyper_tungstenite::is_upgrade_request(&request) {
+                let (response, upgrade) = hyper_tungstenite::upgrade(&mut request, None).unwrap();
+                tokio::spawn(async move {
+                    upgrade.await.unwrap().close(None).await.unwrap();
+                });
+                return response.map(Body::new);
+            }
+            Response::new(Body::empty())
+        }
+    });
+    let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+
+    let mut raw = serde_json::to_value(config(&url)).unwrap();
+    let http = &mut raw["http"];
+    http["policies"]["login"] = json!({"kind":"auth", "strategies":["jwt"]});
+    http["routers"]["resources"] = json!({
+        "priority": 1, "match":{"path":{"prefix":"/resources"}},
+        "service":"backend", "policies":["login"]
+    });
+    http["routers"]["ids"] = json!({
+        "priority": 1, "match":{"path":{"regex":"^/(projects|x)/"}},
+        "service":"backend", "allow_encoded_slashes":true
+    });
+    http["middlewares"]["static"] = json!({
+        "kind":"replace_path_regex", "pattern":"^/files(.*)$", "replacement":"/static/$1"
+    });
+    http["routers"]["files"] = json!({
+        "priority": 1, "match":{"path":{"regex":"^/files"}},
+        "service":"backend", "middlewares":["static"], "policies":["login"]
+    });
+    http["middlewares"]["join"] = json!({
+        "kind":"replace_path_regex", "pattern":"^/join/", "replacement":"/projects/a%2f"
+    });
+    http["routers"]["join"] = json!({
+        "priority": 1, "match":{"path":{"prefix":"/join"}},
+        "service":"backend", "middlewares":["join"]
+    });
+    let gate = Arc::new(test_support::gate(serde_json::from_value(raw).unwrap()));
+    let gateway = spawn_listener("gateway", PlaneSet::of(Plane::Gateway), gate).await;
+    let address = gateway.addresses[0];
+
+    for (path, expected) in [
+        ("/a/../b", 400),
+        ("/a/%2e%2e/b", 400),
+        ("/a/.%2E/b", 400),
+        ("/a/..%2fb", 400),
+        ("/a/%2e%2e%2fb", 400),
+        ("//a/b", 400),
+        ("/a%2fb", 400),
+        ("/%2fa/b", 400),
+        ("/./a/b", 400),
+        ("/a/..;p/b", 400),
+        ("/a/.%3bp/b", 400),
+        ("/a%5cb", 400),
+        ("/a\\b", 400),
+        ("/a/%", 400),
+        ("/x/..%2Fy", 400),
+        ("/files../x", 400),
+        ("/files/x", 400),
+        ("/join/b", 400),
+        ("/%72esources/one", 401),
+    ] {
+        for method in ["GET", "POST", "DELETE"] {
+            let mut socket = TcpStream::connect(address).await.unwrap();
+            socket
+                .write_all(
+                    format!(
+                        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            let response = read_response(&mut socket).await;
+            assert_eq!(
+                response_status(&response),
+                expected,
+                "{method} {path}: {response}"
+            );
+            if expected == 400 {
+                let error: serde_json::Value =
+                    serde_json::from_str(response_body(&response)).unwrap();
+                assert_eq!(error["code"], "gateway.path_invalid", "{method} {path}");
+            }
+        }
+        let error = connect_async(format!("ws://{address}{path}"))
+            .await
+            .unwrap_err();
+        let Error::Http(response) = error else {
+            panic!("{path}: {error}")
+        };
+        assert_eq!(response.status(), expected, "WebSocket {path}");
+    }
+    assert!(paths.is_empty());
+
+    for (input, expected) in [
+        ("/projects/a%2Fb", "/projects/a%2Fb"),
+        ("/%70rojects/a%2fb?x=%2f%61", "/projects/a%2Fb?x=%2f%61"),
+        ("/a%20b%3a/%c3%a8/", "/a%20b%3A/%C3%A8/"),
+        ("/a;p=1/", "/a;p=1/"),
+    ] {
+        assert_eq!(super::status(address, input).await, 200);
+        assert_eq!(paths.try_recv().unwrap(), expected);
+        let (_socket, response) = connect_async(format!("ws://{address}{input}"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 101);
+        assert_eq!(paths.try_recv().unwrap(), expected);
+    }
+    gateway.stop().await;
+    server.abort();
+}

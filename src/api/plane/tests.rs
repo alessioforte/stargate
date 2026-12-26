@@ -1,3 +1,5 @@
+mod paths;
+
 use crate::{
     api::{
         plane::{Plane, PlaneSet},
@@ -291,13 +293,12 @@ async fn the_implicit_listener_keeps_serving_the_probes() {
 }
 
 #[tokio::test]
-async fn a_gateway_only_listener_forwards_the_client_path_unchanged() {
+async fn a_gateway_only_listener_preserves_the_trailing_slash() {
     let upstream = Upstream::start().await;
     let gate = Arc::new(test_support::gate(config(&upstream.url)));
     let gateway = spawn_listener("gateway", PlaneSet::parse("gateway").unwrap(), gate).await;
 
-    // No normalisation and no IAM routes: the upstream receives the path the
-    // client sent, and the server's own routes are not served here.
+    // The gateway keeps the trailing slash even for a path served elsewhere by IAM.
     for path in ["/assets/", "/docs/"] {
         assert_eq!(
             body(gateway.addresses[0], path).await,
@@ -453,7 +454,7 @@ fn plane_sets_parse_and_print_their_planes() {
 }
 
 #[tokio::test]
-async fn gateway_hands_paths_to_the_upstream_unchanged() {
+async fn gateway_fallback_keeps_the_trailing_slash() {
     let upstream = Upstream::start().await;
     let app = app_for(&upstream, IamHosts::default());
     for path in ["/assets/", "/docs/terms/"] {
@@ -480,7 +481,7 @@ async fn gateway_hands_paths_to_the_upstream_unchanged() {
 }
 
 #[tokio::test]
-async fn hosts_outside_the_iam_planes_reach_the_gateway_with_the_client_path() {
+async fn hosts_outside_the_iam_planes_keep_the_trailing_slash() {
     let upstream = Upstream::start().await;
     let hosts =
         IamHosts::parse(Some("identity.example.com"), "https://identity.example.com").unwrap();
@@ -964,16 +965,19 @@ async fn listeners_without_admin_reserve_control_plane_paths_on_iam_hosts() {
             hosts.clone(),
         )
         .layer(Extension(gate.clone()));
-        for path in [
-            "/admin",
-            "/admin/",
-            "/admin/me",
-            "/admin/unknown",
-            "/admin/me/",
-            "/stargate",
-            "/stargate/",
-            "/stargate/users",
-            "/stargate/assets/app.js",
+        for (path, canonical) in [
+            ("/%61dmin", "/admin"),
+            ("/%61dmin/me", "/admin/me"),
+            ("/%73targate/users", "/stargate/users"),
+            ("/admin", "/admin"),
+            ("/admin/", "/admin/"),
+            ("/admin/me", "/admin/me"),
+            ("/admin/unknown", "/admin/unknown"),
+            ("/admin/me/", "/admin/me/"),
+            ("/stargate", "/stargate"),
+            ("/stargate/", "/stargate/"),
+            ("/stargate/users", "/stargate/users"),
+            ("/stargate/assets/app.js", "/stargate/assets/app.js"),
         ] {
             for method in [Method::GET, Method::POST, Method::OPTIONS] {
                 let response = router
@@ -1002,7 +1006,7 @@ async fn listeners_without_admin_reserve_control_plane_paths_on_iam_hosts() {
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::OK, "non-IAM host {path}");
-            assert_eq!(text(response).await, format!("GET {path} 0"));
+            assert_eq!(text(response).await, format!("GET {canonical} 0"));
         }
     }
 }
@@ -1061,6 +1065,8 @@ async fn the_configured_console_path_is_reserved_on_public_listeners() {
     )))));
     for path in [
         "/control",
+        "/%63ontrol",
+        "/con%74rol/users",
         "/control/",
         "/control/users",
         "/control/assets/app.js",

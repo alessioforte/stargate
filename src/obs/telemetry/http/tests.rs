@@ -324,6 +324,7 @@ async fn server_spans_and_metrics_follow_http_conventions_without_query_values()
     send(&app, "GET", "/failure").await;
     send(&app, "GET", "/denied").await;
     send(&app, "GET", "/missing").await;
+    send(&app, "GET", "/mi%73sing").await;
     let probes = crate::api::health::router(crate::srv::health::Lifecycle::default())
         .layer(from_fn(crate::obs::logging::trace_middleware));
     send(&probes, "GET", "/livez").await;
@@ -345,7 +346,7 @@ async fn server_spans_and_metrics_follow_http_conventions_without_query_values()
             .layer(axum::Extension(gate))
             .layer(from_fn(crate::obs::logging::trace_middleware));
         for path in [
-            "/objects/one",
+            "/%6fbjects/one",
             "/objects/two",
             "/prefix/one",
             "/exact",
@@ -376,6 +377,14 @@ async fn server_spans_and_metrics_follow_http_conventions_without_query_values()
         .filter(|span| span.span_kind == opentelemetry::trace::SpanKind::Server)
         .collect();
     assert!(server.len() >= 7);
+    assert!(
+        server
+            .iter()
+            .any(|span| attributes(span.attributes.iter())["url.path"] == "/mi%73sing")
+    );
+    #[cfg(feature = "memory")]
+    assert!(server.iter().any(|span| span.name == "GET /objects/{id}"
+        && attributes(span.attributes.iter())["url.path"] == "/objects/one"));
     let users: Vec<_> = server
         .iter()
         .filter(|span| span.name == "GET /admin/users/{id}")
@@ -407,6 +416,14 @@ async fn server_spans_and_metrics_follow_http_conventions_without_query_values()
     );
     for span in &server {
         let attrs = attributes(span.attributes.iter());
+        assert_eq!(
+            span.attributes
+                .iter()
+                .filter(|kv| kv.key.as_str() == "url.path")
+                .count(),
+            1,
+            "one path per server span"
+        );
         for old in [
             "http.method",
             "http.path",
@@ -444,6 +461,7 @@ async fn server_spans_and_metrics_follow_http_conventions_without_query_values()
                 "template" => {
                     assert_eq!(span.name, "GET /objects/{id}");
                     assert_eq!(attrs["http.route"], "/objects/{id}");
+                    assert!(attrs["url.path"].starts_with("/objects/"));
                 }
                 "prefix" => {
                     assert_eq!(span.name, "GET");

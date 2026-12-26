@@ -352,6 +352,120 @@ mod ingress {
     }
 
     #[tokio::test]
+    async fn failover_and_mirror_sign_the_canonical_paths() {
+        use crate::ctx::{RequestContext, sign};
+        use ctx::{ContextVerifier, ExpectedRequest, StaticKeyResolver, VerifierConfig};
+        use serde_json::json;
+
+        const CHILD: &str = "STARGATE_TEST_SIGNED_PATHS";
+        const ISSUER: &str = "https://issuer.example.com";
+        const KID: &str = "stargate-internal-test";
+        const REQUEST_ID: &str = "01JZ000000000000000000000R";
+        if std::env::var_os(CHILD).is_none() {
+            let output = crate::conf::child_test::run(
+                "gate::tests::replay::ingress::failover_and_mirror_sign_the_canonical_paths",
+                |command| {
+                    command
+                        .env(CHILD, "1")
+                        .env("INTERNAL_CONTEXT_ISSUER", ISSUER)
+                        .env("INTERNAL_CONTEXT_KID", KID)
+                        .env(
+                            "INTERNAL_CONTEXT_PRIVATE_KEY_PATH",
+                            concat!(
+                                env!("CARGO_MANIFEST_DIR"),
+                                "/crates/ctx/tests/fixtures/private.pem"
+                            ),
+                        )
+                        .env("INTERNAL_CONTEXT_JWKS_PATH", "jwks.json");
+                },
+            );
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let jwk: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/crates/ctx/tests/fixtures/public.jwk.json"
+        )))
+        .unwrap();
+        std::fs::write("jwks.json", json!({"keys":[jwk]}).to_string()).unwrap();
+        sign::init().unwrap();
+
+        let primary = Upstream::start(Outcome::Status(503)).await;
+        let backup = Upstream::start(Outcome::Status(200)).await;
+        let mirror = Upstream::start(Outcome::Status(200)).await;
+        let mut raw = serde_json::to_value(config(&primary, &backup)).unwrap();
+        let http = &mut raw["http"];
+        http["upstreams"]["mirror"] = json!({"targets":[{"url":mirror.url}]});
+        for name in ["primary", "backup", "mirror"] {
+            http["upstreams"][name]["internal_context"] = json!({"audience":"urn:orders"});
+        }
+        http["services"]["mirror"] = json!({"kind":"load_balancer","upstream":"mirror"});
+        http["services"]["root"] = json!({
+            "kind":"mirror","service":"entry","mirrors":[{"service":"mirror","percent":100}]
+        });
+        http["middlewares"] = json!({
+            "strip": {"kind":"strip_prefix","prefixes":["/%61pi"]},
+            "rewrite": {"kind":"replace_path_regex","pattern":"^/orders/","replacement":"/%69tems/"},
+            "add": {"kind":"add_prefix","prefix":"/v%32"}
+        });
+        http["routers"]["entry"] = json!({
+            "match":{"path":{"template":"/api/%6Frders/{id}/"}},
+            "service":"root","middlewares":["strip","rewrite","add"]
+        });
+        let gate = Arc::new(test_support::gate(serde_json::from_value(raw).unwrap()));
+        let mut req = request(&gate, Method::GET, Body::empty());
+        *req.uri_mut() = "/%61pi/orders/a%3ab/?q=%2f".parse().unwrap();
+        req.extensions_mut().insert(RequestContext::new(
+            REQUEST_ID.into(),
+            jiff::Timestamp::now(),
+            None,
+            None,
+            None,
+        ));
+        assert_eq!(send(req).await.status(), StatusCode::OK);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while gate.resources.tracked_tasks() > 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+
+        let resolver =
+            StaticKeyResolver::from_rsa_pem(KID, sign::test_support::PUBLIC_KEY).unwrap();
+        let verifier = ContextVerifier::new(
+            VerifierConfig::new(ISSUER, "urn:orders", 5).unwrap(),
+            Arc::new(resolver),
+        );
+        for upstream in [primary, backup, mirror] {
+            let records = upstream.records();
+            assert_eq!(records.len(), 1);
+            let record = &records[0];
+            assert_eq!(record.uri, "/v2/items/a%3Ab/?q=%2f");
+            let trusted = verifier
+                .verify(
+                    record.headers["stargate-context"].to_str().unwrap(),
+                    ExpectedRequest {
+                        method: "GET",
+                        encoded_path: record.uri.path(),
+                        request_id: REQUEST_ID,
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                trusted.context().request.original_path,
+                "/api/orders/a%3Ab/"
+            );
+            assert_eq!(trusted.context().request.path, record.uri.path());
+        }
+    }
+
+    #[tokio::test]
     async fn mutations_stream_past_the_replay_cap_without_reserving_failover_storage() {
         for method in [Method::POST, Method::PATCH] {
             for declared_length in [false, true] {

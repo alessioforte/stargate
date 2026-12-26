@@ -159,6 +159,7 @@ pub enum PolicyNode {
 
 #[derive(Debug, Clone)]
 pub struct RouterNode {
+    pub allow_encoded_slashes: bool,
     pub response_mode: ResponseMode,
     pub request_timeout: TimeoutOverride,
     pub upload_idle_timeout: TimeoutOverride,

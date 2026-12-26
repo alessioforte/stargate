@@ -245,9 +245,8 @@ fn normalized(router: Router) -> Router {
 #[derive(Clone)]
 struct ClientUri(http::Uri);
 
-/// Keeps the client's URI for the gateway fallback, which matches the path the
-/// client sent: normalization must not reach an upstream. Only requests on IAM
-/// hosts pay for it.
+/// Keep the trailing slash for the gateway's own path checks and matching.
+/// Only requests on IAM hosts pass through this layer.
 fn kept_uri(router: Router) -> Router {
     Router::new().fallback_service(
         tower::ServiceBuilder::new()
