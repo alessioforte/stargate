@@ -663,10 +663,18 @@ fn compile_middlewares(
             Middleware::ReplacePathRegex {
                 pattern,
                 replacement,
-            } => MiddlewareNode::ReplacePathRegex {
-                pattern: compile_regex(format!("http.middlewares.{}.pattern", name), pattern)?,
-                replacement: replacement.clone(),
-            },
+            } => {
+                if replacement.contains(['?', '#']) {
+                    return Err(CompileError::new(
+                        format!("http.middlewares.{name}.replacement"),
+                        "path replacement cannot contain a query or fragment",
+                    ));
+                }
+                MiddlewareNode::ReplacePathRegex {
+                    pattern: compile_regex(format!("http.middlewares.{name}.pattern"), pattern)?,
+                    replacement: replacement.clone(),
+                }
+            }
             Middleware::PreserveHost => MiddlewareNode::PreserveHost,
             Middleware::RequestHeaders { add, set, remove } => MiddlewareNode::RequestHeaders {
                 add: compile_headers(format!("http.middlewares.{}.add", name), add)?,
@@ -1577,6 +1585,16 @@ mod tests {
             compile(bad).unwrap_err().path,
             "http.middlewares.strip.prefixes[0]"
         );
+        for replacement in ["/items?q=$1", "/items#$1"] {
+            let mut bad = raw.clone();
+            bad["http"]["middlewares"]["rewrite"] = serde_json::json!({
+                "kind":"replace_path_regex", "pattern":"^/api/(.*)$", "replacement":replacement
+            });
+            assert_eq!(
+                compile(bad).unwrap_err().path,
+                "http.middlewares.rewrite.replacement"
+            );
+        }
         raw["http"]["middlewares"]["add"]["prefix"] = "/a%2fb".into();
         assert_eq!(
             compile(raw.clone()).unwrap_err().path,
