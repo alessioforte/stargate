@@ -348,6 +348,8 @@ async fn server_spans_and_metrics_follow_http_conventions_without_query_values()
         for path in [
             "/%6fbjects/one",
             "/objects/two",
+            "/objects/caffè",
+            "/objects/a%3Ab",
             "/prefix/one",
             "/exact",
             "/unmatched",
@@ -383,8 +385,13 @@ async fn server_spans_and_metrics_follow_http_conventions_without_query_values()
             .any(|span| attributes(span.attributes.iter())["url.path"] == "/mi%73sing")
     );
     #[cfg(feature = "memory")]
-    assert!(server.iter().any(|span| span.name == "GET /objects/{id}"
-        && attributes(span.attributes.iter())["url.path"] == "/objects/one"));
+    for path in ["/objects/one", "/objects/caff%C3%A8", "/objects/a%3Ab"] {
+        assert!(
+            server.iter().any(|span| span.name == "GET /objects/{id}"
+                && attributes(span.attributes.iter())["url.path"] == path),
+            "{path}"
+        );
+    }
     let users: Vec<_> = server
         .iter()
         .filter(|span| span.name == "GET /admin/users/{id}")
