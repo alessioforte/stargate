@@ -217,6 +217,7 @@ keys are explicit and independent of `REDIS_KEY_PREFIX`.
 To grant commands one by one instead, replace `+@all -@admin -@dangerous` with
 every command of the cases that apply, writing a subcommand as `+script|load`.
 Redis also checks the commands a Lua script calls, so the list includes them.
+The last row is for the separate user of the Sentinel servers.
 
 | Case | Commands |
 |:--|:--|
@@ -225,16 +226,19 @@ Redis also checks the commands a Lua script calls, so the list includes them.
 | Always: scripts | `EVALSHA`, `SCRIPT LOAD`, `EVAL` |
 | Audit relay (`AUDIT_RELAY_ENABLED`, on by default) | `XADD`, `XLEN`; with `AUDIT_STREAM_CONSUMER_GROUPS` also `XINFO GROUPS`, `XPENDING`, `XRANGE`, `XTRIM` |
 | Redis Cluster (`REDIS_MODE=cluster`) | `CLUSTER SLOTS`, `ASKING` |
-| Redis Sentinel (`REDIS_MODE=sentinel`) | `ROLE` on the Redis servers |
+| Redis Sentinel (`REDIS_MODE=sentinel`) | `ROLE` |
 | Replica confirmation (`REDIS_WAIT_REPLICAS` above 0) | `WAIT` |
 | Archive acknowledgements (`AUDIT_ACK_STREAM`) | `XGROUP CREATE`, `XREADGROUP`, `XAUTOCLAIM`, `XACK` |
+| Sentinel servers: the user in `REDIS_SENTINEL_USERNAME` | `HELLO`, `AUTH`, `CLIENT SETINFO`, `SENTINEL get-master-addr-by-name`, `SENTINEL master` |
 
 `EVAL` carries every confirmed deletion and transaction, such as logout and
 session revocation, whether or not replicas are confirmed. `COMMAND INFO`
 verifies `HEXPIRE` support on each connection. `ROLE` belongs to `@admin` and
-`@dangerous`: with Sentinel, add `+role` after the two exclusions above. The
-Sentinel servers have their own user and commands; see
-[Redis Sentinel](redis-topologies.md#redis-sentinel).
+`@dangerous`: with Sentinel, add `+role` after the two exclusions above.
+
+The user of the Sentinel servers needs only the commands in its row and no key
+pattern. The two `SENTINEL` subcommands find the primary and read its
+configuration epoch. See [Redis Sentinel](redis-topologies.md#redis-sentinel).
 
 With archive acknowledgements enabled, also give Stargate access to its exact
 `AUDIT_ACK_STREAM` key, normally `~audit.acks.stargate`. The archive's separate
