@@ -45,8 +45,7 @@ REDIS_URL=rediss://redis-0.redis:6379,rediss://redis-1.redis:6379,rediss://redis
   otherwise set `cluster-announce-hostname` and
   `cluster-preferred-endpoint-type hostname` on the nodes.
 - **ACL.** The [ACL in the key reference](redis-keys.md#acl) also covers the
-  commands the cluster client issues on every node: `CLUSTER SLOTS`, `PING`
-  and `SCRIPT LOAD`.
+  commands the cluster client issues on every node, such as `CLUSTER SLOTS`.
 - **Replica confirmation.** With `REDIS_WAIT_REPLICAS`, `WAIT` runs on the
   master that received the write, so the count applies per shard.
 - **Audit stream.** `AUDIT_REDIS_STREAM` is one key and lives on one shard.
@@ -128,10 +127,9 @@ moves discovery to the next seed. While opening a primary, Stargate polls the
 Sentinels independently about every 50ms and abandons that opening if another
 address is announced. A failed address is tried only once per discovery pass,
 even when several Sentinels announce it. A stale replica is rejected and
-discovery repeats after a short wait. The Redis user needs `ROLE` in addition to the
-[store ACL](redis-keys.md#acl); the Sentinel user needs connection setup commands
-(`AUTH` / `HELLO`, `CLIENT SETINFO`), `SENTINEL get-master-addr-by-name`
-and `SENTINEL master` (for the configuration epoch).
+discovery repeats after a short wait. The [ACL table](redis-keys.md#acl) lists the
+commands of both users: the Redis user needs `ROLE` in addition to the store
+commands, and the user of the Sentinel servers has its own row.
 
 A dropped, timed-out, `READONLY` or `NOREPLICAS` socket is discarded and its replacement
 resolves through Sentinel again. Discovering a changed primary closes every
