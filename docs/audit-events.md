@@ -195,6 +195,11 @@ Each acknowledgement is a Redis Stream entry with these string fields:
 | `reason` | Required for `dead_lettered`. Defined values include `invalid_payload`, `validation_error`, `canonicalization_error`, `scope_resolution_error`, `hash_conflict` and `max_deliveries_exceeded`. A `hash_conflict` indicates that the same ID was archived with a different payload. |
 | `acked_at` | RFC 3339 timestamp in UTC |
 
+A version 1 entry has exactly these fields, once each: four with `stored` or
+`duplicate`, five with `dead_lettered`. `event_id` is an uppercase ULID. Any
+other shape, such as an extra, missing, repeated or invalid field, is malformed.
+A new field, even an optional one, requires a new `version`.
+
 Keep personal data and error details out of the acknowledgement. The relay
 accepts new rejection codes, bounds the saved reason to 128 ASCII bytes and
 logs the event ID and reason when recording a rejection. It counts and
