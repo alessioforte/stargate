@@ -207,13 +207,11 @@ does not. `benches/scripts/test_redis_cluster.py` runs the store and limiter
 suites on a disposable 3+3 cluster under the same prefix. Its observer uses the
 fixture's admin connection for diagnostics only.
 
-Observed application commands: `AUTH`, `HELLO`, `CLIENT SETINFO`, `COMMAND INFO`, `PING`, `GET`,
-`SET`, `SETEX`, `DEL`, `EXISTS`, `MGET`, `HSET`, `HGET`, `HDEL`, `HEXISTS`,
-`HGETALL`, `HKEYS`, `HVALS`, `HLEN`, `HEXPIRE`, `INCRBY`, `DECRBY`, `EXPIRE`,
-`TTL`, `SCRIPT LOAD`, `EVALSHA`, `TIME`, `XADD`, `XLEN`, `XINFO GROUPS`,
-`XPENDING`, `XRANGE`, `XTRIM`. No additional command grants were needed for the
-smoke test. `ACL LOG`, `CONFIG RESETSTAT`, `INFO`, `KEYS` and fixture setup/removal
-are observer operations, not permissions required by Stargate.
+The test prints the commands Redis observed, including those of its own fixture
+(`ACL LOG`, `CONFIG RESETSTAT`, `INFO`, `KEYS`). It does not reach every branch
+of Stargate, so that output is not a permission list. For an ACL that names each
+command, use the complete list, divided by configuration, in
+[Redis state keys](../../docs/redis-keys.md#acl).
 
 ## Redis TLS and availability
 
@@ -243,7 +241,7 @@ seed nodes in `REDIS_URL`, comma-separated. See
 runtime configuration, and provide separate Sentinel credentials and TLS roots
 through Secrets as described in that guide. Set `REDIS_WAIT_REPLICAS` (default `0`) to require acknowledgment
 from that many replicas for logout, revocations, and invalidation of a revoked
-API key's cached subject. Grant `WAIT` and `EVAL` when this is enabled.
+API key's cached subject. Grant `WAIT` when this is enabled.
 `REDIS_WAIT_TIMEOUT_MS` defaults to `250` and must be positive.
 `REDIS_WAIT_FAIL_ON_TIMEOUT` defaults to `true` and returns an error on a
 shortfall. With `false`, Stargate logs a warning and reports success. Both

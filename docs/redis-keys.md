@@ -211,17 +211,35 @@ ACL SETUSER stargate reset on nopass ~stargate:v1:* ~audit.raw +@all -@admin -@d
 
 With `REDIS_KEY_PREFIX=tenant:` the pattern becomes `~tenant:stargate:v1:*`.
 Redis glob patterns match the whole physical key; `{` and `}` are ordinary
-characters there. Each connection needs `COMMAND INFO` to verify `HEXPIRE`
-support. When replica confirmation is enabled, the ACL must also allow
-`WAIT` and `EVAL`. In a cluster, set the same user on every node; the cluster
-client also runs `CLUSTER SLOTS`, `PING` and `SCRIPT LOAD`, which this ACL
-allows.
+characters there. In a cluster, set the same user on every node. Audit stream
+keys are explicit and independent of `REDIS_KEY_PREFIX`.
 
-With archive acknowledgements enabled, give Stargate access to its exact
-`AUDIT_ACK_STREAM` key, normally `~audit.acks.stargate`, and allow
-`XGROUP CREATE`, `XREADGROUP`, `XAUTOCLAIM` and `XACK`. The archive's separate
-user needs `XADD` on that stream. Audit stream keys are explicit and independent
-of `REDIS_KEY_PREFIX`. See [Archive acknowledgements](audit-events.md#archive-acknowledgements).
+To grant commands one by one instead, replace `+@all -@admin -@dangerous` with
+every command of the cases that apply, writing a subcommand as `+script|load`.
+Redis also checks the commands a Lua script calls, so the list includes them.
+
+| Case | Commands |
+|:--|:--|
+| Always: connection | `HELLO`, `AUTH`, `CLIENT SETINFO`, `COMMAND INFO`, `PING`; `SELECT` when `REDIS_URL` names a database other than 0 |
+| Always: state and limits | `GET`, `SET`, `SETEX`, `GETDEL`, `MGET`, `DEL`, `EXISTS`, `EXPIRE`, `TYPE`, `INCRBY`, `DECRBY`, `HGET`, `HSET`, `HDEL`, `HEXISTS`, `HGETALL`, `HKEYS`, `HVALS`, `HLEN`, `HEXPIRE`, `TIME` |
+| Always: scripts | `EVALSHA`, `SCRIPT LOAD`, `EVAL` |
+| Audit relay (`AUDIT_RELAY_ENABLED`, on by default) | `XADD`, `XLEN`; with `AUDIT_STREAM_CONSUMER_GROUPS` also `XINFO GROUPS`, `XPENDING`, `XRANGE`, `XTRIM` |
+| Redis Cluster (`REDIS_MODE=cluster`) | `CLUSTER SLOTS`, `ASKING` |
+| Redis Sentinel (`REDIS_MODE=sentinel`) | `ROLE` on the Redis servers |
+| Replica confirmation (`REDIS_WAIT_REPLICAS` above 0) | `WAIT` |
+| Archive acknowledgements (`AUDIT_ACK_STREAM`) | `XGROUP CREATE`, `XREADGROUP`, `XAUTOCLAIM`, `XACK` |
+
+`EVAL` carries every confirmed deletion and transaction, such as logout and
+session revocation, whether or not replicas are confirmed. `COMMAND INFO`
+verifies `HEXPIRE` support on each connection. `ROLE` belongs to `@admin` and
+`@dangerous`: with Sentinel, add `+role` after the two exclusions above. The
+Sentinel servers have their own user and commands; see
+[Redis Sentinel](redis-topologies.md#redis-sentinel).
+
+With archive acknowledgements enabled, also give Stargate access to its exact
+`AUDIT_ACK_STREAM` key, normally `~audit.acks.stargate`. The archive's separate
+user needs `XADD` on that stream. See
+[Archive acknowledgements](audit-events.md#archive-acknowledgements).
 
 ## Revocation retries and replica confirmation
 

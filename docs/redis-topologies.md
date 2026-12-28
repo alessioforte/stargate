@@ -45,8 +45,7 @@ REDIS_URL=rediss://redis-0.redis:6379,rediss://redis-1.redis:6379,rediss://redis
   otherwise set `cluster-announce-hostname` and
   `cluster-preferred-endpoint-type hostname` on the nodes.
 - **ACL.** The [ACL in the key reference](redis-keys.md#acl) also covers the
-  commands the cluster client issues on every node: `CLUSTER SLOTS`, `PING`
-  and `SCRIPT LOAD`.
+  commands the cluster client issues on every node, such as `CLUSTER SLOTS`.
 - **Replica confirmation.** With `REDIS_WAIT_REPLICAS`, `WAIT` runs on the
   master that received the write, so the count applies per shard.
 - **Audit stream.** `AUDIT_REDIS_STREAM` is one key and lives on one shard.
