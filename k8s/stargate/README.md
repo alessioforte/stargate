@@ -200,18 +200,18 @@ python3 benches/scripts/test_redis_prefix.py \
 
 Use Redis 7.4+ or Valkey 9.0+ for hash field expiry. The disposable services bind only to
 localhost and are removed on exit. The test creates the exact ACL
-`~tenant:stargate:v1:* ~audit.raw +@all -@admin -@dangerous` (the server runs
-with `REDIS_KEY_PREFIX=tenant:`), verifies an empty ACL failure log and checks
-that every state key has the operator prefix and schema root while `audit.raw`
-does not. `benches/scripts/test_redis_cluster.py` runs the store and limiter
+`~tenant:stargate:v1:* ~audit.raw ~audit.acks.stargate +@all -@admin -@dangerous`
+(the server runs with `REDIS_KEY_PREFIX=tenant:`), verifies an empty ACL failure
+log and checks that every state key has the operator prefix and schema root while
+the two audit streams do not. `benches/scripts/test_redis_cluster.py` runs the store and limiter
 suites on a disposable 3+3 cluster under the same prefix. Its observer uses the
 fixture's admin connection for diagnostics only.
 
-The test prints the commands Redis observed, including those of its own fixture
-(`ACL LOG`, `CONFIG RESETSTAT`, `INFO`, `KEYS`). It does not reach every branch
-of Stargate, so that output is not a permission list. For an ACL that names each
-command, use the complete list, divided by configuration, in
-[Redis state keys](../../docs/redis-keys.md#acl).
+The test prints the commands Redis counted. The fixture also runs its own
+diagnostics (`ACL LOG`, `CONFIG RESETSTAT`, `INFO`, `KEYS`), and some of them can
+appear there. The test does not reach every branch of Stargate, so that output is
+not a permission list. For an ACL that names each command, use the complete list,
+divided by configuration, in [Redis state keys](../../docs/redis-keys.md#acl).
 
 ## Redis TLS and availability
 
