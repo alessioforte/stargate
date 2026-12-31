@@ -30,7 +30,6 @@ export interface OAuthClientFormValues {
   jwksUri: string;
   scopes: string[];
   audiences: string[];
-  skipConsent: boolean;
   attrs: string;
 }
 
@@ -50,37 +49,30 @@ export const emptyOAuthClientFormValues: OAuthClientFormValues = {
   jwksUri: "",
   scopes: [],
   audiences: [],
-  skipConsent: false,
   attrs: "{}",
 };
 
-/** `attrs.skip_consent` from the JSON editor, or `null` while it is invalid. */
-export function skipConsentFromAttrs(attrs: string): boolean | null {
+/** The JSON object in the attributes editor, or `null` for anything else. */
+export function attrsObject(attrs: string): Record<string, JsonValue> | null {
   try {
     const parsed = JSON.parse(attrs) as unknown;
-    return (
-      typeof parsed === "object" &&
+    return typeof parsed === "object" &&
       parsed !== null &&
-      !Array.isArray(parsed) &&
-      (parsed as Record<string, unknown>).skip_consent === true
-    );
+      !Array.isArray(parsed)
+      ? (parsed as Record<string, JsonValue>)
+      : null;
   } catch {
     return null;
   }
 }
 
-/** Keeps the details switch and the attributes JSON in sync. */
-export function attrsWithSkipConsent(attrs: string, skipConsent: boolean) {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(attrs);
-  } catch {
-    return attrs;
-  }
-  const current =
-    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, JsonValue>)
-      : {};
+/** Changes `skip_consent` only when the attributes are a JSON object. */
+export function attrsWithSkipConsent(
+  attrs: string,
+  skipConsent: boolean,
+): string | null {
+  const current = attrsObject(attrs);
+  if (!current) return null;
   const next = { ...current };
   if (skipConsent) {
     next.skip_consent = true;
@@ -118,7 +110,6 @@ export function oauthClientToFormValues(
 ): OAuthClientFormValues {
   if (!oauthClient) return emptyOAuthClientFormValues;
 
-  const attrs = JSON.stringify(oauthClient.attrs ?? {}, null, 2);
   return {
     clientId: oauthClient.clientId,
     name: oauthClient.name,
@@ -136,8 +127,7 @@ export function oauthClientToFormValues(
     jwksUri: oauthClient.jwksUri ?? "",
     scopes: oauthClient.scopes,
     audiences: oauthClient.audiences,
-    skipConsent: skipConsentFromAttrs(attrs) === true,
-    attrs,
+    attrs: JSON.stringify(oauthClient.attrs ?? {}, null, 2),
   };
 }
 

@@ -14,7 +14,11 @@ import {
   type OAuthGrantType,
   type OAuthResponseType,
 } from "@/services/types";
-import { attrsWithSkipConsent, type OAuthClientFormValues } from "./form";
+import {
+  attrsObject,
+  attrsWithSkipConsent,
+  type OAuthClientFormValues,
+} from "./form";
 import {
   oauthGrantTypeTranslationKeys,
   oauthGrantTypeValues,
@@ -74,6 +78,16 @@ const OAuthClientFormFields: React.FC<Props> = ({
     );
   }
 
+  const attrs = attrsObject(form.values.attrs);
+  const skipConsent = attrs?.skip_consent === true;
+  const firstParty = attrs?.first_party === true;
+  const skipConsentDescription =
+    attrs === null
+      ? t("skipConsentInvalidAttrs")
+      : firstParty
+        ? t("skipConsentFirstPartyDescription")
+        : t("skipConsentDescription");
+
   return (
     <Stack gap="md">
       <TextInput
@@ -96,14 +110,15 @@ const OAuthClientFormFields: React.FC<Props> = ({
       />
       <Switch
         label={t("skipConsent")}
-        description={t("skipConsentDescription")}
-        checked={form.values.skipConsent}
+        description={skipConsentDescription}
+        checked={skipConsent}
+        disabled={attrs === null}
         onChange={(event) => {
-          const skipConsent = event.currentTarget.checked;
-          form.setValues({
-            skipConsent,
-            attrs: attrsWithSkipConsent(form.getValues().attrs, skipConsent),
-          });
+          const next = attrsWithSkipConsent(
+            form.values.attrs,
+            event.currentTarget.checked,
+          );
+          if (next !== null) form.setFieldValue("attrs", next);
         }}
       />
       <Select
