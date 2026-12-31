@@ -743,7 +743,7 @@ async fn consent_satisfied(
     audience: Option<&str>,
     prompt: &AuthorizePrompt,
 ) -> OAuthResult<bool> {
-    if oidc::consent::client_is_first_party(&client.attrs) {
+    if oidc::consent::client_skips_consent(&client.attrs) {
         return Ok(true);
     }
 
@@ -1070,17 +1070,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn first_party_client_skips_consent() {
-        let mut client = authorization_code_client("client-1");
-        client.attrs = serde_json::json!({ "first_party": true });
+    async fn first_party_or_skip_consent_client_skips_consent() {
         let user = db::ent::User::new("alice@example.com".to_string(), "alice".to_string());
         let scopes = vec![SCOPE_OPENID.to_string()];
-        let prompt = AuthorizePrompt::default();
+        let prompt = AuthorizePrompt {
+            consent: true,
+            ..Default::default()
+        };
 
-        let satisfied = consent_satisfied(&client, &user, &scopes, Some("gateway"), &prompt)
-            .await
-            .unwrap();
-
-        assert!(satisfied);
+        for attrs in [
+            serde_json::json!({ "first_party": true }),
+            serde_json::json!({ "skip_consent": true }),
+        ] {
+            let mut client = authorization_code_client("client-1");
+            client.attrs = attrs;
+            let satisfied = consent_satisfied(&client, &user, &scopes, Some("gateway"), &prompt)
+                .await
+                .unwrap();
+            assert!(satisfied);
+        }
     }
 }

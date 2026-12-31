@@ -445,7 +445,7 @@ async fn issue_refresh_token_grant(
 
     let scopes = parse_space_delimited(Some(family.scope.as_str()), "scope")?;
     // Revoking consent also ends a third-party client's offline access.
-    if !oidc::consent::client_is_first_party(&client.attrs)
+    if !oidc::consent::client_skips_consent(&client.attrs)
         && !consent_still_covers(client, &family.user_id, &scopes, family.audience.as_deref())
             .await?
     {

@@ -81,12 +81,16 @@ permission string or wildcard grants super-admin status.
 
 ## OAuth clients and other credentials
 
-First-party OAuth clients (`attrs.first_party: true`) are trusted by the admin
-OAuth grant. Only a super-admin may create or modify them, change their status,
-rotate their secret, or delete them. Admin keys also cannot promote a client to
-first-party or remove that flag from a protected client in the same update.
-These attempts return `403 auth.insufficient_permissions`. Other clients retain
-their capability-based administration.
+OAuth clients with `attrs.skip_consent: true` receive authorization codes
+without showing the consent page. First-party clients
+(`attrs.first_party: true`) also skip consent and are trusted by the admin
+OAuth grant and `/account/profile`. Only a super-admin may create or modify a
+client with either option, change its status, rotate its secret, or delete it.
+Admin keys also cannot add either option to a client or remove it from a
+protected client in the same update. These attempts return
+`403 auth.insufficient_permissions`. Prefer `skip_consent` unless the app needs
+the first-party trust; other clients retain their capability-based
+administration.
 
 A user API key is distinct from an admin key: it authenticates as an API-key
 subject at the gateway, not as its owner. Owning a key does not grant a user

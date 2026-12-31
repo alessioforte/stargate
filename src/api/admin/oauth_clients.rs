@@ -638,13 +638,14 @@ async fn load_client(client_id: &str) -> Result<OAuthClient, ErrorResponse> {
         })
 }
 
-// First-party clients are trusted by the admin OAuth grant. A machine key
-// must neither redirect that login flow nor turn another client into one.
+// First-party clients are trusted by the admin OAuth grant, and skip-consent
+// clients receive codes without the consent page. A machine key must neither
+// redirect those login flows nor grant either option to another client.
 fn require_client_mutation(
     authorization: &authorization::AdminAuthorization,
     attrs: &Value,
 ) -> Result<(), ErrorResponse> {
-    if oidc::consent::client_is_first_party(attrs) {
+    if oidc::consent::client_skips_consent(attrs) {
         authorization.require_super_admin()?;
     }
     Ok(())

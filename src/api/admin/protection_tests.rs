@@ -593,11 +593,19 @@ async fn even_a_super_admin_owned_user_api_key_is_not_an_admin_credential() {
     .await;
 }
 
-fn client_payload(first_party: bool) -> Value {
+fn client_payload_with_attrs(attrs: Value) -> Value {
     json!({"clientId":"test-client","name":"Test client","grantTypes":["authorization_code"],
         "tokenEndpointAuthMethod":"client_secret_basic","responseTypes":["code"],
         "redirectUris":["https://console.example.test/callback"],"scopes":["openid"],
-        "attrs":{"first_party":first_party}})
+        "attrs":attrs})
+}
+
+fn client_payload(option: &str, enabled: bool) -> Value {
+    client_payload_with_attrs(json!({option: enabled}))
+}
+
+async fn json_body(response: axum::response::Response) -> Value {
+    serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap()
 }
 
 #[tokio::test]
@@ -641,103 +649,168 @@ async fn service_account_keys_keep_their_capability_based_management() {
 }
 
 #[tokio::test]
-async fn admin_keys_cannot_control_or_create_clients_trusted_by_the_admin_api() {
-    for (first_party, super_admin) in [(true, false), (false, false), (true, true)] {
-        for (method, suffix) in [
-            ("PUT", ""),
-            ("PATCH", ""),
-            ("DELETE", ""),
-            ("PUT", "/enable"),
-            ("PUT", "/disable"),
-            ("PUT", "/rotate-secret"),
-        ] {
-            crate::data::db::with_test_database(async {
-                let f = Fixture::new(true).await;
-                let response = router()
-                    .oneshot(
-                        f.request(
-                            "POST",
-                            "/admin/oauth/clients",
-                            client_payload(first_party),
-                            true,
-                        )
-                        .await,
-                    )
-                    .await
-                    .unwrap();
-                assert_eq!(response.status(), StatusCode::CREATED);
-                let before = f.snapshot().await;
-                let uri = format!("/admin/oauth/clients/test-client{suffix}");
-                // Clearing first_party in the same update cannot evade the check.
-                let response = router()
-                    .oneshot(
-                        f.request(method, &uri, client_payload(false), super_admin)
+async fn admin_keys_cannot_control_or_create_clients_with_privileged_options() {
+    for option in ["first_party", "skip_consent"] {
+        for (protected, super_admin) in [(true, false), (false, false), (true, true)] {
+            for (method, suffix) in [
+                ("PUT", ""),
+                ("PATCH", ""),
+                ("DELETE", ""),
+                ("PUT", "/enable"),
+                ("PUT", "/disable"),
+                ("PUT", "/rotate-secret"),
+            ] {
+                crate::data::db::with_test_database(async {
+                    let f = Fixture::new(true).await;
+                    let response = router()
+                        .oneshot(
+                            f.request(
+                                "POST",
+                                "/admin/oauth/clients",
+                                client_payload(option, protected),
+                                true,
+                            )
                             .await,
-                    )
-                    .await
-                    .unwrap();
-                let status = response.status();
-                let bytes = response.into_body().collect().await.unwrap().to_bytes();
-                assert_eq!(
-                    status,
-                    if first_party && !super_admin {
-                        StatusCode::FORBIDDEN
-                    } else {
-                        StatusCode::OK
-                    },
-                    "{method} {suffix}: {}",
-                    String::from_utf8_lossy(&bytes)
-                );
-                if first_party && !super_admin {
-                    assert_eq!(f.snapshot().await, before);
-                }
-            })
-            .await;
+                        )
+                        .await
+                        .unwrap();
+                    assert_eq!(response.status(), StatusCode::CREATED, "{option}");
+                    let before = f.snapshot().await;
+                    let uri = format!("/admin/oauth/clients/test-client{suffix}");
+                    // Clearing the option in the same update cannot evade the check.
+                    let response = router()
+                        .oneshot(
+                            f.request(method, &uri, client_payload(option, false), super_admin)
+                                .await,
+                        )
+                        .await
+                        .unwrap();
+                    let status = response.status();
+                    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+                    assert_eq!(
+                        status,
+                        if protected && !super_admin {
+                            StatusCode::FORBIDDEN
+                        } else {
+                            StatusCode::OK
+                        },
+                        "{option} {method} {suffix}: {}",
+                        String::from_utf8_lossy(&bytes)
+                    );
+                    if protected && !super_admin {
+                        let body: Value = serde_json::from_slice(&bytes).unwrap();
+                        assert_eq!(body["code"], "auth.insufficient_permissions");
+                        assert_eq!(f.snapshot().await, before);
+                    }
+                })
+                .await;
+            }
         }
-    }
-    crate::data::db::with_test_database(async {
-        let f = Fixture::new(true).await;
-        let before = f.snapshot().await;
-        let response = router()
-            .oneshot(
-                f.request("POST", "/admin/oauth/clients", client_payload(true), false)
-                    .await,
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        assert_eq!(f.snapshot().await, before);
-        let response = router()
-            .oneshot(
-                f.request("POST", "/admin/oauth/clients", client_payload(false), false)
-                    .await,
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::CREATED);
-        for method in ["PUT", "PATCH"] {
+        crate::data::db::with_test_database(async {
+            let f = Fixture::new(true).await;
             let before = f.snapshot().await;
             let response = router()
                 .oneshot(
                     f.request(
-                        method,
-                        "/admin/oauth/clients/test-client",
-                        client_payload(true),
+                        "POST",
+                        "/admin/oauth/clients",
+                        client_payload(option, true),
                         false,
                     )
                     .await,
                 )
                 .await
                 .unwrap();
-            assert_eq!(
-                response.status(),
-                StatusCode::FORBIDDEN,
-                "promote via {method}"
-            );
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{option}");
+            let body = json_body(response).await;
+            assert_eq!(body["code"], "auth.insufficient_permissions");
             assert_eq!(f.snapshot().await, before);
-        }
-    })
-    .await;
+            let response = router()
+                .oneshot(
+                    f.request(
+                        "POST",
+                        "/admin/oauth/clients",
+                        client_payload(option, false),
+                        false,
+                    )
+                    .await,
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::CREATED, "{option}");
+            for method in ["PUT", "PATCH"] {
+                let before = f.snapshot().await;
+                let response = router()
+                    .oneshot(
+                        f.request(
+                            method,
+                            "/admin/oauth/clients/test-client",
+                            client_payload(option, true),
+                            false,
+                        )
+                        .await,
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    response.status(),
+                    StatusCode::FORBIDDEN,
+                    "{option} promote via {method}"
+                );
+                let body = json_body(response).await;
+                assert_eq!(body["code"], "auth.insufficient_permissions");
+                assert_eq!(f.snapshot().await, before);
+            }
+        })
+        .await;
+        crate::data::db::with_test_database(async {
+            let f = Fixture::new(true).await;
+            let response = router()
+                .oneshot(
+                    f.request(
+                        "POST",
+                        "/admin/oauth/clients",
+                        client_payload(option, false),
+                        true,
+                    )
+                    .await,
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::CREATED, "{option}");
+            let response = router()
+                .oneshot(
+                    f.request(
+                        "PUT",
+                        "/admin/oauth/clients/test-client",
+                        client_payload(option, true),
+                        true,
+                    )
+                    .await,
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{option} promote");
+            let body = json_body(response).await;
+            assert_eq!(body["attrs"][option], true);
+            let response = router()
+                .oneshot(
+                    f.request(
+                        "PATCH",
+                        "/admin/oauth/clients/test-client",
+                        client_payload_with_attrs(json!({})),
+                        true,
+                    )
+                    .await,
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{option} demote");
+            let body = json_body(response).await;
+            assert!(body["attrs"].get(option).is_none());
+        })
+        .await;
+    }
 }
 
 async fn verified_api_key_subject(secret: &str) -> crate::iam::auth::subject::Subject {
