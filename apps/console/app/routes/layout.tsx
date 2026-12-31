@@ -135,7 +135,6 @@ const Layout = () => {
   const getAdminHealth = useStore((state) => state.getAdminHealth);
   const language = useStore((state) => state.language);
   const loadApiMessages = useStore((state) => state.loadApiMessages);
-  const loading = useStore((state) => state.loading);
   const logout = useStore((state) => state.logout);
   const setLanguage = useStore((state) => state.setLanguage);
 
@@ -192,12 +191,7 @@ const Layout = () => {
         onLogout={() => void logout(returnPath)}
         sessionUnavailable={adminSessionWarning}
       >
-        {loading && (
-          <Center h="100%">
-            <Loader />
-          </Center>
-        )}
-        {!loading && <Outlet />}
+        <Outlet />
       </ConsoleShell>
     </TranslationProvider>
   );

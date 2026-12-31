@@ -99,8 +99,6 @@ const initialState: State = {
   adminSessions: new StoreItem<AdminSessionPage>(null),
   adminSessionsQuery: {},
   adminStatus: null,
-  message: null,
-  loading: false,
   language: Settings.get("language", "en"),
 
   accessControlRules: new StoreItem<AccessControlRulesResponse>(null),
