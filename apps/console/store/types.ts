@@ -50,11 +50,6 @@ import type {
   EvaluateAccessControlCapabilitiesResponse,
 } from "@/services/types";
 
-export interface AppMessage {
-  type: "info" | "success" | "warning" | "error";
-  text: string;
-}
-
 export type AdminSessionStatus = "checking" | "redirecting" | "ready" | "error";
 
 export interface AdminStatus {
@@ -96,8 +91,6 @@ export interface State {
   adminSessions: StoreItem<AdminSessionPage>;
   adminSessionsQuery: ListAdminSessionsQuery;
   adminStatus: AdminStatus | null;
-  message: AppMessage | null;
-  loading: boolean;
   language: string;
 
   accessControlRules: StoreItem<AccessControlRulesResponse>;

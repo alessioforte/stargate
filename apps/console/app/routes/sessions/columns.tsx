@@ -35,7 +35,7 @@ export const createColumns = (language: string): ColumnDef<AdminSession>[] => [
   {
     accessorKey: "current",
     header: () => getTranslation("status"),
-    size: 80,
+    size: 90,
     cell: ({ row }) =>
       row.original.current ? (
         <Badge color="blue" variant="light">
@@ -88,16 +88,16 @@ export const createColumns = (language: string): ColumnDef<AdminSession>[] => [
   {
     accessorKey: "id",
     header: () => getTranslation("sessionId"),
-    size: 210,
-    cell: ({ row }) => <Code fz={11}>{row.original.id}</Code>,
+    size: 230,
+    cell: ({ row }) => <Code>{row.original.id}</Code>,
   },
   {
     accessorKey: "organizationId",
     header: () => getTranslation("organizationId"),
-    size: 170,
+    size: 230,
     cell: ({ row }) =>
       row.original.organizationId ? (
-        <Code fz={11}>{row.original.organizationId}</Code>
+        <Code>{row.original.organizationId}</Code>
       ) : (
         emptyValue()
       ),

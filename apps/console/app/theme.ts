@@ -16,6 +16,8 @@ import {
   NumberInput,
   Pagination,
   PasswordInput,
+  Pill,
+  PillsInput,
   SegmentedControl,
   Select,
   Skeleton,
@@ -151,6 +153,19 @@ export const theme = createTheme({
             size === "xs" ? "calc(var(--mantine-spacing-xs) / 2)" : undefined,
         },
       }),
+    }),
+    Pill: Pill.extend({
+      vars: (_, __, { size }) => ({
+        root: {
+          "--pill-fz":
+            size === "xs" ? "var(--app-font-size-caption)" : undefined,
+        },
+      }),
+    }),
+    // The typing area takes the rest of the row. Mantine reserves 100px for it,
+    // which wraps a row whose pills would still fit.
+    PillsInputField: PillsInput.Field.extend({
+      styles: { field: { minWidth: "40px" } },
     }),
     SegmentedControl: SegmentedControl.extend({
       defaultProps: { size: "xs" },

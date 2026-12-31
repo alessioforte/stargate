@@ -11,13 +11,11 @@ ace = { workspace = true }
 indexmap = { workspace = true, features = ["serde"] }
 lb = { workspace = true }
 lim = { workspace = true }
-matchit = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
 serde-saphyr = { workspace = true }
 serde_json = { workspace = true }
 tools = { workspace = true }
-tracing = { workspace = true }
 utoipa = { workspace = true }
 
 [features]

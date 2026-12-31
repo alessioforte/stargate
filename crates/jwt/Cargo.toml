@@ -13,7 +13,6 @@ jsonwebtoken = { workspace = true, features = ["aws_lc_rs"] }
 p256 = { workspace = true, features = ["pem"] }
 p384 = { workspace = true, features = ["pem"] }
 pem = { workspace = true }
-pkcs8 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ulid = { workspace = true }
