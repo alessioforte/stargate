@@ -2,6 +2,7 @@ import {
   Checkbox,
   Select,
   Stack,
+  Switch,
   TagsInput,
   TextInput,
   Textarea,
@@ -13,7 +14,7 @@ import {
   type OAuthGrantType,
   type OAuthResponseType,
 } from "@/services/types";
-import type { OAuthClientFormValues } from "./form";
+import { attrsWithSkipConsent, type OAuthClientFormValues } from "./form";
 import {
   oauthGrantTypeTranslationKeys,
   oauthGrantTypeValues,
@@ -92,6 +93,18 @@ const OAuthClientFormFields: React.FC<Props> = ({
         variant="filled"
         label={t("description")}
         {...form.getInputProps("description")}
+      />
+      <Switch
+        label={t("skipConsent")}
+        description={t("skipConsentDescription")}
+        checked={form.values.skipConsent}
+        onChange={(event) => {
+          const skipConsent = event.currentTarget.checked;
+          form.setValues({
+            skipConsent,
+            attrs: attrsWithSkipConsent(form.getValues().attrs, skipConsent),
+          });
+        }}
       />
       <Select
         allowDeselect={false}

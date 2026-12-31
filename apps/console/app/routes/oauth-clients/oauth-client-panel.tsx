@@ -19,6 +19,7 @@ import {
 } from "@/components";
 import {
   oauthClientToFormValues,
+  skipConsentFromAttrs,
   toCreateOAuthClientRequest,
   toUpdateOAuthClientRequest,
   validateOAuthClientForm,
@@ -225,7 +226,13 @@ const OAuthClientPanel: React.FC<Props> = ({
     content: (
       <CodeBox
         value={form.values.attrs}
-        onChange={(value) => form.setFieldValue("attrs", value)}
+        onChange={(value) =>
+          form.setValues({
+            attrs: value,
+            skipConsent:
+              skipConsentFromAttrs(value) ?? form.getValues().skipConsent,
+          })
+        }
       />
     ),
   };

@@ -30,6 +30,7 @@ export interface OAuthClientFormValues {
   jwksUri: string;
   scopes: string[];
   audiences: string[];
+  skipConsent: boolean;
   attrs: string;
 }
 
@@ -49,8 +50,45 @@ export const emptyOAuthClientFormValues: OAuthClientFormValues = {
   jwksUri: "",
   scopes: [],
   audiences: [],
+  skipConsent: false,
   attrs: "{}",
 };
+
+/** `attrs.skip_consent` from the JSON editor, or `null` while it is invalid. */
+export function skipConsentFromAttrs(attrs: string): boolean | null {
+  try {
+    const parsed = JSON.parse(attrs) as unknown;
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      (parsed as Record<string, unknown>).skip_consent === true
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the details switch and the attributes JSON in sync. */
+export function attrsWithSkipConsent(attrs: string, skipConsent: boolean) {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(attrs);
+  } catch {
+    return attrs;
+  }
+  const current =
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, JsonValue>)
+      : {};
+  const next = { ...current };
+  if (skipConsent) {
+    next.skip_consent = true;
+  } else {
+    delete next.skip_consent;
+  }
+  return JSON.stringify(next, null, 2);
+}
 
 function cleanList(values: string[]) {
   return values.map((value) => value.trim()).filter(Boolean);
@@ -80,6 +118,7 @@ export function oauthClientToFormValues(
 ): OAuthClientFormValues {
   if (!oauthClient) return emptyOAuthClientFormValues;
 
+  const attrs = JSON.stringify(oauthClient.attrs ?? {}, null, 2);
   return {
     clientId: oauthClient.clientId,
     name: oauthClient.name,
@@ -97,7 +136,8 @@ export function oauthClientToFormValues(
     jwksUri: oauthClient.jwksUri ?? "",
     scopes: oauthClient.scopes,
     audiences: oauthClient.audiences,
-    attrs: JSON.stringify(oauthClient.attrs ?? {}, null, 2),
+    skipConsent: skipConsentFromAttrs(attrs) === true,
+    attrs,
   };
 }
 
