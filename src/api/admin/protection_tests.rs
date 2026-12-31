@@ -813,6 +813,89 @@ async fn admin_keys_cannot_control_or_create_clients_with_privileged_options() {
     }
 }
 
+#[tokio::test]
+async fn admin_key_mutations_recheck_a_concurrent_promotion_inside_the_transaction() {
+    for (method, suffix) in [
+        ("PUT", ""),
+        ("PATCH", ""),
+        ("DELETE", ""),
+        ("PUT", "/disable"),
+        ("PUT", "/enable"),
+        ("PUT", "/rotate-secret"),
+    ] {
+        crate::data::db::with_test_database(async {
+            let f = Fixture::new(true).await;
+            let response = router()
+                .oneshot(
+                    f.request(
+                        "POST",
+                        "/admin/oauth/clients",
+                        client_payload("skip_consent", false),
+                        true,
+                    )
+                    .await,
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::CREATED);
+
+            let uri = format!("/admin/oauth/clients/test-client{suffix}");
+            let req = f
+                .request(method, &uri, client_payload("skip_consent", false), false)
+                .await;
+            let pause = oauth_clients::test_support::Pause::new();
+            let request = pause.scope(async move {
+                let response = router().oneshot(req).await.unwrap();
+                let status = response.status();
+                let bytes = response.into_body().collect().await.unwrap().to_bytes();
+                (status, bytes)
+            });
+            let promotion = async {
+                pause.wait().await;
+                let mut client = crate::data::db::get_oauth_client_by_client_id("test-client")
+                    .await
+                    .unwrap()
+                    .unwrap();
+                client.attrs = json!({ "skip_consent": true });
+                let promoted = crate::data::db::update_oauth_client(client, context(&f.actor.id))
+                    .await
+                    .unwrap();
+                let before = f.snapshot().await;
+                pause.resume();
+                (promoted.client_secret_hash, before)
+            };
+            let ((status, bytes), (secret_hash, before)) = tokio::join!(request, promotion);
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "{method} {suffix}: {}",
+                String::from_utf8_lossy(&bytes)
+            );
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["code"], "auth.insufficient_permissions");
+            assert_eq!(
+                f.snapshot().await,
+                before,
+                "{method} {suffix} changed state after the promotion"
+            );
+            let stored = crate::data::db::get_oauth_client_by_client_id("test-client")
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                stored.client_secret_hash, secret_hash,
+                "{method} {suffix} changed the secret"
+            );
+            assert_eq!(
+                stored.attrs,
+                json!({ "skip_consent": true }),
+                "{method} {suffix} changed the attrs"
+            );
+        })
+        .await;
+    }
+}
+
 async fn verified_api_key_subject(secret: &str) -> crate::iam::auth::subject::Subject {
     let mut req = Request::new(Body::empty());
     req.headers_mut()

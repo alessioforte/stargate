@@ -269,7 +269,7 @@ pub async fn create_oauth_client(
     ctx: TrustedAuditContext,
 ) -> Result<OAuthClient> {
     service()
-        .create_oauth_client(client, ctx)
+        .create_oauth_client(client, ctx, oidc::consent::client_skips_consent)
         .await
         .inspect_err(|e| tracing::error!("Error creating OAuth client: {:?}", e))
 }
@@ -284,7 +284,7 @@ pub async fn update_oauth_client(
     ctx: TrustedAuditContext,
 ) -> Result<OAuthClient> {
     service()
-        .update_oauth_client(client, ctx)
+        .update_oauth_client(client, ctx, oidc::consent::client_skips_consent)
         .await
         .inspect_err(|e| tracing::error!("Error updating OAuth client: {:?}", e))
 }
@@ -295,7 +295,12 @@ pub async fn update_oauth_client_secret_hash(
     ctx: TrustedAuditContext,
 ) -> Result<OAuthClient> {
     service()
-        .update_oauth_client_secret_hash(client_id, client_secret_hash, ctx)
+        .update_oauth_client_secret_hash(
+            client_id,
+            client_secret_hash,
+            ctx,
+            oidc::consent::client_skips_consent,
+        )
         .await
         .inspect_err(|e| tracing::error!("Error rotating OAuth client secret: {:?}", e))
 }
@@ -306,14 +311,14 @@ pub async fn set_oauth_client_enabled(
     ctx: TrustedAuditContext,
 ) -> Result<OAuthClient> {
     service()
-        .set_oauth_client_enabled(client_id, enabled, ctx)
+        .set_oauth_client_enabled(client_id, enabled, ctx, oidc::consent::client_skips_consent)
         .await
         .inspect_err(|e| tracing::error!("Error setting OAuth client enabled state: {:?}", e))
 }
 
 pub async fn delete_oauth_client(client_id: &str, ctx: TrustedAuditContext) -> Result<()> {
     service()
-        .delete_oauth_client(client_id, ctx)
+        .delete_oauth_client(client_id, ctx, oidc::consent::client_skips_consent)
         .await
         .inspect_err(|e| tracing::error!("Error deleting OAuth client: {:?}", e))
 }

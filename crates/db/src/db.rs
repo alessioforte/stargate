@@ -120,10 +120,14 @@ pub trait DbStore {
     ) -> Result<bool>;
 
     // ── OAuth Clients ──────────────────────────────────────────────────────
+    /// Every mutation takes `requires_super_admin`, the provider's predicate
+    /// over client attrs: an admin key cannot change a protected client, and
+    /// the stored attrs are re-checked inside the write transaction.
     async fn create_oauth_client(
         &self,
         client: OAuthClient,
         ctx: TrustedAuditContext,
+        requires_super_admin: for<'a> fn(&'a serde_json::Value) -> bool,
     ) -> Result<OAuthClient>;
     async fn get_oauth_client_by_client_id(&self, client_id: &str) -> Result<Option<OAuthClient>>;
     async fn count_oauth_clients(&self) -> Result<i64>;
@@ -131,20 +135,28 @@ pub trait DbStore {
         &self,
         client: OAuthClient,
         ctx: TrustedAuditContext,
+        requires_super_admin: for<'a> fn(&'a serde_json::Value) -> bool,
     ) -> Result<OAuthClient>;
     async fn update_oauth_client_secret_hash(
         &self,
         client_id: &str,
         client_secret_hash: Option<&str>,
         ctx: TrustedAuditContext,
+        requires_super_admin: for<'a> fn(&'a serde_json::Value) -> bool,
     ) -> Result<OAuthClient>;
     async fn set_oauth_client_enabled(
         &self,
         client_id: &str,
         enabled: bool,
         ctx: TrustedAuditContext,
+        requires_super_admin: for<'a> fn(&'a serde_json::Value) -> bool,
     ) -> Result<OAuthClient>;
-    async fn delete_oauth_client(&self, client_id: &str, ctx: TrustedAuditContext) -> Result<()>;
+    async fn delete_oauth_client(
+        &self,
+        client_id: &str,
+        ctx: TrustedAuditContext,
+        requires_super_admin: for<'a> fn(&'a serde_json::Value) -> bool,
+    ) -> Result<()>;
 
     // ── OAuth Consents ─────────────────────────────────────────────────────
     /// Record the user's own consent decision. The context must be the
