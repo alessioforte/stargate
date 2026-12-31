@@ -10,7 +10,6 @@ license.workspace = true
 async-trait = { workspace = true }
 dashmap = { workspace = true }
 jiff = { workspace = true, features = ["std", "tzdb-bundle-always"] }
-rand = { workspace = true }
 # Redis is only used by the `redis` backend; edge builds must not compile it.
 redis = { workspace = true, optional = true, features = [
     "tokio-rustls-comp",
@@ -21,7 +20,6 @@ serde = { workspace = true }
 store = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
-tracing = { workspace = true }
 
 [features]
 default = []
