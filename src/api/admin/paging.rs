@@ -30,7 +30,7 @@ impl SearchQuery {
     }
 }
 
-fn validate_text(value: Option<&str>, field: &str) -> Result<(), ErrorResponse> {
+pub(super) fn validate_text(value: Option<&str>, field: &str) -> Result<(), ErrorResponse> {
     if value.is_some_and(|value| value.contains('\0')) {
         return Err(ErrorResponse::new(ErrorCode::RequestInvalid).with_param("field", field));
     }

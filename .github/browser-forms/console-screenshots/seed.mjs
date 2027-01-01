@@ -157,6 +157,7 @@ export async function seed(api, token) {
       name,
       description: `${name} automation`,
       orgId: organizations[index].id,
+      attrs: { plan: "standard" },
     });
     await create("api-keys", {
       label: `${name} key`,

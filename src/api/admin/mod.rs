@@ -18,6 +18,8 @@ pub mod users;
 
 #[cfg(all(test, feature = "sqlite", feature = "memory"))]
 mod listener_tests;
+#[cfg(test)]
+mod organization_scope_tests;
 #[cfg(all(test, feature = "sqlite", feature = "memory"))]
 mod protection_tests;
 
@@ -425,6 +427,24 @@ pub fn router() -> axum::Router {
         .route(
             "/admin/users/organizations/{org_id}",
             get(users::get_organization_users),
+        )
+        .route(
+            "/admin/users/organizations/{org_id}/invitations/{id}",
+            delete(users::revoke_organization_invitation).layer(
+                axum::middleware::from_fn_with_state(
+                    crate::conf::features::Feature::Invitations,
+                    crate::api::middleware::features::require_feature,
+                ),
+            ),
+        )
+        .route(
+            "/admin/users/organizations/{org_id}/invitations/{id}/resend",
+            post(users::resend_organization_invitation).layer(
+                axum::middleware::from_fn_with_state(
+                    crate::conf::features::Feature::Invitations,
+                    crate::api::middleware::features::require_feature,
+                ),
+            ),
         )
         .route(
             "/admin/users/super-admins",

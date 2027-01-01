@@ -26,6 +26,7 @@ impl ServiceAccountRepository {
         name: &str,
         description: Option<&str>,
         org_id: Option<&str>,
+        attrs: Option<&serde_json::Value>,
     ) -> Result<ServiceAccount> {
         let sa = ServiceAccount::new(
             name.to_string(),
@@ -35,8 +36,8 @@ impl ServiceAccountRepository {
 
         let row = sqlx::query_as::<_, ServiceAccount>(sqlx::AssertSqlSafe(format!(
             "
-            INSERT INTO {tbl} (id, name, description, org_id, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO {tbl} (id, name, description, attrs, org_id, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING *
         ",
             tbl = SERVICE_ACCOUNT
@@ -44,6 +45,8 @@ impl ServiceAccountRepository {
         .bind(&sa.id)
         .bind(&sa.name)
         .bind(&sa.description)
+        // The column is NOT NULL; a request without attrs means "empty".
+        .bind(attrs.unwrap_or(&sa.attrs))
         .bind(&sa.org_id)
         .bind(sa.created_at)
         .bind(sa.updated_at)
@@ -106,11 +109,12 @@ impl ServiceAccountRepository {
         name: &str,
         description: Option<&str>,
         org_id: Option<&str>,
+        attrs: &serde_json::Value,
     ) -> Result<ServiceAccount> {
         let updated_at = Timestamp::now();
         let row = sqlx::query_as::<_, ServiceAccount>(sqlx::AssertSqlSafe(format!(
             "
-            UPDATE {tbl} SET name = $2, description = $3, org_id = $4, updated_at = $5 WHERE id = $1
+            UPDATE {tbl} SET name = $2, description = $3, org_id = $4, attrs = $5, updated_at = $6 WHERE id = $1
             RETURNING *
         ",
             tbl = SERVICE_ACCOUNT
@@ -119,6 +123,7 @@ impl ServiceAccountRepository {
         .bind(name)
         .bind(description)
         .bind(org_id)
+        .bind(attrs)
         .bind(updated_at)
         .fetch_one(&mut **tx)
         .await?;

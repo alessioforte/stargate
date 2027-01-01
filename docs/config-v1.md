@@ -1686,8 +1686,9 @@ context is explicitly skipped. These cases do not perform a failed lookup or
 manufacture an allowed decision. Valid names retain their existing independent
 state namespaces and selection precedence.
 
-Admin user, invitation, API key, and organization attribute writes reject unknown
-or incompatible names with `400 request.invalid` and an `attrs.*` field parameter.
+Admin user, invitation, API key, service account, and organization attribute
+writes reject unknown or incompatible names with `400 request.invalid` and an
+`attrs.*` field parameter.
 Runtime validation still applies to stored/session overrides: after a reload
 removes an attribute-referenced limit, new requests fail while requests already
 in flight keep their valid pinned runtime. Organization cache failures retry the

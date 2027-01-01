@@ -224,6 +224,65 @@ async fn indexed_search_preserves_literals_and_keyset_order_for_every_collection
 
 #[tokio::test]
 #[cfg_attr(feature = "postgres", ignore = "requires disposable PostgreSQL")]
+async fn service_account_attrs_writes_keep_search_index_current() {
+    let service = database().await;
+    let prefix = ulid::Ulid::generate().to_string().to_lowercase();
+    let ctx = TrustedAuditContext::admin_control_plane(
+        crate::ent::TrustedAdminActor::admin("01JZ000000000000000000000A"),
+        crate::ent::TrustedAuditRequest::from_http(
+            ulid::Ulid::generate().to_string(),
+            None,
+            None,
+            None,
+        ),
+    );
+    let account = service
+        .create_service_account(
+            &format!("{prefix} name needle"),
+            Some(&format!("{prefix} description")),
+            None,
+            Some(&serde_json::json!({ "quota": "plan" })),
+            ctx.clone(),
+        )
+        .await
+        .unwrap();
+    let find = |query: &str| {
+        let service = &service;
+        let query = query.to_string();
+        let id = account.id.clone();
+        async move {
+            service
+                .page_service_accounts(&SearchPage {
+                    query: Some(&query),
+                    limit: 100,
+                    ..Default::default()
+                })
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|row| row.id == id)
+                .count()
+        }
+    };
+    assert_eq!(find(&format!("{prefix} name needle")).await, 1);
+
+    let updated = service
+        .update_service_account(
+            &account.id,
+            &format!("{prefix} renamed marker"),
+            Some(&format!("{prefix} description")),
+            Some(&serde_json::json!({ "quota": "other" })),
+            ctx,
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.attrs, serde_json::json!({ "quota": "other" }));
+    assert_eq!(find(&format!("{prefix} renamed marker")).await, 1);
+    assert_eq!(find(&format!("{prefix} name needle")).await, 0);
+}
+
+#[tokio::test]
+#[cfg_attr(feature = "postgres", ignore = "requires disposable PostgreSQL")]
 async fn api_key_owner_filters_compose_with_search_and_limit() {
     let service = database().await;
     let prefix = ulid::Ulid::generate().to_string().to_lowercase();
@@ -247,7 +306,7 @@ async fn api_key_owner_filters_compose_with_search_and_limit() {
         .await
         .unwrap();
     let account = service
-        .create_service_account(&prefix, None, None, ctx.clone())
+        .create_service_account(&prefix, None, None, None, ctx.clone())
         .await
         .unwrap();
     let user_key = service
@@ -578,6 +637,79 @@ async fn user_organization_filter_composes_with_search_and_cursor() {
 
 #[cfg(feature = "sqlite")]
 #[tokio::test]
+async fn service_account_attrs_migration_keeps_existing_rows_and_search_triggers() {
+    let service = init("sqlite::memory:").await.unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../../migrations/sqlite/20260613000000_init_schema.sql"
+    ))
+    .execute(&service.pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../../migrations/sqlite/20261207092212_admin_search.sql"
+    ))
+    .execute(&service.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO service_accounts (id, name, description) VALUES ('old', 'existing needle', 'service account')",
+    )
+    .execute(&service.pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../../migrations/sqlite/20270101000000_service_account_attrs.sql"
+    ))
+    .execute(&service.pool)
+    .await
+    .unwrap();
+    let attrs: String = sqlx::query_scalar("SELECT attrs FROM service_accounts WHERE id = 'old'")
+        .fetch_one(&service.pool)
+        .await
+        .unwrap();
+    assert_eq!(attrs, "{}");
+    let count: i64 = sqlx::query_scalar(
+        r#"SELECT COUNT(*) FROM service_accounts_search WHERE service_accounts_search MATCH '"needle"'"#,
+    )
+    .fetch_one(&service.pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+
+    sqlx::query(r#"UPDATE service_accounts SET attrs = '{"quota":"plan"}' WHERE id = 'old'"#)
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    let count: i64 = sqlx::query_scalar(
+        r#"SELECT COUNT(*) FROM service_accounts_search WHERE service_accounts_search MATCH '"needle"'"#,
+    )
+    .fetch_one(&service.pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+
+    sqlx::query("UPDATE service_accounts SET name = 'renamed marker' WHERE id = 'old'")
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    let old: i64 = sqlx::query_scalar(
+        r#"SELECT COUNT(*) FROM service_accounts_search WHERE service_accounts_search MATCH '"needle"'"#,
+    )
+    .fetch_one(&service.pool)
+    .await
+    .unwrap();
+    assert_eq!(old, 0);
+    let new: i64 = sqlx::query_scalar(
+        r#"SELECT COUNT(*) FROM service_accounts_search WHERE service_accounts_search MATCH '"renamed"'"#,
+    )
+    .fetch_one(&service.pool)
+    .await
+    .unwrap();
+    assert_eq!(new, 1);
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
 async fn sqlite_user_organization_filter_seeks_the_membership_index() {
     let service = init("sqlite::memory:").await.unwrap();
     service.migrate().await.unwrap();
@@ -611,4 +743,132 @@ async fn postgres_user_organization_filter_seeks_the_membership_index() {
             .any(|row| row.0.contains("idx_user_organizations_org_user")),
         "{plan:?}"
     );
+}
+
+#[tokio::test]
+#[cfg_attr(feature = "postgres", ignore = "requires disposable PostgreSQL")]
+async fn organization_members_are_searched_and_counted_like_users() {
+    let service = database().await;
+    let prefix = ulid::Ulid::generate().to_string().to_lowercase();
+    let ctx = TrustedAuditContext::admin_control_plane(
+        crate::ent::TrustedAdminActor::admin("01JZ000000000000000000000A"),
+        crate::ent::TrustedAuditRequest::from_http(
+            ulid::Ulid::generate().to_string(),
+            None,
+            None,
+            None,
+        ),
+    );
+    let org = service
+        .create_organization(&format!("{prefix}-org"), None, None, ctx.clone())
+        .await
+        .unwrap();
+    let other = service
+        .create_organization(&format!("{prefix}-other"), None, None, ctx.clone())
+        .await
+        .unwrap();
+
+    // The last user matches the same texts from another organization.
+    let mut ids = Vec::new();
+    for (index, (given, family, organization, role)) in [
+        ("Ada 100%", "Needle", &org, "owner"),
+        ("Grace_H", "Hopper", &org, "member"),
+        ("Needle", "Ωmega", &org, "admin"),
+        ("Needle_100%", "Ωmega", &other, "member"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let user = service
+            .create_user(
+                Profile::new(
+                    format!("{prefix}-{index}@example.test"),
+                    format!("nick-{prefix}-{index}"),
+                )
+                .given_name(Some(given.to_string()))
+                .family_name(Some(family.to_string())),
+                CredentialType::Password,
+                "hash",
+                None,
+                ctx.clone(),
+            )
+            .await
+            .unwrap();
+        service
+            .add_user_to_organization(
+                &user.id,
+                &organization.id,
+                role,
+                OrganizationMembershipMutation::Create,
+                ctx.clone(),
+            )
+            .await
+            .unwrap();
+        // Distinct creation times, oldest first, make the order predictable.
+        let created: Timestamp = format!("2021-01-0{}T00:00:00Z", index + 1).parse().unwrap();
+        sqlx::query("UPDATE users SET created_at = $1 WHERE id = $2")
+            .bind(created)
+            .bind(&user.id)
+            .execute(&service.pool)
+            .await
+            .unwrap();
+        ids.push(user.id);
+    }
+
+    let email = format!("{prefix}-1@example");
+    let nickname = format!("nick-{prefix}-0");
+    for (query, expected) in [
+        (None, vec![2, 1, 0]),
+        (Some(""), vec![2, 1, 0]),
+        (Some("  \t "), vec![2, 1, 0]),
+        (Some("needle"), vec![2, 0]),
+        (Some("%"), vec![0]),
+        (Some("_"), vec![1]),
+        (Some("0%"), vec![0]),
+        (Some("100%"), vec![0]),
+        (Some("e_H"), vec![1]),
+        (Some("a 1"), vec![0]),
+        (Some("Ω"), vec![2]),
+        (Some("Ωmega"), vec![2]),
+        (Some(email.as_str()), vec![1]),
+        (Some(nickname.as_str()), vec![0]),
+        (Some("needle\" OR"), vec![]),
+        (Some("\\"), vec![]),
+    ] {
+        let expected: Vec<&str> = expected
+            .into_iter()
+            .map(|index| ids[index].as_str())
+            .collect();
+        let total = service
+            .count_organization_users(&org.id, query)
+            .await
+            .unwrap();
+        assert_eq!(total, expected.len() as i64, "{query:?}");
+
+        // Offsets walk the filtered members in the listing's order.
+        let mut walked = Vec::new();
+        for offset in 0..=total {
+            walked.extend(
+                service
+                    .get_organization_users_paginated(&org.id, query, 1, offset)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|member| member.user.id),
+            );
+        }
+        assert_eq!(walked, expected, "{query:?}");
+    }
+
+    let found = service
+        .get_organization_users_paginated(&org.id, Some("hopper"), 10, 0)
+        .await
+        .unwrap();
+    let membership = service
+        .get_user_organization(&ids[1], &org.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found[0].role, "member");
+    assert_eq!(found[0].member_since, membership.member_since);
 }

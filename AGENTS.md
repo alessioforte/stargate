@@ -1241,9 +1241,12 @@ Account creation (`SIGNUP_MODE`, `src/conf/features.rs`; administrators can alwa
   replaced. A row keeps the profile, the initial membership, the app continuation
   (`client_id` / `target_link_uri`), its author, and a seven-day `expires_at`; the
   status (`pending` / `expired`) is derived from that deadline. `GET
-  /admin/users/invitations` lists them with keyset pagination and a status filter,
-  `POST /admin/users/invitations/{id}/resend` replaces the token and renews the
-  deadline, and `DELETE /admin/users/invitations/{id}` revokes it. The emailed link
+  /admin/users/invitations` lists them with keyset pagination and status and
+  `organizationId` filters, `POST /admin/users/invitations/{id}/resend` replaces the
+  token and renews the deadline, and `DELETE /admin/users/invitations/{id}` revokes it.
+  `/admin/users/organizations/{org_id}/invitations/{id}` (`DELETE`, `POST .../resend`)
+  does the same only for that organization's invitations: the check runs on the locked
+  row, and any other invitation answers like a missing one. The emailed link
   carries a 256-bit opaque token (43 base64url characters, `iam::user::link_token`);
   only its SHA-256 is stored. `GET /signup` exchanges the token for a completion JWT
   that names that hash in `sid`, and completion compares it with the stored one under
@@ -1634,7 +1637,9 @@ of `docs/audit-events.md`.
   collections accept `limit`, `q` and an opaque `cursor`, returning `data`, `limit`
   and `nextCursor`. They seek in descending `(created_at, primary key)` order,
   without offsets or a total-count query. API-key owner filters and the users'
-  `organizationId` filter combine with `q`.
+  `organizationId` filter combine with `q`. The members of one organization
+  (`GET /admin/users/organizations/{org_id}`) keep `offset` and `total`, with the
+  same `q` as the users.
   PostgreSQL uses `pg_trgm` in the `public` schema and per-column GIN indexes;
   SQLite uses trigger-maintained FTS5 trigram indexes as candidates for the
   authoritative literal LIKE filter. Searches shorter than three characters

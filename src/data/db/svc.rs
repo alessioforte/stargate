@@ -6,8 +6,8 @@ use db::{
     ent::{
         AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, ConfigDocument, ConfigKind,
         ConfigRevision, ConfigSaveOutcome, ConfigSource, ConfigVersionSummary, Credential,
-        CredentialHistory, CredentialType, InvitationStatus, NewOrganizationMembership,
-        NewUserInvitation, OAuthClient, OAuthConsent, OrgMember, OrgMembership, Organization,
+        CredentialHistory, CredentialType, NewOrganizationMembership, NewUserInvitation,
+        OAuthClient, OAuthConsent, OrgMember, OrgMembership, Organization,
         OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount,
         SuperAdmin, TrustedAuditContext, User, UserInvitation,
     },
@@ -198,17 +198,24 @@ pub async fn create_user_invitation(
 
 pub async fn resend_user_invitation(
     id: &str,
+    organization_id: Option<&str>,
     token_hash: &str,
     expires_at: db::Timestamp,
     ctx: TrustedAuditContext,
 ) -> Result<Option<UserInvitation>> {
     service()
-        .resend_user_invitation(id, token_hash, expires_at, ctx)
+        .resend_user_invitation(id, organization_id, token_hash, expires_at, ctx)
         .await
 }
 
-pub async fn revoke_user_invitation(id: &str, ctx: TrustedAuditContext) -> Result<bool> {
-    service().revoke_user_invitation(id, ctx).await
+pub async fn revoke_user_invitation(
+    id: &str,
+    organization_id: Option<&str>,
+    ctx: TrustedAuditContext,
+) -> Result<bool> {
+    service()
+        .revoke_user_invitation(id, organization_id, ctx)
+        .await
 }
 
 pub async fn discard_user_invitation(id: &str, ctx: TrustedAuditContext) -> Result<()> {
@@ -229,9 +236,9 @@ pub async fn complete_user_invitation(
 
 pub async fn page_user_invitations(
     page: &db::ent::SearchPage<'_>,
-    status: Option<InvitationStatus>,
+    filter: &db::ent::InvitationFilter<'_>,
 ) -> Result<Vec<UserInvitation>> {
-    service().page_user_invitations(page, status).await
+    service().page_user_invitations(page, filter).await
 }
 
 pub async fn get_user_invitation(id: &str) -> Result<Option<UserInvitation>> {
@@ -487,10 +494,11 @@ pub async fn create_service_account(
     name: &str,
     description: Option<&str>,
     org_id: Option<&str>,
+    attrs: Option<&serde_json::Value>,
     ctx: TrustedAuditContext,
 ) -> Result<ServiceAccount> {
     service()
-        .create_service_account(name, description, org_id, ctx)
+        .create_service_account(name, description, org_id, attrs, ctx)
         .await
         .inspect_err(|e| tracing::error!("Error creating service account: {:?}", e))
 }
@@ -504,10 +512,11 @@ pub async fn update_service_account(
     id: &str,
     name: &str,
     description: Option<&str>,
+    attrs: Option<&serde_json::Value>,
     ctx: TrustedAuditContext,
 ) -> Result<ServiceAccount> {
     service()
-        .update_service_account(id, name, description, ctx)
+        .update_service_account(id, name, description, attrs, ctx)
         .await
         .inspect_err(|e| tracing::error!("Error updating service account: {:?}", e))
 }
@@ -593,17 +602,18 @@ pub async fn get_organization_users(org_id: &str) -> Result<Vec<OrgMember>> {
 
 pub async fn get_organization_users_paginated(
     org_id: &str,
+    query: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<OrgMember>> {
     let svc = service();
-    svc.get_organization_users_paginated(org_id, limit, offset)
+    svc.get_organization_users_paginated(org_id, query, limit, offset)
         .await
 }
 
-pub async fn count_organization_users(org_id: &str) -> Result<i64> {
+pub async fn count_organization_users(org_id: &str, query: Option<&str>) -> Result<i64> {
     let svc = service();
-    svc.count_organization_users(org_id).await
+    svc.count_organization_users(org_id, query).await
 }
 
 pub async fn get_user_organizations(user_id: &str) -> Result<Vec<OrgMembership>> {

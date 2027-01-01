@@ -6,6 +6,8 @@ use crate::ent::{
 use anyhow::{Result, ensure};
 
 pub const USER: &str = "users";
+/// The columns a text search over users reads.
+pub(super) const USER_SEARCH_COLUMNS: &[&str] = &["email", "given_name", "family_name", "nickname"];
 
 #[derive(Clone)]
 pub struct UserRepository {}
@@ -290,12 +292,7 @@ impl UserRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let mut sql = super::listing::search(
-            "users",
-            "id",
-            &["email", "given_name", "family_name", "nickname"],
-            page,
-        );
+        let mut sql = super::listing::search(USER, "id", USER_SEARCH_COLUMNS, page);
         super::listing::user_filter(&mut sql, filter);
         super::listing::finish(&mut sql, "id", page.limit);
         Ok(sql.build_query_as::<User>().fetch_all(ex).await?)
