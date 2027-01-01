@@ -52,18 +52,26 @@ function isFields(value: FormValue): value is FormFields {
   );
 }
 
-function asTyped(value: FormValue) {
-  return JSON.stringify(
-    value,
-    function (this: FormFields, field, written: unknown) {
-      const original = this[field];
-      return original instanceof TypedText ? original.typed : written;
-    },
+function mapFields(
+  fields: FormFields,
+  change: (value: FormValue) => FormValue,
+): FormFields {
+  return Object.fromEntries(
+    Object.entries(fields).map(([field, value]) => [field, change(value)]),
   );
 }
 
-function isSame(a: FormValue, b: FormValue) {
-  return asTyped(a) === asTyped(b);
+/** The text as typed and the identities, both of which the JSON leaves out. */
+function asTyped(value: FormValue): FormValue {
+  if (value instanceof TypedText) return value.typed;
+  if (Array.isArray(value)) return value.map(asTyped);
+  if (!isFields(value)) return value;
+  return { identity: value[identity], fields: mapFields(value, asTyped) };
+}
+
+/** A row replaced by another with the same values is a change. */
+function isSame(opened: FormValue, edited: FormValue) {
+  return JSON.stringify(asTyped(opened)) === JSON.stringify(asTyped(edited));
 }
 
 /** The marked objects of a form as it was opened, with the source of each. */
@@ -109,8 +117,7 @@ export function applyEdits(
       !isFields(source) ||
       !isFields(before) ||
       !isFields(after) ||
-      before[identity] !== after[identity] ||
-      isSame(source, opened)
+      before[identity] !== after[identity]
     ) {
       return replace(edited);
     }
@@ -129,10 +136,7 @@ export function applyEdits(
   /** A new value, where the objects that come from the source keep their own. */
   const replace = (value: FormValue): FormValue => {
     if (Array.isArray(value)) return value.map(move);
-    if (!isFields(value)) return value;
-    return Object.fromEntries(
-      Object.entries(value).map(([field, item]) => [field, move(item)]),
-    );
+    return isFields(value) ? mapFields(value, move) : value;
   };
 
   const move = (value: FormValue): FormValue => {
