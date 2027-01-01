@@ -139,6 +139,7 @@ async fn get_membership_organization(
 
 #[derive(Deserialize, Debug, utoipa::IntoParams)]
 #[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
 pub struct MembershipQuery {
     #[serde(default)]
     pub limit: Option<i64>,
@@ -267,6 +268,7 @@ impl From<&UserInvitation> for UserInvitationSchema {
 /// Pagination and the optional filters of the invitation list.
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
 pub struct InvitationQuery {
     #[serde(default)]
     pub limit: Option<i64>,

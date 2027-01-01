@@ -456,6 +456,37 @@ mod tests {
         ] {
             assert!(json["paths"][path][method].is_object(), "{method} {path}");
         }
+        for (path, expected) in [
+            (
+                "/admin/users/invitations",
+                serde_json::json!([
+                    ["limit", "query", false],
+                    ["cursor", "query", false],
+                    ["q", "query", false],
+                    ["status", "query", false],
+                    ["organizationId", "query", false],
+                ]),
+            ),
+            (
+                "/admin/users/organizations/{org_id}",
+                serde_json::json!([
+                    ["org_id", "path", true],
+                    ["limit", "query", false],
+                    ["offset", "query", false],
+                    ["q", "query", false],
+                ]),
+            ),
+        ] {
+            let parameters: Vec<_> = json["paths"][path]["get"]["parameters"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|parameter| {
+                    serde_json::json!([parameter["name"], parameter["in"], parameter["required"]])
+                })
+                .collect();
+            assert_eq!(serde_json::json!(parameters), expected, "{path}");
+        }
         assert!(json["paths"]["/admin/organizations"].is_object());
         assert!(json["paths"]["/admin/organizations/{id}"].is_object());
         assert!(json["paths"]["/admin/outbox-events"].is_object());
