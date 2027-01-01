@@ -10,6 +10,12 @@ const ready = async (page) => {
 };
 const openDetails = (page) => openRow(page, "Catalog Publisher");
 
+const openAttributes = async (page) => {
+  await openDetails(page);
+  await page.getByRole("tab", { name: "Attributes" }).click();
+  await page.locator('[role="dialog"] .cm-content').waitFor();
+};
+
 export default [
   view("service-accounts", "/stargate/service-accounts", ready),
   view(
@@ -17,6 +23,12 @@ export default [
     "/stargate/service-accounts",
     ready,
     openDetails,
+  ),
+  view(
+    "service-accounts-attributes",
+    "/stargate/service-accounts",
+    ready,
+    openAttributes,
   ),
   view(
     "service-accounts-create",
