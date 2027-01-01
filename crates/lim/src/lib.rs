@@ -19,7 +19,6 @@ mod decision;
     all(feature = "redis", not(feature = "memory")),
 ))]
 mod error;
-// mod jitter;
 #[cfg(any(
     all(feature = "memory", not(feature = "redis")),
     all(feature = "redis", not(feature = "memory")),

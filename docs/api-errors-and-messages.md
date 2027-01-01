@@ -73,11 +73,12 @@ documentation UI: code, HTTP status, type, English fallback, and link.
 1. Add the semantic variant and metadata to `src/err/types.rs`, or add a
    successful message to `src/web/messages.rs`.
 2. Use the typed variant at the call site. Do not construct string codes.
-3. Add only the locale overrides that have been translated.
+3. Add its Italian text to `src/api/i18n/it.json`.
 4. Add safe interpolation values with `with_param`; never include secrets or
    internal error causes.
 5. Run the catalog tests. They verify uniqueness, complete published catalogs,
-   valid override keys, and stable content versions.
+   an Italian text for every code, valid override keys, and stable content
+   versions.
 
 Codes may be added, but an existing code must not be renamed or reused for a
 different condition once clients depend on it.

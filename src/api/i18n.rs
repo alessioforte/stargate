@@ -153,6 +153,24 @@ mod tests {
         }
     }
 
+    /// The catalog falls back to English, so only the overrides reveal a gap.
+    #[test]
+    fn every_published_code_has_its_own_italian_text() {
+        let overrides: ApiMessages = serde_json::from_str(ITALIAN_OVERRIDES).unwrap();
+        for (kind, english, italian) in [
+            ("error", &ENGLISH_MESSAGES.errors, &overrides.errors),
+            ("message", &ENGLISH_MESSAGES.messages, &overrides.messages),
+        ] {
+            for (code, text) in english {
+                let translation = italian.get(code).map(|value| value.trim());
+                assert!(
+                    translation.is_some_and(|value| !value.is_empty() && value != text),
+                    "{kind} `{code}` has no Italian text of its own in it.json"
+                );
+            }
+        }
+    }
+
     #[test]
     fn translation_overrides_only_reference_published_codes() {
         let overrides: ApiMessages = serde_json::from_str(ITALIAN_OVERRIDES).unwrap();
