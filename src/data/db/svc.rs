@@ -487,10 +487,11 @@ pub async fn create_service_account(
     name: &str,
     description: Option<&str>,
     org_id: Option<&str>,
+    attrs: Option<&serde_json::Value>,
     ctx: TrustedAuditContext,
 ) -> Result<ServiceAccount> {
     service()
-        .create_service_account(name, description, org_id, ctx)
+        .create_service_account(name, description, org_id, attrs, ctx)
         .await
         .inspect_err(|e| tracing::error!("Error creating service account: {:?}", e))
 }
@@ -504,10 +505,11 @@ pub async fn update_service_account(
     id: &str,
     name: &str,
     description: Option<&str>,
+    attrs: Option<&serde_json::Value>,
     ctx: TrustedAuditContext,
 ) -> Result<ServiceAccount> {
     service()
-        .update_service_account(id, name, description, ctx)
+        .update_service_account(id, name, description, attrs, ctx)
         .await
         .inspect_err(|e| tracing::error!("Error updating service account: {:?}", e))
 }
