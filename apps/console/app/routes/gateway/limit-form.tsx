@@ -2,7 +2,12 @@ import { Group, NumberInput, Select, Stack, TextInput } from "@mantine/core";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
 import { isRecord } from "./config-utils";
-import { identity, optionalNumber, type FormFields } from "./form-edits";
+import {
+  identity,
+  optionalNumber,
+  typedText,
+  type FormFields,
+} from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
   optionalPositiveInteger,
@@ -123,7 +128,7 @@ function limitParams(values: FormValues): FormFields {
     case "gcra":
       return {
         max_burst: Number(values.maxBurst),
-        replenish_1_per: values.replenishOnePer.trim(),
+        replenish_1_per: typedText(values.replenishOnePer),
       };
     case "token_bucket":
       return {
@@ -135,7 +140,7 @@ function limitParams(values: FormValues): FormFields {
         limit: Number(values.limit),
         period: values.period,
         timezone: isCalendarPeriod(values.period)
-          ? values.timezone.trim()
+          ? typedText(values.timezone)
           : undefined,
         anchor_day:
           values.period === "month"

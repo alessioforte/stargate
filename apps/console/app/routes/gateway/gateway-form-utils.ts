@@ -1,5 +1,5 @@
 import type { JsonValue } from "@/services/types";
-import { identity, type FormFields } from "./form-edits";
+import { identity, typedText, type FormFields } from "./form-edits";
 import type { HeaderValueRow } from "./header-value-rows";
 
 export interface GatewayNamedFormProps {
@@ -64,7 +64,7 @@ export function headersToFields(rows: HeaderValueRow[]): FormFields[] {
     .filter((row) => row.name.trim())
     .map((row) => ({
       [identity]: row.id,
-      name: row.name.trim(),
+      name: typedText(row.name),
       value: row.value,
     }));
 }

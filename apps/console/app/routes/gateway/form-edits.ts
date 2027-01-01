@@ -6,57 +6,83 @@ import type { JsonValue } from "@/services/types";
  */
 export const identity: unique symbol = Symbol("identity");
 
-export type FormValue = JsonValue | undefined | FormValue[] | FormFields;
+/**
+ * Text whose surrounding spaces mean nothing. It is compared as typed, so that
+ * removing a space is an edit, and written without them.
+ */
+class TypedText {
+  readonly typed: string;
+
+  constructor(typed: string) {
+    this.typed = typed;
+  }
+
+  toJSON() {
+    return this.typed.trim();
+  }
+}
+
+export type FormValue =
+  | JsonValue
+  | undefined
+  | TypedText
+  | FormValue[]
+  | FormFields;
 
 /**
- * What a form writes. An undefined field is unset; null switches a whole object
- * off, as in the configuration the server returns.
+ * What a form writes. An undefined field is unset; null switches it off, as in
+ * the configuration the server returns, whatever it was before.
  */
 export interface FormFields {
   [field: string]: FormValue;
   [identity]?: string;
 }
 
+interface Original {
+  source: FormFields;
+  opened: FormFields;
+}
+
 function isFields(value: FormValue): value is FormFields {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !(value instanceof TypedText)
+  );
+}
+
+function asTyped(value: FormValue) {
+  return JSON.stringify(
+    value,
+    function (this: FormFields, field, written: unknown) {
+      const original = this[field];
+      return original instanceof TypedText ? original.typed : written;
+    },
+  );
 }
 
 function isSame(a: FormValue, b: FormValue) {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return asTyped(a) === asTyped(b);
 }
 
-function mergeEdits(
+/** The marked objects of a form as it was opened, with the source of each. */
+function findOriginals(
   source: FormValue,
   opened: FormValue,
-  edited: FormValue,
-): FormValue {
-  if (isSame(opened, edited)) return source;
-  if (isSame(source, opened)) return edited;
-
-  if (Array.isArray(source) && Array.isArray(opened) && Array.isArray(edited)) {
-    return edited.map((item) => {
-      if (!isFields(item)) return item;
-      const index = opened.findIndex(
-        (row) => isFields(row) && row[identity] === item[identity],
-      );
-      return index < 0 ? item : mergeEdits(source[index], opened[index], item);
-    });
+  originals = new Map<string | undefined, Original>(),
+) {
+  if (Array.isArray(source) && Array.isArray(opened)) {
+    opened.forEach((item, index) =>
+      findOriginals(source[index], item, originals),
+    );
+  } else if (isFields(source) && isFields(opened)) {
+    if (opened[identity]) originals.set(opened[identity], { source, opened });
+    for (const field of Object.keys(opened)) {
+      findOriginals(source[field], opened[field], originals);
+    }
   }
-
-  const before = opened === undefined ? {} : opened;
-  const after = edited === undefined ? {} : edited;
-  if (!isFields(source) || !isFields(before) || !isFields(after)) return edited;
-  if (before[identity] !== after[identity]) return edited;
-
-  const merged = { ...source };
-  for (const field of Object.keys({ ...before, ...after })) {
-    const value = mergeEdits(source[field], before[field], after[field]);
-    if (value === undefined) delete merged[field];
-    else merged[field] = value;
-  }
-  return edited === undefined && Object.keys(merged).length === 0
-    ? undefined
-    : merged;
+  return originals;
 }
 
 /**
@@ -68,10 +94,58 @@ export function applyEdits(
   opened: FormFields,
   edited: FormFields,
 ) {
-  return toJson(mergeEdits(source, opened, edited));
+  const originals = findOriginals(source, opened);
+
+  const merge = (
+    source: FormValue,
+    opened: FormValue,
+    edited: FormValue,
+  ): FormValue => {
+    if (isSame(opened, edited)) return source;
+
+    const before = opened === undefined ? {} : opened;
+    const after = edited === undefined ? {} : edited;
+    if (
+      !isFields(source) ||
+      !isFields(before) ||
+      !isFields(after) ||
+      before[identity] !== after[identity] ||
+      isSame(source, opened)
+    ) {
+      return replace(edited);
+    }
+
+    const merged = { ...source };
+    for (const field of Object.keys({ ...before, ...after })) {
+      const value = merge(source[field], before[field], after[field]);
+      if (value === undefined) delete merged[field];
+      else merged[field] = value;
+    }
+    return edited === undefined && Object.keys(merged).length === 0
+      ? undefined
+      : merged;
+  };
+
+  /** A new value, where the objects that come from the source keep their own. */
+  const replace = (value: FormValue): FormValue => {
+    if (Array.isArray(value)) return value.map(move);
+    if (!isFields(value)) return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([field, item]) => [field, move(item)]),
+    );
+  };
+
+  const move = (value: FormValue): FormValue => {
+    const original = isFields(value) && originals.get(value[identity]);
+    return original
+      ? merge(original.source, original.opened, value)
+      : replace(value);
+  };
+
+  return toJson(merge(source, opened, edited));
 }
 
-/** Drops unset fields and identities. */
+/** Writes the fields as JSON, without the unset ones and the identities. */
 export function toJson(value: FormValue): JsonValue {
   return JSON.parse(JSON.stringify(value)) as JsonValue;
 }
@@ -83,8 +157,12 @@ export function optionalFields(fields: FormFields) {
     : undefined;
 }
 
+export function typedText(value: string) {
+  return new TypedText(value);
+}
+
 export function optionalText(value: string) {
-  return value.trim() || undefined;
+  return value.trim() ? typedText(value) : undefined;
 }
 
 export function optionalNumber(value: number | string) {

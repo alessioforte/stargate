@@ -9,7 +9,7 @@ import {
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
 import { isRecord } from "./config-utils";
-import { identity, type FormFields } from "./form-edits";
+import { identity, typedText, type FormFields } from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
   headersToFields,
@@ -30,6 +30,8 @@ interface FormValues {
   prefixes: string[];
   prefix: string;
   pattern: string;
+  /** Loaded with a blank pattern, which is a mistake only when new. */
+  blankPattern: boolean;
   replacement: string;
   requestAdd: HeaderValueRow[];
   requestSet: HeaderValueRow[];
@@ -57,6 +59,7 @@ function defaultFormValues(selectedName: string): FormValues {
     prefixes: ["/api"],
     prefix: "/api",
     pattern: "^/api/(.*)$",
+    blankPattern: false,
     replacement: "/$1",
     requestAdd: [],
     requestSet: [],
@@ -110,6 +113,9 @@ function middlewareToFormValues(
       typeof selectedValue.pattern === "string"
         ? selectedValue.pattern
         : defaults.pattern,
+    blankPattern:
+      typeof selectedValue.pattern === "string" &&
+      !selectedValue.pattern.trim(),
     replacement:
       typeof selectedValue.replacement === "string"
         ? selectedValue.replacement
@@ -123,18 +129,16 @@ function middlewareToFormValues(
   };
 }
 
-function cleanStrings(values: string[]) {
-  return values.map((value) => value.trim()).filter(Boolean);
-}
-
 function validateMiddleware(values: FormValues) {
   switch (values.kind) {
     case "strip_prefix":
-      return cleanStrings(values.prefixes).length ? null : "prefixesRequired";
+      return values.prefixes.length ? null : "prefixesRequired";
     case "add_prefix":
       return values.prefix.trim() ? null : "prefixRequired";
     case "replace_path_regex":
-      return values.pattern.trim() ? null : "regexPatternRequired";
+      return values.pattern.trim() || values.blankPattern
+        ? null
+        : "regexPatternRequired";
     case "preserve_host":
       return null;
     case "request_headers":
@@ -147,12 +151,12 @@ function validateMiddleware(values: FormValues) {
 function middlewareSettings(values: FormValues): FormFields {
   switch (values.kind) {
     case "strip_prefix":
-      return { prefixes: cleanStrings(values.prefixes) };
+      return { prefixes: values.prefixes };
     case "add_prefix":
-      return { prefix: values.prefix.trim() };
+      return { prefix: typedText(values.prefix) };
     case "replace_path_regex":
       return {
-        pattern: values.pattern.trim(),
+        pattern: values.pattern,
         replacement: values.replacement,
       };
     case "preserve_host":
@@ -161,13 +165,13 @@ function middlewareSettings(values: FormValues): FormFields {
       return {
         add: headersToFields(values.requestAdd),
         set: headersToFields(values.requestSet),
-        remove: cleanStrings(values.requestRemove),
+        remove: values.requestRemove,
       };
     case "response_headers":
       return {
         add: headersToFields(values.responseAdd),
         set: headersToFields(values.responseSet),
-        remove: cleanStrings(values.responseRemove),
+        remove: values.responseRemove,
       };
   }
 }

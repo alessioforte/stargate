@@ -12,13 +12,12 @@ import {
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
 import { isRecord } from "./config-utils";
-import { identity, type FormFields } from "./form-edits";
+import { identity, typedText, type FormFields } from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
 import { nameOptions, type GatewayNamedFormProps } from "./gateway-form-utils";
 import {
   authStrategyOptions,
   envProfileOptions,
-  isAuthStrategy,
   isEnvProfile,
   isOnMissing,
   isPolicyKind,
@@ -26,7 +25,6 @@ import {
   onMissingOptions,
   policyKindOptions,
   policyScopeOptions,
-  type AuthStrategy,
   type EnvProfile,
   type OnMissing,
   type PolicyKind,
@@ -42,7 +40,8 @@ interface Props extends GatewayNamedFormProps {
 interface FormValues {
   name: string;
   kind: PolicyKind;
-  authStrategies: AuthStrategy[];
+  /** Includes the strategies the form has no checkbox for. */
+  authStrategies: string[];
   audience: string;
   allowQueryToken: boolean;
   resource: string;
@@ -87,7 +86,7 @@ function policyToFormValues(
     name: selectedName,
     kind: isPolicyKind(selectedValue.kind) ? selectedValue.kind : "auth",
     authStrategies: Array.isArray(selectedValue.strategies)
-      ? selectedValue.strategies.filter(isAuthStrategy)
+      ? selectedValue.strategies.map(String)
       : defaultValues.authStrategies,
     audience:
       typeof selectedValue.audience === "string" ? selectedValue.audience : "",
@@ -137,13 +136,13 @@ function policySettings(values: FormValues): FormFields {
       return {
         strategies: values.authStrategies,
         audience: values.authStrategies.includes("oauth")
-          ? values.audience.trim()
+          ? typedText(values.audience)
           : undefined,
         allow_query_token: values.allowQueryToken,
       };
     case "access_control":
       return {
-        resource: values.resource.trim(),
+        resource: typedText(values.resource),
         env: values.env === "none" ? undefined : values.env,
       };
     case "rate_limit":
@@ -207,9 +206,7 @@ const PolicyForm: React.FC<Props> = (props) => {
           <Checkbox.Group
             label={t("authStrategies")}
             value={values.authStrategies}
-            onChange={(strategies) =>
-              setField("authStrategies", strategies.filter(isAuthStrategy))
-            }
+            onChange={(strategies) => setField("authStrategies", strategies)}
           >
             <Stack mt="xs" gap="xs">
               {authStrategyOptions.map((strategy) => (

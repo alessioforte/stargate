@@ -10,7 +10,7 @@ import {
 import { CodeBox } from "@/components";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
-import { isRecord, stringifyJson } from "./config-utils";
+import { isRecord } from "./config-utils";
 import { identity, type FormFields } from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
@@ -233,7 +233,7 @@ function responseBodyToForm(value: JsonValue | undefined) {
     return {
       bodyKind: "json" as ResponseBodyKind,
       bodyText: "",
-      bodyJson: stringifyJson(value.json),
+      bodyJson: JSON.stringify(value.json, null, 2),
     };
   }
 

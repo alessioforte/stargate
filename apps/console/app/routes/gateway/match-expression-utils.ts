@@ -1,6 +1,11 @@
 import type { JsonValue } from "@/services/types";
 import { isRecord } from "./config-utils";
-import { identity, type FormFields, type FormValue } from "./form-edits";
+import {
+  identity,
+  typedText,
+  type FormFields,
+  type FormValue,
+} from "./form-edits";
 import {
   isMatchKind,
   pathOperatorOptions,
@@ -19,6 +24,8 @@ export interface MatchValues {
   name: string;
   valueOperator: ValueOperator;
   valueText: string;
+  /** The operator loaded with a blank value, which is a mistake only when new. */
+  blankOperator: PathOperator | ValueOperator | null;
   valueValues: string[];
   present: boolean;
   cidrs: string[];
@@ -38,6 +45,7 @@ export function createMatchValues(kind: MatchKind = "path"): MatchValues {
     name: "",
     valueOperator: "eq",
     valueText: "",
+    blankOperator: null,
     valueValues: [],
     present: true,
     cidrs: [],
@@ -48,10 +56,6 @@ export function createMatchValues(kind: MatchKind = "path"): MatchValues {
 function stringsToForm(value: JsonValue | undefined) {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === "string");
-}
-
-function cleanStrings(values: string[]) {
-  return values.map((value) => value.trim()).filter(Boolean);
 }
 
 function valueMatchToForm(value: JsonValue | undefined) {
@@ -89,6 +93,7 @@ function valueMatchToForm(value: JsonValue | undefined) {
       ...fallback,
       valueOperator: option.value,
       valueText: typeof raw === "string" ? raw : "",
+      blankOperator: raw === "" ? option.value : null,
     };
   }
 
@@ -109,6 +114,7 @@ function pathMatchToForm(value: JsonValue | undefined) {
       return {
         pathOperator: option.value,
         pathValue: raw,
+        blankOperator: raw.trim() ? null : option.value,
       };
     }
   }
@@ -179,11 +185,11 @@ function validateValuePredicate(values: MatchValues) {
     case "present":
       return null;
     case "one_of":
-      return cleanStrings(values.valueValues).length
-        ? null
-        : "matchValuesRequired";
+      return values.valueValues.length ? null : "matchValuesRequired";
     default:
-      return values.valueText.trim() ? null : "matchValueRequired";
+      return values.valueText || values.valueOperator === values.blankOperator
+        ? null
+        : "matchValueRequired";
   }
 }
 
@@ -203,11 +209,14 @@ export function validateMatch(values: MatchValues): string | null {
         ? validateMatch(values.children[0])
         : "childConditionRequired";
     case "path":
-      return values.pathValue.trim() ? null : "matchValueRequired";
+      return values.pathValue.trim() ||
+        values.pathOperator === values.blankOperator
+        ? null
+        : "matchValueRequired";
     case "method":
-      return cleanStrings(values.methods).length ? null : "methodsRequired";
+      return values.methods.length ? null : "methodsRequired";
     case "source_ip":
-      return cleanStrings(values.cidrs).length ? null : "cidrsRequired";
+      return values.cidrs.length ? null : "cidrsRequired";
     case "host":
       return validateValuePredicate(values);
     case "header":
@@ -224,9 +233,9 @@ function valuePredicate(values: MatchValues): FormFields {
     case "present":
       return { present: values.present };
     case "one_of":
-      return { one_of: cleanStrings(values.valueValues) };
+      return { one_of: values.valueValues };
     default:
-      return { [values.valueOperator]: values.valueText.trim() };
+      return { [values.valueOperator]: values.valueText };
   }
 }
 
@@ -238,17 +247,22 @@ function matchOperand(values: MatchValues): FormValue {
     case "not":
       return values.children.map(formValuesToMatch)[0];
     case "path":
-      return { [values.pathOperator]: values.pathValue.trim() };
+      return {
+        [values.pathOperator]:
+          values.pathOperator === "regex"
+            ? values.pathValue
+            : typedText(values.pathValue),
+      };
     case "method":
-      return cleanStrings(values.methods).map((method) => method.toUpperCase());
+      return values.methods;
     case "source_ip":
-      return { cidrs: cleanStrings(values.cidrs) };
+      return { cidrs: values.cidrs };
     case "host":
       return valuePredicate(values);
     case "header":
     case "query":
     case "cookie":
-      return { name: values.name.trim(), ...valuePredicate(values) };
+      return { name: typedText(values.name), ...valuePredicate(values) };
   }
 }
 

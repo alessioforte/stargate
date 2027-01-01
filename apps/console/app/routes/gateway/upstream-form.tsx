@@ -16,6 +16,7 @@ import {
   identity,
   optionalNumber,
   optionalText,
+  typedText,
   type FormFields,
 } from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
@@ -26,12 +27,10 @@ import {
 import { FieldRow, FieldRows } from "./field-rows";
 import {
   isLoadBalancerStrategy,
-  isUpstreamProtocol,
   loadBalancerStrategyOptions,
   probeProtocolOptions,
   upstreamProtocolOptions,
   type LoadBalancerStrategy,
-  type UpstreamProtocol,
 } from "./schema-options";
 import { useObjectForm } from "./use-object-form";
 
@@ -56,7 +55,8 @@ interface FormValues {
   cooldown: string;
   transportEnabled: boolean;
   connectTimeout: string;
-  protocols: UpstreamProtocol[];
+  /** Includes the protocols the form has no checkbox for. */
+  protocols: string[];
   internalContextEnabled: boolean;
   audience: string;
   forwardCredentials: boolean;
@@ -179,7 +179,7 @@ function upstreamToFormValues(
       : defaultValues.connectTimeout,
     protocols:
       transport && Array.isArray(transport.protocols)
-        ? transport.protocols.filter(isUpstreamProtocol)
+        ? transport.protocols.map(String)
         : defaultValues.protocols,
     internalContextEnabled: Boolean(internalContext),
     audience: internalContext
@@ -244,8 +244,8 @@ function livenessProbe(values: FormValues): FormFields {
   const http = values.livenessProtocol === "http";
   return {
     protocol: values.livenessProtocol,
-    path: http ? values.livenessPath.trim() : undefined,
-    service: http ? undefined : optionalText(values.livenessService),
+    path: http ? typedText(values.livenessPath) : null,
+    service: http ? null : optionalText(values.livenessService),
     interval: optionalText(values.livenessInterval),
     timeout: optionalText(values.livenessTimeout),
   };
@@ -255,7 +255,7 @@ function formValuesToUpstream(values: FormValues): FormFields {
   return {
     targets: values.targets.map((target) => ({
       [identity]: target.id,
-      url: target.url.trim(),
+      url: typedText(target.url),
       weight: optionalNumber(target.weight),
     })),
     load_balancer: {
@@ -275,7 +275,7 @@ function formValuesToUpstream(values: FormValues): FormFields {
         }
       : null,
     internal_context: values.internalContextEnabled
-      ? { audience: values.audience.trim() }
+      ? { audience: typedText(values.audience) }
       : null,
     forward_credentials: values.forwardCredentials,
   };
@@ -488,9 +488,7 @@ const UpstreamForm: React.FC<GatewayNamedFormProps> = (props) => {
             <Checkbox.Group
               label={t("protocols")}
               value={values.protocols}
-              onChange={(protocols) =>
-                setField("protocols", protocols.filter(isUpstreamProtocol))
-              }
+              onChange={(protocols) => setField("protocols", protocols)}
             >
               <Group mt="xs">
                 {upstreamProtocolOptions.map((protocol) => (
