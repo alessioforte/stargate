@@ -52,6 +52,36 @@ export const emptyOAuthClientFormValues: OAuthClientFormValues = {
   attrs: "{}",
 };
 
+/** The JSON object in the attributes editor, or `null` for anything else. */
+export function attrsObject(attrs: string): Record<string, JsonValue> | null {
+  try {
+    const parsed = JSON.parse(attrs) as unknown;
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? (parsed as Record<string, JsonValue>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Changes `skip_consent` only when the attributes are a JSON object. */
+export function attrsWithSkipConsent(
+  attrs: string,
+  skipConsent: boolean,
+): string | null {
+  const current = attrsObject(attrs);
+  if (!current) return null;
+  const next = { ...current };
+  if (skipConsent) {
+    next.skip_consent = true;
+  } else {
+    delete next.skip_consent;
+  }
+  return JSON.stringify(next, null, 2);
+}
+
 function cleanList(values: string[]) {
   return values.map((value) => value.trim()).filter(Boolean);
 }

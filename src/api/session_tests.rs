@@ -8,6 +8,7 @@ mod delayed_publication;
 mod delegated;
 #[cfg(all(feature = "sqlite", feature = "memory"))]
 mod login_mfa;
+mod skip_consent;
 
 use crate::data::{db, store::use_store};
 use crate::iam::{
@@ -472,6 +473,7 @@ async fn suite() {
     console_flow::run(&router).await;
     concurrency::run(&router, admin).await;
     session_views(&router, admin).await;
+    skip_consent::run(&router).await;
 }
 
 /// Connection facts for a request built without a server, on a listener that

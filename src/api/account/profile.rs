@@ -216,7 +216,7 @@ mod tests {
             );
             client.enabled = enabled;
             service()
-                .create_oauth_client(client, context())
+                .create_oauth_client(client, context(), oidc::consent::client_skips_consent)
                 .await
                 .unwrap();
             Self {
