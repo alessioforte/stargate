@@ -6,6 +6,7 @@ import {
   Group,
   Select,
   Stack,
+  Switch,
   TextInput,
 } from "@mantine/core";
 import { useTranslations } from "@/i18n";
@@ -43,6 +44,7 @@ interface FormValues {
   kind: PolicyKind;
   authStrategies: AuthStrategy[];
   audience: string;
+  allowQueryToken: boolean;
   resource: string;
   env: EnvProfile;
   rateLimit: string;
@@ -62,6 +64,7 @@ const defaultValues: FormValues = {
   kind: "auth",
   authStrategies: ["jwt"],
   audience: "",
+  allowQueryToken: false,
   resource: "",
   env: "none",
   rateLimit: "",
@@ -88,6 +91,7 @@ function policyToFormValues(
       : defaultValues.authStrategies,
     audience:
       typeof selectedValue.audience === "string" ? selectedValue.audience : "",
+    allowQueryToken: selectedValue.allow_query_token === true,
     resource:
       typeof selectedValue.resource === "string" ? selectedValue.resource : "",
     env: isEnvProfile(selectedValue.env) ? selectedValue.env : "none",
@@ -135,6 +139,7 @@ function policySettings(values: FormValues): FormFields {
         audience: values.authStrategies.includes("oauth")
           ? values.audience.trim()
           : undefined,
+        allow_query_token: values.allowQueryToken,
       };
     case "access_control":
       return {
@@ -226,6 +231,14 @@ const PolicyForm: React.FC<Props> = (props) => {
               }
             />
           )}
+          <Switch
+            label={t("allowQueryToken")}
+            description={t("allowQueryTokenDescription")}
+            checked={values.allowQueryToken}
+            onChange={(event) =>
+              setField("allowQueryToken", event.currentTarget.checked)
+            }
+          />
         </Stack>
       )}
 

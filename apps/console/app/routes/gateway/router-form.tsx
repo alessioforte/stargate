@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import {
   Divider,
+  Group,
   MultiSelect,
   NumberInput,
   Select,
@@ -19,6 +20,7 @@ import {
 import GatewayEntityForm from "./gateway-entity-form";
 import {
   nameOptions,
+  optionalPositiveInteger,
   positiveInteger,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
@@ -49,6 +51,8 @@ interface FormValues {
   responseMode: "finite" | "stream";
   requestTimeout: string;
   uploadIdleTimeout: string;
+  maxMessageBytes: number | string;
+  maxFrameBytes: number | string;
 }
 
 interface ValidationContext {
@@ -79,11 +83,16 @@ function routerToFormValues(
       responseMode: "finite",
       requestTimeout: "",
       uploadIdleTimeout: "",
+      maxMessageBytes: "",
+      maxFrameBytes: "",
     };
   }
 
   const timeouts = isRecord(selectedValue.timeouts)
     ? selectedValue.timeouts
+    : {};
+  const websocket = isRecord(selectedValue.websocket)
+    ? selectedValue.websocket
     : {};
   return {
     name: selectedName,
@@ -101,6 +110,14 @@ function routerToFormValues(
       typeof timeouts.request === "string" ? timeouts.request : "",
     uploadIdleTimeout:
       typeof timeouts.upload_idle === "string" ? timeouts.upload_idle : "",
+    maxMessageBytes:
+      typeof websocket.max_message_bytes === "number"
+        ? websocket.max_message_bytes
+        : "",
+    maxFrameBytes:
+      typeof websocket.max_frame_bytes === "number"
+        ? websocket.max_frame_bytes
+        : "",
     quotaCost:
       typeof selectedValue.quota_cost === "number"
         ? selectedValue.quota_cost
@@ -125,6 +142,12 @@ function validateRouter(values: FormValues, context: ValidationContext) {
   }
   if (!Number.isInteger(optionalNumber(values.priority) ?? 0)) {
     return "invalidPriority";
+  }
+  if (
+    optionalPositiveInteger(values.maxMessageBytes) === null ||
+    optionalPositiveInteger(values.maxFrameBytes) === null
+  ) {
+    return "invalidWebSocketLimit";
   }
 
   const matchError = validateMatch(values.matcher);
@@ -151,6 +174,10 @@ function formValuesToRouter(values: FormValues): FormFields {
     timeouts: optionalFields({
       request: optionalText(values.requestTimeout),
       upload_idle: optionalText(values.uploadIdleTimeout),
+    }),
+    websocket: optionalFields({
+      max_message_bytes: optionalNumber(values.maxMessageBytes),
+      max_frame_bytes: optionalNumber(values.maxFrameBytes),
     }),
   };
 }
@@ -240,6 +267,28 @@ const RouterForm: React.FC<Props> = (props) => {
           setField("uploadIdleTimeout", event.currentTarget.value)
         }
       />
+      <Group grow align="flex-start">
+        <NumberInput
+          min={1}
+          step={1}
+          allowDecimal={false}
+          variant="filled"
+          label={t("webSocketMessageLimit")}
+          description={t("webSocketMessageLimitDescription")}
+          value={values.maxMessageBytes}
+          onChange={(limit) => setField("maxMessageBytes", limit)}
+        />
+        <NumberInput
+          min={1}
+          step={1}
+          allowDecimal={false}
+          variant="filled"
+          label={t("webSocketFrameLimit")}
+          description={t("webSocketFrameLimitDescription")}
+          value={values.maxFrameBytes}
+          onChange={(limit) => setField("maxFrameBytes", limit)}
+        />
+      </Group>
       <Select
         searchable
         variant="filled"
