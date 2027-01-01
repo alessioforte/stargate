@@ -14,7 +14,6 @@ use oidc::authentication::{ACR_MULTI_FACTOR, AssuranceLevel};
 use std::time::Duration;
 use store::AtomicStore;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
     sync::{Mutex, mpsc},
 };
@@ -38,7 +37,7 @@ async fn every_sign_in_observes_the_login_mfa_policy() {
     let smtp = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = smtp.local_addr().unwrap().port();
     let (sender, inbox) = mpsc::channel(16);
-    tokio::spawn(receive_mail(smtp, sender));
+    tokio::spawn(crate::api::test_inbox::receive(smtp, sender));
     let inbox = Arc::new(Mutex::new(inbox));
     let app = Router::new()
         .route(
@@ -113,40 +112,18 @@ async fn every_sign_in_observes_the_login_mfa_policy() {
     }
 }
 
-async fn receive_mail(listener: TcpListener, sender: mpsc::Sender<String>) {
-    loop {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let (reader, mut writer) = socket.split();
-        let mut lines = BufReader::new(reader).lines();
-        writer.write_all(b"220 localhost\r\n").await.unwrap();
-        while let Some(line) = lines.next_line().await.unwrap() {
-            if line == "QUIT" {
-                writer.write_all(b"221 bye\r\n").await.unwrap();
-                break;
-            }
-            if line == "DATA" {
-                writer.write_all(b"354 send message\r\n").await.unwrap();
-                while let Some(line) = lines.next_line().await.unwrap() {
-                    if line == "." {
-                        break;
-                    }
-                    if let Some(code) = line.strip_prefix("Code: ") {
-                        sender.send(code.to_owned()).await.unwrap();
-                    }
-                }
-            }
-            writer.write_all(b"250 OK\r\n").await.unwrap();
-        }
-    }
-}
-
 async fn email_code() -> String {
     let inbox = std::env::var("STARGATE_TEST_INBOX").unwrap();
-    tokio::time::timeout(Duration::from_secs(10), async {
+    let message = tokio::time::timeout(Duration::from_secs(10), async {
         reqwest::get(inbox).await.unwrap().text().await.unwrap()
     })
     .await
-    .expect("a code was delivered")
+    .expect("a code was delivered");
+    message
+        .lines()
+        .find_map(|line| line.strip_prefix("Code: "))
+        .expect("the email carries a code")
+        .to_owned()
 }
 
 async fn run(case: &str) {

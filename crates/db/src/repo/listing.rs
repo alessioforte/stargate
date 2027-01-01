@@ -10,35 +10,7 @@ pub(super) fn search(
 ) -> QueryBuilder<Db> {
     let mut sql = QueryBuilder::new("SELECT e.* FROM ");
     sql.push(table).push(" e WHERE TRUE");
-    if let Some(query) = page.query.filter(|q| !q.trim().is_empty()) {
-        // FTS narrows candidates; LIKE remains authoritative, including its
-        // literal wildcard escaping and backend-specific case semantics.
-        #[cfg(feature = "sqlite")]
-        if query.chars().count() >= 3 {
-            sql.push(" AND e.rowid IN (SELECT rowid FROM ")
-                .push(table)
-                .push("_search WHERE ")
-                .push(table)
-                .push("_search MATCH ")
-                .push_bind(format!("\"{}\"", query.replace('"', "\"\"")))
-                .push(")");
-        }
-        sql.push(" AND (");
-        for (index, column) in columns.iter().enumerate() {
-            if index != 0 {
-                sql.push(" OR ");
-            }
-            sql.push("e.")
-                .push(*column)
-                .push(" ")
-                .push(crate::backend::LIKE)
-                .push(" ")
-                .push_bind(crate::backend::like_contains(query))
-                .push(" ")
-                .push(crate::backend::LIKE_ESCAPE);
-        }
-        sql.push(")");
-    }
+    text_filter(&mut sql, table, columns, page.query);
     if let Some(before) = page.before {
         sql.push(" AND (e.created_at, e.")
             .push(key)
@@ -49,6 +21,47 @@ pub(super) fn search(
             .push(")");
     }
     sql
+}
+
+/// Keep the rows of `table` (aliased `e`) with a column containing `query`.
+/// A missing or whitespace-only query keeps every row.
+pub(super) fn text_filter(
+    sql: &mut QueryBuilder<Db>,
+    // Only SQLite names the table, to reach its FTS index.
+    #[cfg_attr(feature = "postgres", allow(unused_variables))] table: &'static str,
+    columns: &[&'static str],
+    query: Option<&str>,
+) {
+    let Some(query) = query.filter(|query| !query.trim().is_empty()) else {
+        return;
+    };
+    // FTS narrows candidates; LIKE remains authoritative, including its
+    // literal wildcard escaping and backend-specific case semantics.
+    #[cfg(feature = "sqlite")]
+    if query.chars().count() >= 3 {
+        sql.push(" AND e.rowid IN (SELECT rowid FROM ")
+            .push(table)
+            .push("_search WHERE ")
+            .push(table)
+            .push("_search MATCH ")
+            .push_bind(format!("\"{}\"", query.replace('"', "\"\"")))
+            .push(")");
+    }
+    sql.push(" AND (");
+    for (index, column) in columns.iter().enumerate() {
+        if index != 0 {
+            sql.push(" OR ");
+        }
+        sql.push("e.")
+            .push(*column)
+            .push(" ")
+            .push(crate::backend::LIKE)
+            .push(" ")
+            .push_bind(crate::backend::like_contains(query))
+            .push(" ")
+            .push(crate::backend::LIKE_ESCAPE);
+    }
+    sql.push(")");
 }
 
 pub(super) fn api_key_filter(sql: &mut QueryBuilder<Db>, filter: &ApiKeyFilter<'_>) {

@@ -11,8 +11,9 @@ use axum::Json;
 use axum::extract::Request;
 use axum::response::{IntoResponse, Response};
 use db::ent::{
-    CredentialType, InvitationStatus, NewOrganizationMembership, NewUserInvitation, Organization,
-    OrganizationMembershipMutation, Profile, UserInvitation, canonical_email,
+    CredentialType, InvitationFilter, InvitationStatus, NewOrganizationMembership,
+    NewUserInvitation, Organization, OrganizationMembershipMutation, Profile, TrustedAuditContext,
+    UserInvitation, canonical_email,
 };
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -138,11 +139,15 @@ async fn get_membership_organization(
 
 #[derive(Deserialize, Debug, utoipa::IntoParams)]
 #[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
 pub struct MembershipQuery {
     #[serde(default)]
     pub limit: Option<i64>,
     #[serde(default)]
     pub offset: Option<i64>,
+    /// Text contained in the email, given name, family name or nickname.
+    #[serde(default)]
+    pub q: Option<String>,
 }
 
 #[derive(Serialize, Debug, utoipa::ToSchema)]
@@ -260,9 +265,10 @@ impl From<&UserInvitation> for UserInvitationSchema {
     }
 }
 
-/// Pagination and the optional derived-status filter of the invitation list.
+/// Pagination and the optional filters of the invitation list.
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
 pub struct InvitationQuery {
     #[serde(default)]
     pub limit: Option<i64>,
@@ -275,6 +281,9 @@ pub struct InvitationQuery {
     /// `pending` or `expired`; absent means both.
     #[serde(default)]
     pub status: Option<String>,
+    /// Only the invitations to this organization.
+    #[serde(default)]
+    pub organization_id: Option<String>,
 }
 
 /// The app an invitation returns to. The client must exist, be enabled, and
@@ -668,7 +677,7 @@ pub async fn create_user_invitation(mut req: Request) -> Result<Response, ErrorR
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
         (status = 200, description = "Invitations retrieved successfully", body = CursorResponse<UserInvitationSchema>),
-        (status = 400, description = "Bad request", body = ErrorResponse),
+        (status = 400, description = "Invalid query. If `organizationId` is empty or contains NUL, `request.invalid` names the parameter in `params.field`.", body = ErrorResponse),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
         (status = 404, description = "Invitations are disabled (`SIGNUP_MODE=closed`, `feature.disabled`)", body = ErrorResponse),
@@ -687,13 +696,18 @@ pub async fn get_user_invitations(req: Request) -> Result<Response, ErrorRespons
             })
         })
         .transpose()?;
+    super::paging::validate_id(query.organization_id.as_deref(), "organizationId")?;
+    let filter = InvitationFilter {
+        organization_id: query.organization_id.as_deref(),
+        status,
+    };
     let search = SearchQuery {
         limit: query.limit,
         cursor: query.cursor,
         q: query.q,
     };
     let before = search.position()?;
-    let rows = crate::data::db::page_user_invitations(&search.page(before.as_ref()), status)
+    let rows = crate::data::db::page_user_invitations(&search.page(before.as_ref()), &filter)
         .await
         .map_err(ErrorResponse::internal)?;
     let page = CursorResponse::new(rows, search.limit(), |row| db::ent::ListCursor {
@@ -723,18 +737,52 @@ pub async fn resend_user_invitation(mut req: Request) -> Result<Response, ErrorR
     let ctx = take_admin_audit_context(req.extensions_mut())?;
     let id: String = extract_path(&mut req).await?;
 
+    resend_invitation(id, None, ctx).await
+}
+
+#[utoipa::path(
+    post,
+    path = "/admin/users/organizations/{org_id}/invitations/{id}/resend",
+    tags = ["Admin", "Users"],
+    params(
+        ("org_id" = String, Path, description = "Organization ID"),
+        ("id" = String, Path, description = "Invitation ID")
+    ),
+    responses(
+        (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
+        (status = 200, description = "Invitation resent with a new link", body = UserInvitationSchema),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "The organization has no such invitation (`signup.invitation_not_found`), or invitations are disabled (`feature.disabled`)", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse)
+    )
+)]
+pub async fn resend_organization_invitation(mut req: Request) -> Result<Response, ErrorResponse> {
+    authorization::require(&req, Permission::UsersInvite)?;
+    let ctx = take_admin_audit_context(req.extensions_mut())?;
+    let (org_id, id): (String, String) = extract_path(&mut req).await?;
+
+    resend_invitation(id, Some(&org_id), ctx).await
+}
+
+/// Renew an invitation and email its new link. `organization_id` limits the
+/// change to that organization's invitations.
+async fn resend_invitation(
+    id: String,
+    organization_id: Option<&str>,
+    ctx: TrustedAuditContext,
+) -> Result<Response, ErrorResponse> {
     let token = crate::iam::user::link_token::generate();
     let invitation = crate::data::db::resend_user_invitation(
         &id,
+        organization_id,
         &crate::iam::user::link_token::hash(&token),
         crate::iam::user::invitation::expires_at(db::Timestamp::now()),
         ctx,
     )
     .await
     .map_err(ErrorResponse::internal)?
-    .ok_or_else(|| {
-        ErrorResponse::new(ErrorCode::SignupInvitationNotFound).with_param("id", id.clone())
-    })?;
+    .ok_or_else(|| ErrorResponse::new(ErrorCode::SignupInvitationNotFound).with_param("id", id))?;
 
     let locale = tools::Locale::parse(&invitation.locale).unwrap_or_else(smtp::default_locale);
     let email = invitation.email.clone();
@@ -767,7 +815,42 @@ pub async fn revoke_user_invitation(mut req: Request) -> Result<Response, ErrorR
     let ctx = take_admin_audit_context(req.extensions_mut())?;
     let id: String = extract_path(&mut req).await?;
 
-    let revoked = crate::data::db::revoke_user_invitation(&id, ctx)
+    revoke_invitation(id, None, ctx).await
+}
+
+#[utoipa::path(
+    delete,
+    path = "/admin/users/organizations/{org_id}/invitations/{id}",
+    tags = ["Admin", "Users"],
+    params(
+        ("org_id" = String, Path, description = "Organization ID"),
+        ("id" = String, Path, description = "Invitation ID")
+    ),
+    responses(
+        (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
+        (status = 204, description = "Invitation revoked"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 403, description = "Forbidden", body = ErrorResponse),
+        (status = 404, description = "The organization has no such invitation (`signup.invitation_not_found`), or invitations are disabled (`feature.disabled`)", body = ErrorResponse),
+        (status = 500, description = "Internal server error", body = ErrorResponse)
+    )
+)]
+pub async fn revoke_organization_invitation(mut req: Request) -> Result<Response, ErrorResponse> {
+    authorization::require(&req, Permission::UsersInvite)?;
+    let ctx = take_admin_audit_context(req.extensions_mut())?;
+    let (org_id, id): (String, String) = extract_path(&mut req).await?;
+
+    revoke_invitation(id, Some(&org_id), ctx).await
+}
+
+/// Delete an invitation. `organization_id` limits the change to that
+/// organization's invitations.
+async fn revoke_invitation(
+    id: String,
+    organization_id: Option<&str>,
+    ctx: TrustedAuditContext,
+) -> Result<Response, ErrorResponse> {
+    let revoked = crate::data::db::revoke_user_invitation(&id, organization_id, ctx)
         .await
         .map_err(ErrorResponse::internal)?;
     if !revoked {
@@ -1087,7 +1170,8 @@ pub async fn get_user_organizations(mut req: Request) -> Result<Response, ErrorR
     ),
     responses(
         (status = 503, description = "Security state unavailable (`auth.state_unavailable`); retry after 10 seconds", body = ErrorResponse, headers(("Retry-After" = String, description = "10 seconds for auth.state_unavailable"))),
-        (status = 200, description = "Organization users retrieved successfully", body = PaginatedResponse<OrganizationUserSchema>),
+        (status = 200, description = "Organization users retrieved successfully; `total` counts the members matching `q`", body = PaginatedResponse<OrganizationUserSchema>),
+        (status = 400, description = "Invalid query. If `q` contains NUL, `request.invalid` names the parameter in `params.field`.", body = ErrorResponse),
         (status = 401, description = "Unauthorized", body = ErrorResponse),
         (status = 403, description = "Forbidden", body = ErrorResponse),
         (status = 404, description = "Organization not found", body = ErrorResponse),
@@ -1098,6 +1182,7 @@ pub async fn get_organization_users(mut req: Request) -> Result<Response, ErrorR
     authorization::require(&req, Permission::MembershipsRead)?;
 
     let query: MembershipQuery = extract_query(&req)?;
+    super::paging::validate_text(query.q.as_deref(), "q")?;
     let org_id: String = extract_path(&mut req).await?;
 
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
@@ -1113,10 +1198,11 @@ pub async fn get_organization_users(mut req: Request) -> Result<Response, ErrorR
         );
     }
 
-    let users = crate::data::db::get_organization_users_paginated(&org_id, limit, offset)
+    let search = query.q.as_deref();
+    let users = crate::data::db::get_organization_users_paginated(&org_id, search, limit, offset)
         .await
         .map_err(ErrorResponse::internal)?;
-    let total = crate::data::db::count_organization_users(&org_id)
+    let total = crate::data::db::count_organization_users(&org_id, search)
         .await
         .map_err(ErrorResponse::internal)?;
 
@@ -2052,6 +2138,14 @@ mod invitation_tests {
                 (
                     Method::POST,
                     "/admin/users/invitations/01JZ000000000000000000000X/resend",
+                ),
+                (
+                    Method::DELETE,
+                    "/admin/users/organizations/01JZ000000000000000000000Y/invitations/01JZ000000000000000000000X",
+                ),
+                (
+                    Method::POST,
+                    "/admin/users/organizations/01JZ000000000000000000000Y/invitations/01JZ000000000000000000000X/resend",
                 ),
             ] {
                 let response = crate::api::admin::router()

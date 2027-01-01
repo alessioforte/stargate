@@ -61,7 +61,7 @@ with `POST /admin/users` (or the Console).
 | Self-registration, `POST /signup` | yes | `404` (`signup`) | `404` (`signup`) |
 | First social sign-in, email without an account | creates the account | `403 social.account_not_provisioned` | `403 social.account_not_provisioned` |
 | Social sign-in to an existing account | yes | yes | yes |
-| Admin invitations: create, list, resend, revoke (`/admin/users/invitations`) | yes | yes | `404` (`invitations`) |
+| Admin invitations: create, list, resend, revoke (`/admin/users/invitations`, `/admin/users/organizations/{org_id}/invitations/{id}`) | yes | yes | `404` (`invitations`) |
 | Completing a signup from the emailed link, `GET`/`PUT /signup` | yes | invitations only | `404` (`invitations`) |
 
 - **`SIGNUP_ALLOWED_DOMAINS`** limits self-registration and accounts created

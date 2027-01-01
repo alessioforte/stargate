@@ -13,6 +13,8 @@ pub mod plane;
 mod session_tests;
 pub mod signup;
 pub mod social;
+#[cfg(all(test, feature = "sqlite", feature = "memory"))]
+mod test_inbox;
 
 pub use plane::listener_router;
 
@@ -106,6 +108,8 @@ pub(super) struct IdentityApiDoc;
         crate::api::admin::users::get_user_invitations,
         crate::api::admin::users::resend_user_invitation,
         crate::api::admin::users::revoke_user_invitation,
+        crate::api::admin::users::resend_organization_invitation,
+        crate::api::admin::users::revoke_organization_invitation,
         crate::api::admin::users::update_user,
         crate::api::admin::users::patch_user,
         crate::api::admin::users::update_user_attrs,
@@ -440,6 +444,49 @@ mod tests {
         assert!(json["paths"]["/admin/users/{id}/organizations"].is_object());
         assert!(json["paths"]["/admin/users/{id}/organizations/{org_id}"].is_object());
         assert!(json["paths"]["/admin/users/organizations/{org_id}"].is_object());
+        for (method, path) in [
+            (
+                "delete",
+                "/admin/users/organizations/{org_id}/invitations/{id}",
+            ),
+            (
+                "post",
+                "/admin/users/organizations/{org_id}/invitations/{id}/resend",
+            ),
+        ] {
+            assert!(json["paths"][path][method].is_object(), "{method} {path}");
+        }
+        for (path, expected) in [
+            (
+                "/admin/users/invitations",
+                serde_json::json!([
+                    ["limit", "query", false],
+                    ["cursor", "query", false],
+                    ["q", "query", false],
+                    ["status", "query", false],
+                    ["organizationId", "query", false],
+                ]),
+            ),
+            (
+                "/admin/users/organizations/{org_id}",
+                serde_json::json!([
+                    ["org_id", "path", true],
+                    ["limit", "query", false],
+                    ["offset", "query", false],
+                    ["q", "query", false],
+                ]),
+            ),
+        ] {
+            let parameters: Vec<_> = json["paths"][path]["get"]["parameters"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|parameter| {
+                    serde_json::json!([parameter["name"], parameter["in"], parameter["required"]])
+                })
+                .collect();
+            assert_eq!(serde_json::json!(parameters), expected, "{path}");
+        }
         assert!(json["paths"]["/admin/organizations"].is_object());
         assert!(json["paths"]["/admin/organizations/{id}"].is_object());
         assert!(json["paths"]["/admin/outbox-events"].is_object());

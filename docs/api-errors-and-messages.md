@@ -222,7 +222,7 @@ is on.
 | --- | --- | --- |
 | `feature.disabled` | 404 | `params.feature`: `signup` (`POST /signup`, or completing a self-registration, outside `SIGNUP_MODE=open`), `invitations` (the admin invitation routes and `GET`/`PUT /signup` with `SIGNUP_MODE=closed`), `passwordless_login` (`/account/login/otp/email`), `console`, `social` (`/oauth/state` with no provider), `social_google`, `social_github` |
 | `signup.request_not_found` | 404 | The signup or invitation link is expired, unknown, already used or replaced on `GET /signup`; a self-service `PUT /signup` names a request that is gone |
-| `signup.invitation_not_found` | 404 | `PUT /signup` with the completion JWT of a signup page opened from an invitation that was later replaced, revoked or completed |
+| `signup.invitation_not_found` | 404 | An administrator resends or revokes an invitation that does not exist or, on the routes of one organization, does not belong to it; `PUT /signup` with the completion JWT of a signup page opened from an invitation that was later replaced, revoked or completed |
 | `signup.invitation_expired` | 400 | The invitation is past its seven-day deadline |
 | `password.reset_request_invalid` | 401 | The reset token is expired, unknown, already used or replaced, or the `Authorization` Bearer is absent, on `GET` and `PUT /account/credentials` |
 | `signup.domain_not_allowed` | 403 | The email's domain is not in `SIGNUP_ALLOWED_DOMAINS`, on `POST /signup`, its completion, or a first social sign-in; `params.domain` |

@@ -67,7 +67,7 @@ user belongs to more than one org.
 PUT    /admin/users/{id}/organizations/{org_id}   { "role": "member" }   # upsert (add or change role)
 DELETE /admin/users/{id}/organizations/{org_id}                          # remove + revoke org-bound keys/sessions
 GET    /admin/users/{id}/organizations                                   # memberships with role + memberSince
-GET    /admin/users/organizations/{org_id}                               # members with role + memberSince
+GET    /admin/users/organizations/{org_id}                               # members with role + memberSince; q, limit, offset
 ```
 
 The body on `PUT` is optional; omitting it defaults the role to `member`.
@@ -105,6 +105,27 @@ or sessions. See [admin-key permissions](admin-keys.md).
 Direct creation commits the user, credential, membership, and audit outbox
 events in one transaction. Invitations retain the normalized organization and
 role in their SQL row and use the same transaction when accepted.
+
+### Invitations of one organization
+
+A service that administers a single organization can name it in every call:
+
+```
+GET    /admin/users/invitations?organizationId={org_id}                  # users:read
+POST   /admin/users/organizations/{org_id}/invitations/{id}/resend       # users:invite
+DELETE /admin/users/organizations/{org_id}/invitations/{id}              # users:invite
+GET    /admin/users/organizations/{org_id}?q=ada                         # memberships:read
+```
+
+The resend and the revocation answer like `/admin/users/invitations/{id}`, but
+they first check the organization, in the same transaction as the change. An
+invitation to another organization, an invitation without one and an unknown
+organization all answer `404 signup.invitation_not_found`, exactly like an
+invitation that does not exist: nothing is written and no email is sent.
+
+These paths guard the calling service against its own mistakes. They do not
+confine its admin key, which can still use the routes without an organization.
+Search and filter rules: [admin collection searches](admin-search.md).
 
 ## API keys and orgs
 

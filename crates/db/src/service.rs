@@ -22,11 +22,11 @@ use crate::ent::{
     AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, AuditId, AuditOperation, AuditResource,
     AuditScopeSelector, ConfigDocument, ConfigKind, ConfigRevision, ConfigSaveOutcome,
     ConfigSource, ConfigVersionSummary, Credential, CredentialHistory, CredentialType,
-    InvitationCompletionError, InvitationStatus, NewOrganizationMembership, NewUserInvitation,
-    OAuthClient, OAuthClientSuperAdminRequired, OAuthConsent, OrgMember, OrgMembership,
-    Organization, OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile,
-    ServiceAccount, SuperAdmin, TrustedAuditContext, User, UserInvitation, ValidatedAuditEvent,
-    canonical_email, canonical_nickname, config_revision,
+    InvitationCompletionError, NewOrganizationMembership, NewUserInvitation, OAuthClient,
+    OAuthClientSuperAdminRequired, OAuthConsent, OrgMember, OrgMembership, Organization,
+    OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount,
+    SuperAdmin, TrustedAuditContext, User, UserInvitation, ValidatedAuditEvent, canonical_email,
+    canonical_nickname, config_revision,
 };
 use crate::repo::ApiKeyAuditRecord;
 use anyhow::{Context, Result, bail, ensure};
@@ -2643,16 +2643,19 @@ impl DbStore for Service {
     async fn get_organization_users_paginated(
         &self,
         org_id: &str,
+        query: Option<&str>,
         limit: i64,
         offset: i64,
     ) -> Result<Vec<OrgMember>> {
         self.organization
-            .get_users_paginated(&self.pool, org_id, limit, offset)
+            .get_users_paginated(&self.pool, org_id, query, limit, offset)
             .await
     }
 
-    async fn count_organization_users(&self, org_id: &str) -> Result<i64> {
-        self.organization.count_users(&self.pool, org_id).await
+    async fn count_organization_users(&self, org_id: &str, query: Option<&str>) -> Result<i64> {
+        self.organization
+            .count_users(&self.pool, org_id, query)
+            .await
     }
 
     async fn get_user_organizations(&self, user_id: &str) -> Result<Vec<OrgMembership>> {
@@ -3340,7 +3343,7 @@ mod sqlite_tests {
                 .is_none()
         );
         assert_eq!(
-            svc.count_organization_users(&org.id)
+            svc.count_organization_users(&org.id, None)
                 .await
                 .expect("count organization users"),
             0
@@ -3404,7 +3407,10 @@ mod sqlite_tests {
             .expect("membership exists");
         assert_eq!(membership.role, "admin");
         assert_eq!(membership.member_since, member_since);
-        assert_eq!(svc.count_organization_users(&org.id).await.unwrap(), 1);
+        assert_eq!(
+            svc.count_organization_users(&org.id, None).await.unwrap(),
+            1
+        );
     }
 
     #[tokio::test]
@@ -3466,7 +3472,7 @@ mod sqlite_tests {
         assert_eq!(alice_orgs[1].role, "member");
 
         let mut members = svc
-            .get_organization_users_paginated(&acme.id, 10, 0)
+            .get_organization_users_paginated(&acme.id, None, 10, 0)
             .await
             .unwrap();
         members.sort_by(|a, b| a.user.nickname.cmp(&b.user.nickname));

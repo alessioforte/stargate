@@ -313,10 +313,11 @@ pub trait DbStore {
     async fn get_organization_users_paginated(
         &self,
         org_id: &str,
+        query: Option<&str>,
         limit: i64,
         offset: i64,
     ) -> Result<Vec<OrgMember>>;
-    async fn count_organization_users(&self, org_id: &str) -> Result<i64>;
+    async fn count_organization_users(&self, org_id: &str, query: Option<&str>) -> Result<i64>;
     async fn get_user_organizations(&self, user_id: &str) -> Result<Vec<OrgMembership>>;
     async fn get_user_organization(
         &self,

@@ -1,5 +1,5 @@
 use crate::Timestamp;
-use crate::ent::{InvitationStatus, SearchPage, UserInvitation, canonical_email};
+use crate::ent::{InvitationFilter, InvitationStatus, SearchPage, UserInvitation, canonical_email};
 use anyhow::Result;
 use sqlx::QueryBuilder;
 
@@ -209,7 +209,7 @@ impl UserInvitationRepository {
         &self,
         ex: E,
         page: &SearchPage<'_>,
-        status: Option<InvitationStatus>,
+        filter: &InvitationFilter<'_>,
     ) -> Result<Vec<UserInvitation>>
     where
         E: crate::backend::ReadExecutor<'c>,
@@ -225,7 +225,11 @@ impl UserInvitationRepository {
                 .push(" ")
                 .push(crate::backend::LIKE_ESCAPE);
         }
-        match status {
+        if let Some(organization_id) = filter.organization_id {
+            sql.push(" AND organization_id = ")
+                .push_bind(organization_id.to_owned());
+        }
+        match filter.status {
             Some(InvitationStatus::Pending) => {
                 sql.push(" AND expires_at > ").push_bind(now);
             }

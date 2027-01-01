@@ -744,3 +744,131 @@ async fn postgres_user_organization_filter_seeks_the_membership_index() {
         "{plan:?}"
     );
 }
+
+#[tokio::test]
+#[cfg_attr(feature = "postgres", ignore = "requires disposable PostgreSQL")]
+async fn organization_members_are_searched_and_counted_like_users() {
+    let service = database().await;
+    let prefix = ulid::Ulid::generate().to_string().to_lowercase();
+    let ctx = TrustedAuditContext::admin_control_plane(
+        crate::ent::TrustedAdminActor::admin("01JZ000000000000000000000A"),
+        crate::ent::TrustedAuditRequest::from_http(
+            ulid::Ulid::generate().to_string(),
+            None,
+            None,
+            None,
+        ),
+    );
+    let org = service
+        .create_organization(&format!("{prefix}-org"), None, None, ctx.clone())
+        .await
+        .unwrap();
+    let other = service
+        .create_organization(&format!("{prefix}-other"), None, None, ctx.clone())
+        .await
+        .unwrap();
+
+    // The last user matches the same texts from another organization.
+    let mut ids = Vec::new();
+    for (index, (given, family, organization, role)) in [
+        ("Ada 100%", "Needle", &org, "owner"),
+        ("Grace_H", "Hopper", &org, "member"),
+        ("Needle", "Ωmega", &org, "admin"),
+        ("Needle_100%", "Ωmega", &other, "member"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let user = service
+            .create_user(
+                Profile::new(
+                    format!("{prefix}-{index}@example.test"),
+                    format!("nick-{prefix}-{index}"),
+                )
+                .given_name(Some(given.to_string()))
+                .family_name(Some(family.to_string())),
+                CredentialType::Password,
+                "hash",
+                None,
+                ctx.clone(),
+            )
+            .await
+            .unwrap();
+        service
+            .add_user_to_organization(
+                &user.id,
+                &organization.id,
+                role,
+                OrganizationMembershipMutation::Create,
+                ctx.clone(),
+            )
+            .await
+            .unwrap();
+        // Distinct creation times, oldest first, make the order predictable.
+        let created: Timestamp = format!("2021-01-0{}T00:00:00Z", index + 1).parse().unwrap();
+        sqlx::query("UPDATE users SET created_at = $1 WHERE id = $2")
+            .bind(created)
+            .bind(&user.id)
+            .execute(&service.pool)
+            .await
+            .unwrap();
+        ids.push(user.id);
+    }
+
+    let email = format!("{prefix}-1@example");
+    let nickname = format!("nick-{prefix}-0");
+    for (query, expected) in [
+        (None, vec![2, 1, 0]),
+        (Some(""), vec![2, 1, 0]),
+        (Some("  \t "), vec![2, 1, 0]),
+        (Some("needle"), vec![2, 0]),
+        (Some("%"), vec![0]),
+        (Some("_"), vec![1]),
+        (Some("0%"), vec![0]),
+        (Some("100%"), vec![0]),
+        (Some("e_H"), vec![1]),
+        (Some("a 1"), vec![0]),
+        (Some("Ω"), vec![2]),
+        (Some("Ωmega"), vec![2]),
+        (Some(email.as_str()), vec![1]),
+        (Some(nickname.as_str()), vec![0]),
+        (Some("needle\" OR"), vec![]),
+        (Some("\\"), vec![]),
+    ] {
+        let expected: Vec<&str> = expected
+            .into_iter()
+            .map(|index| ids[index].as_str())
+            .collect();
+        let total = service
+            .count_organization_users(&org.id, query)
+            .await
+            .unwrap();
+        assert_eq!(total, expected.len() as i64, "{query:?}");
+
+        // Offsets walk the filtered members in the listing's order.
+        let mut walked = Vec::new();
+        for offset in 0..=total {
+            walked.extend(
+                service
+                    .get_organization_users_paginated(&org.id, query, 1, offset)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|member| member.user.id),
+            );
+        }
+        assert_eq!(walked, expected, "{query:?}");
+    }
+
+    let found = service
+        .get_organization_users_paginated(&org.id, Some("hopper"), 10, 0)
+        .await
+        .unwrap();
+    let membership = service
+        .get_user_organization(&ids[1], &org.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found[0].role, "member");
+    assert_eq!(found[0].member_since, membership.member_since);
+}
