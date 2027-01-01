@@ -117,14 +117,11 @@ export type LimitStrategy = (typeof limitStrategyOptions)[number]["value"];
 export type LimitPeriod = (typeof limitPeriodOptions)[number]["value"];
 export type LoadBalancerStrategy =
   (typeof loadBalancerStrategyOptions)[number]["value"];
-export type UpstreamProtocol =
-  (typeof upstreamProtocolOptions)[number]["value"];
 export type ServiceKind = (typeof serviceKindOptions)[number]["value"];
 export type ResponseBodyKind =
   (typeof responseBodyKindOptions)[number]["value"];
 export type MiddlewareKind = (typeof middlewareKindOptions)[number]["value"];
 export type PolicyKind = (typeof policyKindOptions)[number]["value"];
-export type AuthStrategy = (typeof authStrategyOptions)[number]["value"];
 export type EnvProfile = (typeof envProfileOptions)[number]["value"];
 export type PolicyScope = (typeof policyScopeOptions)[number]["value"];
 export type OnMissing = (typeof onMissingOptions)[number]["value"];
@@ -155,10 +152,6 @@ export function isLoadBalancerStrategy(
   return loadBalancerStrategyOptions.some((option) => option.value === value);
 }
 
-export function isUpstreamProtocol(value: unknown): value is UpstreamProtocol {
-  return upstreamProtocolOptions.some((option) => option.value === value);
-}
-
 export function isServiceKind(value: unknown): value is ServiceKind {
   return serviceKindOptions.some((option) => option.value === value);
 }
@@ -169,10 +162,6 @@ export function isMiddlewareKind(value: unknown): value is MiddlewareKind {
 
 export function isPolicyKind(value: unknown): value is PolicyKind {
   return policyKindOptions.some((option) => option.value === value);
-}
-
-export function isAuthStrategy(value: unknown): value is AuthStrategy {
-  return authStrategyOptions.some((option) => option.value === value);
 }
 
 export function isEnvProfile(value: unknown): value is EnvProfile {

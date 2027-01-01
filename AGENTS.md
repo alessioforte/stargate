@@ -1947,6 +1947,14 @@ createOrganization: async (organization) => {
 - A page pulls state + actions from `useStore()`, loads on mount, keeps only
   local UI state, and composes components, passing actions as callbacks. Labels
   come from `useTranslations()` (`@/i18n`).
+- Gateway object forms never rebuild the object they edit. Each one reads its
+  values, validates them and lists the fields it writes; `gateway/form-edits.ts`
+  merges only what changed into the original, so a field or value the form does
+  not know survives an edit. Changing a type (`kind`, a limit's `strategy`)
+  replaces the object. List rows and typed objects carry an `identity`, which
+  finds their original even after a match condition moves to another group. An
+  undefined field is unset, and `null` switches a field off. A plain string is
+  written as it is; `typedText` is for text whose surrounding spaces mean nothing.
 - Page-specific files stay co-located and unshared: `columns.tsx`,
   `*-panel.tsx` (`@mantine/form` forms that build the DTO inside `EntityPanel`),
   `options.ts` / `*-utils.ts`.

@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import type { JsonValue } from "@/services/types";
+import { applyEdits, toJson, type FormFields } from "./form-edits";
 import {
   getObjectNameErrorKey,
-  type BuildResult,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
 
 /** State of the object edited in the panel, until it is applied to the draft. */
 export function useObjectForm<Values extends { name: string }>(
   {
+    creating,
     existingNames,
     opened,
     selectedName,
@@ -16,7 +17,9 @@ export function useObjectForm<Values extends { name: string }>(
     onApply,
   }: GatewayNamedFormProps,
   toValues: (name: string, value: JsonValue | null) => Values,
-  build: (values: Values) => BuildResult,
+  /** The key of the first error in the values, if any. */
+  validate: (values: Values) => string | null,
+  toFields: (values: Values) => FormFields,
 ) {
   const [draft, setDraft] = useState(() => {
     const values = toValues(selectedName, selectedValue);
@@ -44,23 +47,22 @@ export function useObjectForm<Values extends { name: string }>(
 
   const apply = () => {
     const name = draft.values.name.trim();
-    const nameErrorKey = getObjectNameErrorKey(
-      name,
+    const errorKey =
+      getObjectNameErrorKey(name, selectedName, existingNames) ??
+      validate(draft.values);
+    if (errorKey) {
+      setError({ key: errorKey });
+      return false;
+    }
+
+    const edited = toFields(draft.values);
+    onApply(
       selectedName,
-      existingNames,
+      name,
+      creating
+        ? toJson(edited)
+        : applyEdits(selectedValue, toFields(draft.initial), edited),
     );
-    if (nameErrorKey) {
-      setError({ key: nameErrorKey });
-      return false;
-    }
-
-    const result = build(draft.values);
-    if (result.errorKey !== null) {
-      setError({ key: result.errorKey });
-      return false;
-    }
-
-    onApply(selectedName, name, result.value);
     return true;
   };
 

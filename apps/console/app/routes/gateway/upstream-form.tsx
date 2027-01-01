@@ -11,22 +11,26 @@ import {
 } from "@mantine/core";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
-import { isRecord, type JsonRecord } from "./config-utils";
+import { isRecord } from "./config-utils";
+import {
+  identity,
+  optionalNumber,
+  optionalText,
+  typedText,
+  type FormFields,
+} from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
   optionalPositiveInteger,
-  type BuildResult,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
 import { FieldRow, FieldRows } from "./field-rows";
 import {
   isLoadBalancerStrategy,
-  isUpstreamProtocol,
   loadBalancerStrategyOptions,
   probeProtocolOptions,
   upstreamProtocolOptions,
   type LoadBalancerStrategy,
-  type UpstreamProtocol,
 } from "./schema-options";
 import { useObjectForm } from "./use-object-form";
 
@@ -51,7 +55,8 @@ interface FormValues {
   cooldown: string;
   transportEnabled: boolean;
   connectTimeout: string;
-  protocols: UpstreamProtocol[];
+  /** Includes the protocols the form has no checkbox for. */
+  protocols: string[];
   internalContextEnabled: boolean;
   audience: string;
   forwardCredentials: boolean;
@@ -174,7 +179,7 @@ function upstreamToFormValues(
       : defaultValues.connectTimeout,
     protocols:
       transport && Array.isArray(transport.protocols)
-        ? transport.protocols.filter(isUpstreamProtocol)
+        ? transport.protocols.map(String)
         : defaultValues.protocols,
     internalContextEnabled: Boolean(internalContext),
     audience: internalContext
@@ -193,102 +198,97 @@ function isHttpTargetUrl(value: string) {
   }
 }
 
-function formValuesToUpstream(values: FormValues): BuildResult {
+function validateUpstream(values: FormValues) {
   if (values.forwardCredentials && values.internalContextEnabled) {
-    return { errorKey: "forwardCredentialsConflict", value: null };
+    return "forwardCredentialsConflict";
   }
-  if (values.targets.length === 0) {
-    return { errorKey: "targetRequired", value: null };
-  }
+  if (values.targets.length === 0) return "targetRequired";
 
-  const targets: JsonRecord[] = [];
   for (const target of values.targets) {
     const url = target.url.trim();
-    if (!url) return { errorKey: "targetUrlRequired", value: null };
-    if (!isHttpTargetUrl(url))
-      return { errorKey: "invalidTargetUrl", value: null };
-
-    const weight = optionalPositiveInteger(target.weight, targetWeightMax);
-    if (weight === null) {
-      return { errorKey: "invalidTargetWeight", value: null };
+    if (!url) return "targetUrlRequired";
+    if (!isHttpTargetUrl(url)) return "invalidTargetUrl";
+    if (optionalPositiveInteger(target.weight, targetWeightMax) === null) {
+      return "invalidTargetWeight";
     }
-
-    const nextTarget: JsonRecord = { url };
-    if (weight !== undefined) nextTarget.weight = weight;
-    targets.push(nextTarget);
   }
 
-  const loadBalancer: JsonRecord = {
-    strategy: values.loadBalancerStrategy,
-  };
-
   if (values.livenessEnabled) {
-    const path = values.livenessPath.trim();
-    if (values.livenessProtocol === "http" && !path)
-      return { errorKey: "livenessPathRequired", value: null };
+    if (values.livenessProtocol === "http" && !values.livenessPath.trim()) {
+      return "livenessPathRequired";
+    }
     if (
       values.livenessProtocol === "grpc" &&
       values.transportEnabled &&
       values.protocols.length > 0 &&
       !values.protocols.includes("http2")
     ) {
-      return { errorKey: "grpcProbeRequiresHttp2", value: null };
+      return "grpcProbeRequiresHttp2";
     }
-
-    const livenessProbe: JsonRecord = { protocol: values.livenessProtocol };
-    if (values.livenessProtocol === "http") livenessProbe.path = path;
-    else if (values.livenessService.trim())
-      livenessProbe.service = values.livenessService.trim();
-    const interval = values.livenessInterval.trim();
-    const timeout = values.livenessTimeout.trim();
-    if (interval) livenessProbe.interval = interval;
-    if (timeout) livenessProbe.timeout = timeout;
-    loadBalancer.liveness_probe = livenessProbe;
   }
 
-  if (values.circuitBreakerEnabled) {
-    const failThreshold = optionalPositiveInteger(values.failThreshold);
-    if (failThreshold === null) {
-      return { errorKey: "invalidCircuitBreakerConfig", value: null };
-    }
-
-    const circuitBreaker: JsonRecord = {};
-    if (failThreshold !== undefined) {
-      circuitBreaker.fail_threshold = failThreshold;
-    }
-
-    const cooldown = values.cooldown.trim();
-    if (cooldown) circuitBreaker.cooldown = cooldown;
-    loadBalancer.circuit_breaker = circuitBreaker;
+  if (
+    values.circuitBreakerEnabled &&
+    optionalPositiveInteger(values.failThreshold) === null
+  ) {
+    return "invalidCircuitBreakerConfig";
+  }
+  if (values.internalContextEnabled && !values.audience.trim()) {
+    return "audienceRequired";
   }
 
-  const upstream: JsonRecord = {
-    targets,
-    load_balancer: loadBalancer,
+  return null;
+}
+
+function livenessProbe(values: FormValues): FormFields {
+  const http = values.livenessProtocol === "http";
+  return {
+    protocol: values.livenessProtocol,
+    path: http ? typedText(values.livenessPath) : null,
+    service: http ? null : optionalText(values.livenessService),
+    interval: optionalText(values.livenessInterval),
+    timeout: optionalText(values.livenessTimeout),
   };
-  if (values.forwardCredentials) upstream.forward_credentials = true;
+}
 
-  if (values.transportEnabled) {
-    const transport: JsonRecord = {
-      protocols: values.protocols,
-    };
-    const connectTimeout = values.connectTimeout.trim();
-    if (connectTimeout) transport.connect_timeout = connectTimeout;
-    upstream.transport = transport;
-  }
-
-  if (values.internalContextEnabled) {
-    const audience = values.audience.trim();
-    if (!audience) return { errorKey: "audienceRequired", value: null };
-    upstream.internal_context = { audience };
-  }
-
-  return { errorKey: null, value: upstream };
+function formValuesToUpstream(values: FormValues): FormFields {
+  return {
+    targets: values.targets.map((target) => ({
+      [identity]: target.id,
+      url: typedText(target.url),
+      weight: optionalNumber(target.weight),
+    })),
+    load_balancer: {
+      strategy: values.loadBalancerStrategy,
+      liveness_probe: values.livenessEnabled ? livenessProbe(values) : null,
+      circuit_breaker: values.circuitBreakerEnabled
+        ? {
+            fail_threshold: optionalNumber(values.failThreshold),
+            cooldown: optionalText(values.cooldown),
+          }
+        : null,
+    },
+    transport: values.transportEnabled
+      ? {
+          connect_timeout: optionalText(values.connectTimeout),
+          protocols: values.protocols,
+        }
+      : null,
+    internal_context: values.internalContextEnabled
+      ? { audience: typedText(values.audience) }
+      : null,
+    forward_credentials: values.forwardCredentials,
+  };
 }
 
 const UpstreamForm: React.FC<GatewayNamedFormProps> = (props) => {
   const t = useTranslations();
-  const form = useObjectForm(props, upstreamToFormValues, formValuesToUpstream);
+  const form = useObjectForm(
+    props,
+    upstreamToFormValues,
+    validateUpstream,
+    formValuesToUpstream,
+  );
   const { values, setField, setValues } = form;
 
   const updateTarget = (id: string, patch: Partial<TargetValues>) => {
@@ -488,9 +488,7 @@ const UpstreamForm: React.FC<GatewayNamedFormProps> = (props) => {
             <Checkbox.Group
               label={t("protocols")}
               value={values.protocols}
-              onChange={(protocols) =>
-                setField("protocols", protocols.filter(isUpstreamProtocol))
-              }
+              onChange={(protocols) => setField("protocols", protocols)}
             >
               <Group mt="xs">
                 {upstreamProtocolOptions.map((protocol) => (

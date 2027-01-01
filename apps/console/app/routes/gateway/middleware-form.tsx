@@ -8,10 +8,12 @@ import {
 } from "@mantine/core";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
-import { isRecord, type JsonRecord } from "./config-utils";
+import { isRecord } from "./config-utils";
+import { identity, typedText, type FormFields } from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
-  type BuildResult,
+  headersToFields,
+  validateHeaders,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
 import HeaderValueRows, { type HeaderValueRow } from "./header-value-rows";
@@ -28,6 +30,8 @@ interface FormValues {
   prefixes: string[];
   prefix: string;
   pattern: string;
+  /** Loaded with a blank pattern, which is a mistake only when new. */
+  blankPattern: boolean;
   replacement: string;
   requestAdd: HeaderValueRow[];
   requestSet: HeaderValueRow[];
@@ -35,12 +39,6 @@ interface FormValues {
   responseAdd: HeaderValueRow[];
   responseSet: HeaderValueRow[];
   responseRemove: string[];
-}
-
-interface HeaderTransformValues {
-  add: HeaderValueRow[];
-  set: HeaderValueRow[];
-  remove: string[];
 }
 
 let rowId = 0;
@@ -61,6 +59,7 @@ function defaultFormValues(selectedName: string): FormValues {
     prefixes: ["/api"],
     prefix: "/api",
     pattern: "^/api/(.*)$",
+    blankPattern: false,
     replacement: "/$1",
     requestAdd: [],
     requestSet: [],
@@ -114,6 +113,9 @@ function middlewareToFormValues(
       typeof selectedValue.pattern === "string"
         ? selectedValue.pattern
         : defaults.pattern,
+    blankPattern:
+      typeof selectedValue.pattern === "string" &&
+      !selectedValue.pattern.trim(),
     replacement:
       typeof selectedValue.replacement === "string"
         ? selectedValue.replacement
@@ -127,118 +129,59 @@ function middlewareToFormValues(
   };
 }
 
-function cleanStrings(values: string[]) {
-  return values.map((value) => value.trim()).filter(Boolean);
-}
-
-function buildHeaderRows(rows: HeaderValueRow[]) {
-  const headers: JsonRecord[] = [];
-
-  for (const row of rows) {
-    const name = row.name.trim();
-    if (!name && !row.value.trim()) continue;
-    if (!name) return null;
-    headers.push({ name, value: row.value });
-  }
-
-  return headers;
-}
-
-function buildHeaderTransform(
-  values: HeaderTransformValues,
-): JsonRecord | null {
-  const add = buildHeaderRows(values.add);
-  const set = buildHeaderRows(values.set);
-  if (!add || !set) return null;
-
-  return {
-    add,
-    set,
-    remove: cleanStrings(values.remove),
-  };
-}
-
-function formValuesToMiddleware(values: FormValues): BuildResult {
+function validateMiddleware(values: FormValues) {
   switch (values.kind) {
-    case "strip_prefix": {
-      const prefixes = cleanStrings(values.prefixes);
-      if (prefixes.length === 0) {
-        return { errorKey: "prefixesRequired", value: null };
-      }
-
-      return {
-        errorKey: null,
-        value: {
-          kind: "strip_prefix",
-          prefixes,
-        },
-      };
-    }
-    case "add_prefix": {
-      const prefix = values.prefix.trim();
-      if (!prefix) return { errorKey: "prefixRequired", value: null };
-
-      return {
-        errorKey: null,
-        value: {
-          kind: "add_prefix",
-          prefix,
-        },
-      };
-    }
-    case "replace_path_regex": {
-      const pattern = values.pattern.trim();
-      if (!pattern) return { errorKey: "regexPatternRequired", value: null };
-
-      return {
-        errorKey: null,
-        value: {
-          kind: "replace_path_regex",
-          pattern,
-          replacement: values.replacement,
-        },
-      };
-    }
+    case "strip_prefix":
+      return values.prefixes.length ? null : "prefixesRequired";
+    case "add_prefix":
+      return values.prefix.trim() ? null : "prefixRequired";
+    case "replace_path_regex":
+      return values.pattern.trim() || values.blankPattern
+        ? null
+        : "regexPatternRequired";
     case "preserve_host":
-      return {
-        errorKey: null,
-        value: {
-          kind: "preserve_host",
-        },
-      };
-    case "request_headers": {
-      const transform = buildHeaderTransform({
-        add: values.requestAdd,
-        set: values.requestSet,
-        remove: values.requestRemove,
-      });
-      if (!transform) return { errorKey: "headerNameRequired", value: null };
-
-      return {
-        errorKey: null,
-        value: {
-          kind: "request_headers",
-          ...transform,
-        },
-      };
-    }
-    case "response_headers": {
-      const transform = buildHeaderTransform({
-        add: values.responseAdd,
-        set: values.responseSet,
-        remove: values.responseRemove,
-      });
-      if (!transform) return { errorKey: "headerNameRequired", value: null };
-
-      return {
-        errorKey: null,
-        value: {
-          kind: "response_headers",
-          ...transform,
-        },
-      };
-    }
+      return null;
+    case "request_headers":
+      return validateHeaders([...values.requestAdd, ...values.requestSet]);
+    case "response_headers":
+      return validateHeaders([...values.responseAdd, ...values.responseSet]);
   }
+}
+
+function middlewareSettings(values: FormValues): FormFields {
+  switch (values.kind) {
+    case "strip_prefix":
+      return { prefixes: values.prefixes };
+    case "add_prefix":
+      return { prefix: typedText(values.prefix) };
+    case "replace_path_regex":
+      return {
+        pattern: values.pattern,
+        replacement: values.replacement,
+      };
+    case "preserve_host":
+      return {};
+    case "request_headers":
+      return {
+        add: headersToFields(values.requestAdd),
+        set: headersToFields(values.requestSet),
+        remove: values.requestRemove,
+      };
+    case "response_headers":
+      return {
+        add: headersToFields(values.responseAdd),
+        set: headersToFields(values.responseSet),
+        remove: values.responseRemove,
+      };
+  }
+}
+
+function formValuesToMiddleware(values: FormValues): FormFields {
+  return {
+    [identity]: values.kind,
+    kind: values.kind,
+    ...middlewareSettings(values),
+  };
 }
 
 const MiddlewareForm: React.FC<GatewayNamedFormProps> = (props) => {
@@ -246,6 +189,7 @@ const MiddlewareForm: React.FC<GatewayNamedFormProps> = (props) => {
   const form = useObjectForm(
     props,
     middlewareToFormValues,
+    validateMiddleware,
     formValuesToMiddleware,
   );
   const { values, setField, setValues } = form;

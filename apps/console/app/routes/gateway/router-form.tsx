@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import {
   Divider,
+  Group,
   MultiSelect,
   NumberInput,
   Select,
@@ -9,18 +10,25 @@ import {
 } from "@mantine/core";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
-import { isRecord, type JsonRecord } from "./config-utils";
+import { isRecord } from "./config-utils";
+import {
+  optionalFields,
+  optionalNumber,
+  optionalText,
+  type FormFields,
+} from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
   nameOptions,
+  optionalPositiveInteger,
   positiveInteger,
-  type BuildResult,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
 import MatchExpressionEditor from "./match-expression-editor";
 import {
   formValuesToMatch,
   matchToFormValues,
+  validateMatch,
   type MatchValues,
 } from "./match-expression-utils";
 import { useObjectForm } from "./use-object-form";
@@ -43,9 +51,11 @@ interface FormValues {
   responseMode: "finite" | "stream";
   requestTimeout: string;
   uploadIdleTimeout: string;
+  maxMessageBytes: number | string;
+  maxFrameBytes: number | string;
 }
 
-interface BuildContext {
+interface ValidationContext {
   middlewareNames: string[];
   policyNames: string[];
   serviceNames: string[];
@@ -73,11 +83,16 @@ function routerToFormValues(
       responseMode: "finite",
       requestTimeout: "",
       uploadIdleTimeout: "",
+      maxMessageBytes: "",
+      maxFrameBytes: "",
     };
   }
 
   const timeouts = isRecord(selectedValue.timeouts)
     ? selectedValue.timeouts
+    : {};
+  const websocket = isRecord(selectedValue.websocket)
+    ? selectedValue.websocket
     : {};
   return {
     name: selectedName,
@@ -95,6 +110,14 @@ function routerToFormValues(
       typeof timeouts.request === "string" ? timeouts.request : "",
     uploadIdleTimeout:
       typeof timeouts.upload_idle === "string" ? timeouts.upload_idle : "",
+    maxMessageBytes:
+      typeof websocket.max_message_bytes === "number"
+        ? websocket.max_message_bytes
+        : "",
+    maxFrameBytes:
+      typeof websocket.max_frame_bytes === "number"
+        ? websocket.max_frame_bytes
+        : "",
     quotaCost:
       typeof selectedValue.quota_cost === "number"
         ? selectedValue.quota_cost
@@ -102,74 +125,72 @@ function routerToFormValues(
   };
 }
 
-function optionalInteger(value: number | string) {
-  if (value === "") return undefined;
-  const numberValue = Number(value);
-  return Number.isInteger(numberValue) ? numberValue : null;
-}
-
 function hasUnknownReference(values: string[], names: string[]) {
   return values.some((value) => !names.includes(value));
 }
 
-function formValuesToRouter(
-  values: FormValues,
-  context: BuildContext,
-): BuildResult {
-  const service = values.service.trim();
-  if (!service) return { errorKey: "serviceReferenceRequired", value: null };
-  if (!context.serviceNames.includes(service)) {
-    return { errorKey: "unknownServiceReference", value: null };
+function validateRouter(values: FormValues, context: ValidationContext) {
+  if (!values.service) return "serviceReferenceRequired";
+  if (!context.serviceNames.includes(values.service)) {
+    return "unknownServiceReference";
   }
-
   if (hasUnknownReference(values.middlewares, context.middlewareNames)) {
-    return { errorKey: "unknownMiddlewareReference", value: null };
+    return "unknownMiddlewareReference";
   }
-
   if (hasUnknownReference(values.policies, context.policyNames)) {
-    return { errorKey: "unknownPolicyReference", value: null };
+    return "unknownPolicyReference";
+  }
+  if (!Number.isInteger(optionalNumber(values.priority) ?? 0)) {
+    return "invalidPriority";
+  }
+  if (
+    optionalPositiveInteger(values.maxMessageBytes) === null ||
+    optionalPositiveInteger(values.maxFrameBytes) === null
+  ) {
+    return "invalidWebSocketLimit";
   }
 
-  const priority = optionalInteger(values.priority);
-  if (priority === null) return { errorKey: "invalidPriority", value: null };
+  const matchError = validateMatch(values.matcher);
+  if (matchError) return matchError;
 
-  const match = formValuesToMatch(values.matcher);
-  if (!match.value) return match;
+  return values.responseMode !== "stream" &&
+    [values.requestTimeout, values.uploadIdleTimeout].some(
+      (timeout) => timeout.trim() === "none",
+    )
+    ? "timeoutNoneRequiresStream"
+    : null;
+}
 
-  const router: JsonRecord = {
+function formValuesToRouter(values: FormValues): FormFields {
+  return {
     response_mode: values.responseMode,
     allow_encoded_slashes: values.allowEncodedSlashes,
-    match: match.value,
-    service,
+    match: formValuesToMatch(values.matcher),
+    service: values.service,
     middlewares: values.middlewares,
     policies: values.policies,
+    priority: optionalNumber(values.priority),
+    quota_cost: positiveInteger(values.quotaCost) ?? undefined,
+    timeouts: optionalFields({
+      request: optionalText(values.requestTimeout),
+      upload_idle: optionalText(values.uploadIdleTimeout),
+    }),
+    websocket: optionalFields({
+      max_message_bytes: optionalNumber(values.maxMessageBytes),
+      max_frame_bytes: optionalNumber(values.maxFrameBytes),
+    }),
   };
-  if (priority !== undefined) router.priority = priority;
-
-  const quotaCost = positiveInteger(values.quotaCost);
-  if (quotaCost) router.quota_cost = quotaCost;
-
-  const requestTimeout = values.requestTimeout.trim();
-  const uploadIdle = values.uploadIdleTimeout.trim();
-  if (
-    values.responseMode !== "stream" &&
-    (requestTimeout === "none" || uploadIdle === "none")
-  ) {
-    return { errorKey: "timeoutNoneRequiresStream", value: null };
-  }
-  const timeouts: JsonRecord = {};
-  if (requestTimeout) timeouts.request = requestTimeout;
-  if (uploadIdle) timeouts.upload_idle = uploadIdle;
-  if (requestTimeout || uploadIdle) router.timeouts = timeouts;
-
-  return { errorKey: null, value: router };
 }
 
 const RouterForm: React.FC<Props> = (props) => {
   const { middlewareNames, policyNames, serviceNames } = props;
   const t = useTranslations();
-  const form = useObjectForm(props, routerToFormValues, (values) =>
-    formValuesToRouter(values, { middlewareNames, policyNames, serviceNames }),
+  const form = useObjectForm(
+    props,
+    routerToFormValues,
+    (values) =>
+      validateRouter(values, { middlewareNames, policyNames, serviceNames }),
+    formValuesToRouter,
   );
   const { values, setField } = form;
   const serviceOptions = useMemo(
@@ -246,6 +267,28 @@ const RouterForm: React.FC<Props> = (props) => {
           setField("uploadIdleTimeout", event.currentTarget.value)
         }
       />
+      <Group grow align="flex-start">
+        <NumberInput
+          min={1}
+          step={1}
+          allowDecimal={false}
+          variant="filled"
+          label={t("webSocketMessageLimit")}
+          description={t("webSocketMessageLimitDescription")}
+          value={values.maxMessageBytes}
+          onChange={(limit) => setField("maxMessageBytes", limit)}
+        />
+        <NumberInput
+          min={1}
+          step={1}
+          allowDecimal={false}
+          variant="filled"
+          label={t("webSocketFrameLimit")}
+          description={t("webSocketFrameLimitDescription")}
+          value={values.maxFrameBytes}
+          onChange={(limit) => setField("maxFrameBytes", limit)}
+        />
+      </Group>
       <Select
         searchable
         variant="filled"

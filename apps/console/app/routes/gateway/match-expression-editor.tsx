@@ -178,7 +178,12 @@ const MatchExpressionEditor: React.FC<Props> = ({
           variant="filled"
           label={t("methods")}
           value={value.methods}
-          onChange={(methods) => onChange({ ...value, methods })}
+          onChange={(methods) =>
+            onChange({
+              ...value,
+              methods: methods.map((method) => method.toUpperCase()),
+            })
+          }
         />
       )}
 

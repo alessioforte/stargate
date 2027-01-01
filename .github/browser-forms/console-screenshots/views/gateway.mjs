@@ -57,6 +57,9 @@ export default [
   gatewayView("gateway-policies-panel", (page) =>
     openObject(page, "Policies", "standard-rate"),
   ),
+  gatewayView("gateway-policies-auth", (page) =>
+    openObject(page, "Policies", "signed-in"),
+  ),
   gatewayView("gateway-detail", (page) => openRow(page, "catalog")),
   gatewayView("gateway-create", async (page) => {
     await page.getByRole("button", { name: "New object" }).click();

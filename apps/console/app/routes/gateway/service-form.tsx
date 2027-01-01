@@ -10,12 +10,14 @@ import {
 import { CodeBox } from "@/components";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
-import { isRecord, stringifyJson, type JsonRecord } from "./config-utils";
+import { isRecord } from "./config-utils";
+import { identity, type FormFields } from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
+  headersToFields,
   nameOptions,
   positiveInteger,
-  type BuildResult,
+  validateHeaders,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
 import { FieldRow, FieldRows } from "./field-rows";
@@ -73,7 +75,7 @@ interface FormValues {
   bodyJson: string;
 }
 
-interface BuildContext {
+interface ValidationContext {
   serviceNames: string[];
   upstreamNames: string[];
 }
@@ -231,7 +233,7 @@ function responseBodyToForm(value: JsonValue | undefined) {
     return {
       bodyKind: "json" as ResponseBodyKind,
       bodyText: "",
-      bodyJson: stringifyJson(value.json),
+      bodyJson: JSON.stringify(value.json, null, 2),
     };
   }
 
@@ -291,180 +293,145 @@ function validateServiceReference(value: string, serviceNames: string[]) {
   return null;
 }
 
-function validHttpStatus(value: number | string) {
-  const status = positiveInteger(value, 599);
-  return status && status >= 100 ? status : null;
+function isHttpStatus(value: number | string) {
+  return (positiveInteger(value, 599) ?? 0) >= 100;
 }
 
-function formValuesToService(
-  values: FormValues,
-  context: BuildContext,
-): BuildResult {
+function validateServiceReferences(
+  names: string[],
+  context: ValidationContext,
+) {
+  for (const name of names) {
+    const errorKey = validateServiceReference(name, context.serviceNames);
+    if (errorKey) return errorKey;
+  }
+
+  return null;
+}
+
+function isJson(value: string) {
+  try {
+    JSON.parse(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function validateService(values: FormValues, context: ValidationContext) {
   switch (values.kind) {
-    case "load_balancer": {
-      if (!values.upstream)
-        return { errorKey: "upstreamRequired", value: null };
-      if (!context.upstreamNames.includes(values.upstream)) {
-        return { errorKey: "unknownUpstreamReference", value: null };
-      }
-
-      return {
-        errorKey: null,
-        value: {
-          kind: "load_balancer",
-          upstream: values.upstream,
-        },
-      };
-    }
+    case "load_balancer":
+      if (!values.upstream) return "upstreamRequired";
+      return context.upstreamNames.includes(values.upstream)
+        ? null
+        : "unknownUpstreamReference";
     case "weighted": {
-      if (values.weightedServices.length === 0) {
-        return { errorKey: "weightedServicesRequired", value: null };
+      const names = values.weightedServices.map((service) => service.name);
+      if (names.length === 0) return "weightedServicesRequired";
+      const referenceError = validateServiceReferences(names, context);
+      if (referenceError) return referenceError;
+      if (
+        values.weightedServices.some(
+          (service) => !positiveInteger(service.weight, weightedMax),
+        )
+      ) {
+        return "invalidServiceWeight";
       }
-
-      const services: JsonRecord[] = [];
-      for (const row of values.weightedServices) {
-        const name = row.name.trim();
-        const referenceError = validateServiceReference(
-          name,
-          context.serviceNames,
-        );
-        if (referenceError) return { errorKey: referenceError, value: null };
-
-        const weight = positiveInteger(row.weight, weightedMax);
-        if (!weight) return { errorKey: "invalidServiceWeight", value: null };
-        services.push({ name, weight });
-      }
-
-      if (hasDuplicate(services.map((service) => String(service.name)))) {
-        return { errorKey: "duplicateServiceReference", value: null };
-      }
-
-      return {
-        errorKey: null,
-        value: {
-          kind: "weighted",
-          services,
-        },
-      };
+      return hasDuplicate(names) ? "duplicateServiceReference" : null;
     }
     case "mirror": {
-      const primary = values.mirrorService.trim();
-      const primaryError = validateServiceReference(
-        primary,
-        context.serviceNames,
+      const names = values.mirrors.map((mirror) => mirror.service);
+      if (names.length === 0) return "mirrorsRequired";
+      const referenceError = validateServiceReferences(
+        [values.mirrorService, ...names],
+        context,
       );
-      if (primaryError) return { errorKey: primaryError, value: null };
-      if (values.mirrors.length === 0) {
-        return { errorKey: "mirrorsRequired", value: null };
+      if (referenceError) return referenceError;
+      if (
+        values.mirrors.some((mirror) => !positiveInteger(mirror.percent, 100))
+      ) {
+        return "invalidMirrorPercent";
       }
-
-      const mirrors: JsonRecord[] = [];
-      for (const row of values.mirrors) {
-        const service = row.service.trim();
-        const referenceError = validateServiceReference(
-          service,
-          context.serviceNames,
-        );
-        if (referenceError) return { errorKey: referenceError, value: null };
-
-        const percent = positiveInteger(row.percent, 100);
-        if (!percent) return { errorKey: "invalidMirrorPercent", value: null };
-        mirrors.push({ service, percent });
-      }
-
-      if (hasDuplicate(mirrors.map((mirror) => String(mirror.service)))) {
-        return { errorKey: "duplicateServiceReference", value: null };
-      }
-
-      return {
-        errorKey: null,
-        value: {
-          kind: "mirror",
-          service: primary,
-          mirrors,
-        },
-      };
+      return hasDuplicate(names) ? "duplicateServiceReference" : null;
     }
     case "failover": {
-      const primary = values.failoverService.trim();
-      const primaryError = validateServiceReference(
-        primary,
-        context.serviceNames,
+      const names = values.failovers.map((failover) => failover.service);
+      if (names.length === 0) return "failoversRequired";
+      const referenceError = validateServiceReferences(
+        [values.failoverService, ...names],
+        context,
       );
-      if (primaryError) return { errorKey: primaryError, value: null };
-      if (values.failovers.length === 0) {
-        return { errorKey: "failoversRequired", value: null };
-      }
+      if (referenceError) return referenceError;
+      if (hasDuplicate(names)) return "duplicateServiceReference";
 
-      const failovers: string[] = [];
-      for (const row of values.failovers) {
-        const service = row.service.trim();
-        const referenceError = validateServiceReference(
-          service,
-          context.serviceNames,
-        );
-        if (referenceError) return { errorKey: referenceError, value: null };
-        failovers.push(service);
-      }
-
-      if (hasDuplicate(failovers)) {
-        return { errorKey: "duplicateServiceReference", value: null };
-      }
-
-      const onStatus: number[] = [];
-      for (const row of values.onStatus) {
-        const status = validHttpStatus(row.status);
-        if (!status) return { errorKey: "invalidHttpStatus", value: null };
-        onStatus.push(status);
-      }
-
-      if (hasDuplicate(onStatus.map(String))) {
-        return { errorKey: "duplicateStatusCode", value: null };
-      }
-
-      return {
-        errorKey: null,
-        value: {
-          kind: "failover",
-          service: primary,
-          failovers,
-          on_status: onStatus,
-        },
-      };
+      const statuses = values.onStatus.map((row) => row.status);
+      if (!statuses.every(isHttpStatus)) return "invalidHttpStatus";
+      return hasDuplicate(statuses.map(String)) ? "duplicateStatusCode" : null;
     }
-    case "direct_response": {
-      const status = validHttpStatus(values.directStatus);
-      if (!status) return { errorKey: "invalidHttpStatus", value: null };
-
-      const headers: JsonRecord[] = [];
-      for (const row of values.headers) {
-        const name = row.name.trim();
-        if (!name && !row.value.trim()) continue;
-        if (!name) return { errorKey: "headerNameRequired", value: null };
-        headers.push({ name, value: row.value });
-      }
-
-      const service: JsonRecord = {
-        kind: "direct_response",
-        status,
-        headers,
-      };
-
-      if (values.bodyKind === "text") {
-        service.body = { text: values.bodyText };
-      }
-
-      if (values.bodyKind === "json") {
-        try {
-          service.body = { json: JSON.parse(values.bodyJson) as JsonValue };
-        } catch {
-          return { errorKey: "invalidJson", value: null };
-        }
-      }
-
-      return { errorKey: null, value: service };
-    }
+    case "direct_response":
+      if (!isHttpStatus(values.directStatus)) return "invalidHttpStatus";
+      return (
+        validateHeaders(values.headers) ??
+        (values.bodyKind === "json" && !isJson(values.bodyJson)
+          ? "invalidJson"
+          : null)
+      );
   }
+}
+
+function responseBody(values: FormValues): FormFields | null {
+  switch (values.bodyKind) {
+    case "none":
+      return null;
+    case "text":
+      return { text: values.bodyText };
+    case "json":
+      return { json: JSON.parse(values.bodyJson) as JsonValue };
+  }
+}
+
+function serviceSettings(values: FormValues): FormFields {
+  switch (values.kind) {
+    case "load_balancer":
+      return { upstream: values.upstream };
+    case "weighted":
+      return {
+        services: values.weightedServices.map(({ id, name, weight }) => ({
+          [identity]: id,
+          name,
+          weight: Number(weight),
+        })),
+      };
+    case "mirror":
+      return {
+        service: values.mirrorService,
+        mirrors: values.mirrors.map(({ id, service, percent }) => ({
+          [identity]: id,
+          service,
+          percent: Number(percent),
+        })),
+      };
+    case "failover":
+      return {
+        service: values.failoverService,
+        failovers: values.failovers.map((failover) => failover.service),
+        on_status: values.onStatus.map((row) => Number(row.status)),
+      };
+    case "direct_response":
+      return {
+        status: Number(values.directStatus),
+        headers: headersToFields(values.headers),
+        body: responseBody(values),
+      };
+  }
+}
+
+function formValuesToService(values: FormValues): FormFields {
+  return {
+    [identity]: values.kind,
+    kind: values.kind,
+    ...serviceSettings(values),
+  };
 }
 
 const ServiceForm: React.FC<Props> = (props) => {
@@ -474,11 +441,15 @@ const ServiceForm: React.FC<Props> = (props) => {
     () => serviceNames.filter((name) => name !== selectedName),
     [selectedName, serviceNames],
   );
-  const form = useObjectForm(props, serviceToFormValues, (values) =>
-    formValuesToService(values, {
-      serviceNames: availableServiceNames,
-      upstreamNames,
-    }),
+  const form = useObjectForm(
+    props,
+    serviceToFormValues,
+    (values) =>
+      validateService(values, {
+        serviceNames: availableServiceNames,
+        upstreamNames,
+      }),
+    formValuesToService,
   );
   const { values, setField, setValues } = form;
   const upstreamOptions = useMemo(
