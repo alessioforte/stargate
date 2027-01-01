@@ -430,11 +430,11 @@ async fn a_completion_naming_a_replaced_link_is_refused() {
     let suffix = ulid::Ulid::generate().to_string().to_lowercase();
     let email = format!("replaced-{suffix}@example.com");
     let request_id = suffix.clone();
-    let created = invitation(&service, &email, "old-hash", future(60), &request_id).await;
+    let created = invitation(&service, &email, "refused-old-hash", future(60), &request_id).await;
     service
         .resend_user_invitation(
             &created.id,
-            "new-hash",
+            "refused-new-hash",
             future(120),
             admin_context(&request_id),
         )
@@ -445,7 +445,7 @@ async fn a_completion_naming_a_replaced_link_is_refused() {
     let stale = service
         .complete_user_invitation(
             &created.id,
-            "old-hash",
+            "refused-old-hash",
             Profile::new(email.clone(), email.clone()),
             "password-hash",
             anonymous_context(&request_id),
@@ -469,7 +469,7 @@ async fn a_completion_naming_a_replaced_link_is_refused() {
     service
         .complete_user_invitation(
             &created.id,
-            "new-hash",
+            "refused-new-hash",
             Profile::new(email.clone(), email.clone()),
             "password-hash",
             anonymous_context(&request_id),
