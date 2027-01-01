@@ -1,11 +1,23 @@
 use crate::err::{ErrorCode, ErrorResponse};
-use store::Store;
+use store::{DeserializeValue, Store, StoreError};
 
 use super::types::{
     AuthenticatedUser, MfaVerificationMarker, OtpChallengeResponse, StoredOtpChallenge,
     VerifiedChallenge, VerifiedPendingLogin,
 };
 use super::util::{current_unix_time, mfa_verified_key, random_challenge_id, ttl_until};
+
+async fn read_challenge<T: DeserializeValue>(key: &str) -> Result<Option<T>, ErrorResponse> {
+    let store = crate::data::store::use_store();
+    match store.get(key).await {
+        Ok(value) => Ok(value),
+        Err(StoreError::DeserializationFailed(_)) => {
+            store.delete(key).await?;
+            Ok(None)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
 
 pub(crate) async fn verify_pending_login(
     key: &str,
@@ -16,7 +28,7 @@ pub(crate) async fn verify_pending_login(
     let store = crate::data::store::use_store();
 
     for _ in 0..3 {
-        let Some(current) = store.get::<super::types::PendingMfaLogin>(key).await? else {
+        let Some(current) = read_challenge::<super::types::PendingMfaLogin>(key).await? else {
             return Ok(VerifiedPendingLogin::Rejected(
                 ::otp::MessageOtpVerification::Expired,
             ));
@@ -77,7 +89,7 @@ pub(crate) async fn verify_stored_challenge(
     let store = crate::data::store::use_store();
 
     for _ in 0..3 {
-        let Some(current) = store.get::<StoredOtpChallenge>(key).await? else {
+        let Some(current) = read_challenge::<StoredOtpChallenge>(key).await? else {
             return Ok(VerifiedChallenge::Rejected(
                 ::otp::MessageOtpVerification::Expired,
             ));
@@ -313,5 +325,74 @@ mod tests {
             }
         }
         assert!(!crate::data::store::use_store().exists(&key).await.unwrap());
+    }
+}
+
+#[cfg(test)]
+mod format_tests {
+    use super::{verify_pending_login, verify_stored_challenge};
+    use crate::err::ErrorCode;
+    use crate::iam::otp::types::{
+        PendingMfaLogin, StoredOtpChallenge, VerifiedChallenge, VerifiedPendingLogin,
+    };
+    use crate::iam::otp::util::{
+        mfa_challenge_key, passwordless_email_key, pending_login_key, verification_error,
+    };
+    use ::otp::MessageOtpVerification;
+    use store::{Store, StoreError};
+
+    #[tokio::test]
+    #[cfg_attr(feature = "redis", ignore = "requires Redis 7.4+ on REDIS_URL")]
+    async fn unreadable_challenges_expire_and_are_deleted() {
+        #[cfg(feature = "redis")]
+        crate::data::store::init().await.unwrap();
+        let store = crate::data::store::use_store();
+
+        for value in [
+            serde_json::json!({"format": "unknown"}),
+            serde_json::json!([]),
+            serde_json::json!("unreadable challenge"),
+        ] {
+            let id = ulid::Ulid::generate().to_string();
+            let pending = pending_login_key(&id);
+            store.set(&pending, &value, Some(60)).await.unwrap();
+            assert!(matches!(
+                store.get::<PendingMfaLogin>(&pending).await,
+                Err(StoreError::DeserializationFailed(_))
+            ));
+            let VerifiedPendingLogin::Rejected(result) =
+                verify_pending_login(&pending, "123456", b"format-test-pepper", 1_700_000_000)
+                    .await
+                    .expect("unreadable login challenge expires")
+            else {
+                panic!("an unreadable login challenge verified");
+            };
+            assert_expired(result);
+            assert!(!store.exists(&pending).await.unwrap());
+
+            for key in [passwordless_email_key(&id), mfa_challenge_key(&id, &id)] {
+                store.set(&key, &value, Some(60)).await.unwrap();
+                assert!(matches!(
+                    store.get::<StoredOtpChallenge>(&key).await,
+                    Err(StoreError::DeserializationFailed(_))
+                ));
+                let VerifiedChallenge::Rejected(result) =
+                    verify_stored_challenge(&key, "123456", b"format-test-pepper", 1_700_000_000)
+                        .await
+                        .expect("unreadable OTP challenge expires")
+                else {
+                    panic!("an unreadable OTP challenge verified");
+                };
+                assert_expired(result);
+                assert!(!store.exists(&key).await.unwrap());
+            }
+        }
+    }
+
+    fn assert_expired(result: MessageOtpVerification) {
+        assert_eq!(result, MessageOtpVerification::Expired);
+        let error = verification_error(result);
+        assert_eq!(error.code, ErrorCode::OtpCodeInvalidOrExpired);
+        assert_eq!(error.status, http::StatusCode::UNAUTHORIZED);
     }
 }
