@@ -1,6 +1,7 @@
 use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::fmt;
 
 #[derive(sqlx::FromRow, Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,3 +81,16 @@ impl OAuthClient {
         self.jwks = jwks.map(sqlx::types::Json);
     }
 }
+
+/// An admin-key request tried to mutate an OAuth client whose stored or
+/// proposed attributes require a super-admin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OAuthClientSuperAdminRequired;
+
+impl fmt::Display for OAuthClientSuperAdminRequired {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("OAuth client mutation requires a super-admin")
+    }
+}
+
+impl std::error::Error for OAuthClientSuperAdminRequired {}

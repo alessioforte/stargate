@@ -1,9 +1,20 @@
 use serde_json::Value;
 use std::collections::HashSet;
 
-/// First-party clients (`attrs.first_party = true`) skip the consent step.
+fn bool_attr(attrs: &Value, name: &str) -> bool {
+    attrs.get(name).and_then(Value::as_bool) == Some(true)
+}
+
+/// First-party clients (`attrs.first_party = true`) skip the consent step and
+/// are trusted for account access.
 pub fn client_is_first_party(attrs: &Value) -> bool {
-    attrs.get("first_party").and_then(Value::as_bool) == Some(true)
+    bool_attr(attrs, "first_party")
+}
+
+/// Whether the client skips the consent page: `attrs.first_party` or
+/// `attrs.skip_consent`. Only the former grants any other trust.
+pub fn client_skips_consent(attrs: &Value) -> bool {
+    client_is_first_party(attrs) || bool_attr(attrs, "skip_consent")
 }
 
 pub fn consent_covers(
@@ -43,6 +54,27 @@ mod tests {
             &serde_json::json!({"first_party": "true"})
         ));
         assert!(!client_is_first_party(&serde_json::json!({})));
+    }
+
+    #[test]
+    fn skip_consent_and_first_party_both_skip_consent() {
+        assert!(client_skips_consent(
+            &serde_json::json!({"skip_consent": true})
+        ));
+        assert!(client_skips_consent(
+            &serde_json::json!({"first_party": true})
+        ));
+        assert!(client_skips_consent(&serde_json::json!({
+            "first_party": true,
+            "skip_consent": false
+        })));
+        assert!(!client_skips_consent(
+            &serde_json::json!({"skip_consent": "true"})
+        ));
+        assert!(!client_skips_consent(&serde_json::json!({})));
+        assert!(!client_is_first_party(
+            &serde_json::json!({"skip_consent": true})
+        ));
     }
 
     #[test]

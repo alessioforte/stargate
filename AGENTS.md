@@ -936,10 +936,11 @@ Provider login (one login UI, the hosted auth app):
 
 Consent (`src/api/oidc/consent.rs`, SPA `app/routes/consent.tsx`, JS only):
 
-- Non-first-party clients need an active `oauth_consents` row covering the requested
-  scopes/audience. Otherwise (or with `prompt=consent`) the request is re-parked with a
-  `ConsentStage` bound to the signed-in user and the browser goes to
-  `/auth/consent?interaction={id}`; `prompt=none` gets `consent_required`.
+- Clients without `attrs.first_party` or `attrs.skip_consent` need an active
+  `oauth_consents` row covering the requested scopes/audience. Otherwise (or with
+  `prompt=consent`) the request is re-parked with a `ConsentStage` bound to the
+  signed-in user and the browser goes to `/auth/consent?interaction={id}`;
+  `prompt=none` gets `consent_required`.
 - The page reads `GET /oauth/interactions/{id}` and posts `{ approve }` to
   `/oauth/interactions/{id}/consent` (session cookie; other users' ids are `404`).
   Approval upserts the consent (scopes merged), marks the stage approved, and returns
@@ -947,8 +948,8 @@ Consent (`src/api/oidc/consent.rs`, SPA `app/routes/consent.tsx`, JS only):
 - A resumed stage skips the login checks for the same user only (they passed before
   parking) and satisfies `prompt=consent` once approved.
 - `GET /account/consents` / `DELETE /account/consents/{client_id}` let users list and
-  revoke. The refresh grant re-checks consent for non-first-party clients and drops the
-  family when it is gone; issued access tokens live until expiry.
+  revoke. The refresh grant re-checks consent for clients that do not skip it and drops
+  the family when it is gone; issued access tokens live until expiry.
 - Writes take the user's `TrustedAuditContext` (actor `user`, application scope; the
   service rejects other users) and emit `oauth_consent.granted` / `.updated` / `.revoked`.
 
@@ -1077,9 +1078,11 @@ Client notes:
   cached 5 min and refetched on an unknown key at most every 10s (`iam/oidc/client_jwks.rs`).
 - Confidential clients require PKCE unless `attrs.require_pkce = false`; a code
   issued without a challenge rejects a `code_verifier` (downgrade protection).
-- First-party clients skip consent with `attrs.first_party` (the only accepted name;
-  client attrs use snake_case). The consent page shows `logo_uri` / `client_uri` / `policy_uri` /
-  `tos_uri` attrs when they are HTTP(S) URLs.
+- Clients skip consent with `attrs.skip_consent` (consent page only) or
+  `attrs.first_party` (also trusted for the admin OAuth grant and `/account/profile`);
+  both accept only the boolean `true`; client attrs use snake_case. The consent page
+  shows `logo_uri` / `client_uri` / `policy_uri` / `tos_uri` attrs when they are HTTP(S)
+  URLs.
 - Privileged token operations: `oauth:introspect` / `oauth:revoke` scopes or
   `attrs.can_introspect` / `attrs.can_revoke`.
 - The session cookie is `SameSite=Lax` so `/oauth/authorize` sees sessions on
@@ -1653,8 +1656,9 @@ of `docs/audit-events.md`.
   memberships, sessions and owned API keys require a super-admin principal.
   Updating/deleting an organization containing a super-admin is protected too,
   because policies, memberships and sessions would affect that account.
-  First-party OAuth clients (trusted for admin access) can only be created or
-  mutated by super-admins, including changes to `attrs.first_party`.
+  OAuth clients with `attrs.first_party` (trusted for admin access) or
+  `attrs.skip_consent` (consent page only) can only be created or mutated by
+  super-admins, including adding or removing those attrs.
   Super-admins keep self/other-super-admin edits; deleting a super-admin remains
   forbidden to everyone. User API keys authenticate gateway API-key subjects,
   never an admin user, even when owned by a super-admin. Guide: `docs/admin-keys.md`.
