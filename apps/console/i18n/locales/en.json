@@ -487,7 +487,7 @@
   "scope": "Scope",
   "onMissing": "On missing",
   "allowEncodedSlashes": "Allow encoded slashes",
-  "allowEncodedSlashesDescription": "Keep %2F encoded in the path sent to the upstream.",
+  "allowEncodedSlashesDescription": "Keep %2F encoded in the path sent to the upstream. Enable it only on a router for specific paths whose identifiers contain encoded slashes: /reports%2Fx does not match the prefix /reports, so on a general router it does not get the policies of the /reports router.",
   "responseMode": "Response lifetime",
   "routerRequestTimeout": "Request timeout",
   "routerUploadIdleTimeout": "Upload idle timeout",

@@ -487,7 +487,7 @@
   "scope": "Ambito",
   "onMissing": "Se mancante",
   "allowEncodedSlashes": "Consenti barre codificate",
-  "allowEncodedSlashesDescription": "Mantieni %2F nel percorso inviato al servizio a monte.",
+  "allowEncodedSlashesDescription": "Mantieni %2F nel percorso inviato al servizio a monte. Attiva l'opzione solo su un router per percorsi specifici i cui identificatori contengono barre codificate: /reports%2Fx non corrisponde al prefisso /reports, quindi su un router generico non riceve le policy del router /reports.",
   "responseMode": "Durata della risposta",
   "routerRequestTimeout": "Timeout della richiesta",
   "routerUploadIdleTimeout": "Timeout di inattività del caricamento",
