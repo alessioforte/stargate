@@ -52,6 +52,7 @@
   "sendCode": "Send Code",
   "verify": "Verify",
   "verificationCode": "Verification Code",
+  "loginMfaCodeSent": "We sent a code to your account’s email address.",
   "rememberMe": "Remember Me",
   "backToLogin": "Back to Login",
   "error": "Error",
