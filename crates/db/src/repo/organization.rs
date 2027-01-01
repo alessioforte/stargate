@@ -1,7 +1,10 @@
-use super::USER;
+use super::{USER, USER_SEARCH_COLUMNS, listing};
 use crate::Timestamp;
+use crate::backend::Db;
 use crate::ent::{OrgMember, OrgMembership, Organization};
 use anyhow::Result;
+use sqlx::QueryBuilder;
+
 pub const ORGANIZATION: &str = "organizations";
 pub const USER_ORGANIZATION: &str = "user_organizations";
 
@@ -18,6 +21,21 @@ impl Default for OrganizationRepository {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Select `projection` over the members of one organization, searched like the
+/// users listing. The page and its total share this selection.
+fn members(projection: &'static str, org_id: &str, query: Option<&str>) -> QueryBuilder<Db> {
+    let mut sql = QueryBuilder::new("SELECT ");
+    sql.push(projection)
+        .push(" FROM ")
+        .push(USER)
+        .push(" e INNER JOIN ")
+        .push(USER_ORGANIZATION)
+        .push(" uo ON e.id = uo.user_id WHERE uo.org_id = ")
+        .push_bind(org_id.to_owned());
+    listing::text_filter(&mut sql, USER, USER_SEARCH_COLUMNS, query);
+    sql
 }
 
 impl OrganizationRepository {
@@ -222,45 +240,27 @@ impl OrganizationRepository {
         &self,
         ex: E,
         org_id: &str,
+        query: Option<&str>,
         limit: i64,
         offset: i64,
     ) -> Result<Vec<OrgMember>>
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let rows = sqlx::query_as::<_, OrgMember>(sqlx::AssertSqlSafe(format!(
-            "SELECT u.*, uo.role, uo.created_at AS member_since FROM {users} u
-                INNER JOIN {tbl} uo ON u.id = uo.user_id
-                WHERE uo.org_id = $1
-                ORDER BY u.created_at DESC, u.id DESC LIMIT $2 OFFSET $3",
-            users = USER,
-            tbl = USER_ORGANIZATION
-        )))
-        .bind(org_id)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(ex)
-        .await?;
+        let mut sql = members("e.*, uo.role, uo.created_at AS member_since", org_id, query);
+        listing::finish(&mut sql, "id", limit);
+        sql.push(" OFFSET ").push_bind(offset);
 
-        Ok(rows)
+        Ok(sql.build_query_as::<OrgMember>().fetch_all(ex).await?)
     }
 
-    pub async fn count_users<'c, E>(&self, ex: E, org_id: &str) -> Result<i64>
+    pub async fn count_users<'c, E>(&self, ex: E, org_id: &str, query: Option<&str>) -> Result<i64>
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let row: (i64,) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT COUNT(*) FROM {users} u
-                INNER JOIN {tbl} uo ON u.id = uo.user_id
-                WHERE uo.org_id = $1",
-            users = USER,
-            tbl = USER_ORGANIZATION
-        )))
-        .bind(org_id)
-        .fetch_one(ex)
-        .await?;
+        let mut sql = members("COUNT(*)", org_id, query);
 
-        Ok(row.0)
+        Ok(sql.build_query_scalar().fetch_one(ex).await?)
     }
 
     pub async fn get_orgs_by_user<'c, E>(&self, ex: E, user_id: &str) -> Result<Vec<OrgMembership>>
@@ -345,8 +345,8 @@ impl OrganizationRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let mut sql = super::listing::search("organizations", "id", &["name", "description"], page);
-        super::listing::finish(&mut sql, "id", page.limit);
+        let mut sql = listing::search("organizations", "id", &["name", "description"], page);
+        listing::finish(&mut sql, "id", page.limit);
         Ok(sql.build_query_as::<Organization>().fetch_all(ex).await?)
     }
 }

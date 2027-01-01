@@ -1,3 +1,4 @@
+use super::InvitationStatus;
 use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +21,13 @@ pub struct SearchPage<'a> {
 #[derive(Default)]
 pub struct UserFilter<'a> {
     pub organization_id: Option<&'a str>,
+}
+
+/// Narrows an invitation listing to one organization and one derived status.
+#[derive(Default)]
+pub struct InvitationFilter<'a> {
+    pub organization_id: Option<&'a str>,
+    pub status: Option<InvitationStatus>,
 }
 
 #[derive(Clone, Copy)]

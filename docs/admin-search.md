@@ -53,14 +53,46 @@ Queries shorter than three Unicode characters cannot use
 trigrams and may scan rows on either backend. Search indexes add storage and write work;
 they do not cache authorization or identity state.
 
-The separate membership, admin-key and outbox listings retain their own
-pagination contracts. Session listings use their own cursor contract.
+The separate admin-key and outbox listings retain their own pagination
+contracts. Session listings use their own cursor contract.
+
+## Organization members
+
+`GET /admin/users/organizations/{org_id}` lists the members of one
+organization with their `role` and `memberSince`. It keeps page numbers:
+`limit` (default 20, maximum 100) and `offset`, with a `total` in the response.
+`q` follows the rules of `GET /admin/users`: a literal substring of email,
+given name, family name or nickname; a whitespace-only query keeps every
+member; a NUL character returns `400 request.invalid` with `params.field` set
+to `q`. `total` counts the members that match `q`. This route ignores unknown
+query parameters.
+
+```http
+GET /admin/users/organizations/01JZ0000000000000000000001?q=ada&limit=20&offset=0
+```
+
+## Invitations
+
+`GET /admin/users/invitations` uses the cursor pagination above. `q` matches a
+fragment of the invited address, `status` is `pending` or `expired`, and
+`organizationId` keeps the invitations to one organization. All of them
+combine with each other and with the cursor:
+
+```http
+GET /admin/users/invitations?organizationId=01JZ0000000000000000000001&status=pending&q=ada
+```
+
+An index on organization, creation time and ID serves these pages, so reading
+one organization does not scan the invitations of the others. To resend or
+revoke an invitation only when it belongs to an organization, see
+[the multi-org guide](multi-org-guide.md#invitations-of-one-organization).
 
 ## ID filters
 
 | GET endpoint | Optional ID filters |
 |:--|:--|
 | `/admin/users` | `organizationId` |
+| `/admin/users/invitations` | `organizationId` |
 | `/admin/api-keys` | `userId`, `serviceAccountId` |
 | `/admin/outbox-events` | `eventId`, `operationId` |
 | `/admin/sessions` | `userId`, `organizationId`, `clientId` |

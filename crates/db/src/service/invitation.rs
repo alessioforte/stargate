@@ -58,6 +58,20 @@ impl Service {
         Ok(())
     }
 
+    /// Lock an invitation for a change. With `organization_id`, an invitation
+    /// of another organization, or of none, reads as missing.
+    async fn lock_invitation(
+        &self,
+        tx: &mut crate::backend::Tx<'_>,
+        id: &str,
+        organization_id: Option<&str>,
+    ) -> Result<Option<UserInvitation>> {
+        let invitation = self.invitation.get_by_id_for_update(tx, id).await?;
+        Ok(invitation.filter(|invitation| {
+            organization_id.is_none() || invitation.organization_id.as_deref() == organization_id
+        }))
+    }
+
     /// Insert an invitation and its `user_invitation.created` event in one
     /// transaction. An expired invitation for the same address is replaced.
     pub async fn create_user_invitation(
@@ -115,17 +129,19 @@ impl Service {
     }
 
     /// Replace the link token and renew both deadlines. The previous link
-    /// stops working because only the new hash is stored.
+    /// stops working because only the new hash is stored. `organization_id`
+    /// limits the change to that organization's invitations.
     pub async fn resend_user_invitation(
         &self,
         id: &str,
+        organization_id: Option<&str>,
         token_hash: &str,
         expires_at: Timestamp,
         context: TrustedAuditContext,
     ) -> Result<Option<UserInvitation>> {
         ensure_admin_control_plane(&context)?;
         let mut tx = self.pool.begin().await?;
-        let Some(before) = self.invitation.get_by_id_for_update(&mut tx, id).await? else {
+        let Some(before) = self.lock_invitation(&mut tx, id, organization_id).await? else {
             return Ok(None);
         };
         let sent_at = Timestamp::now();
@@ -150,15 +166,17 @@ impl Service {
         Ok(Some(record))
     }
 
-    /// Delete an invitation and record its removal.
+    /// Delete an invitation and record its removal. `organization_id` limits
+    /// the change to that organization's invitations.
     pub async fn revoke_user_invitation(
         &self,
         id: &str,
+        organization_id: Option<&str>,
         context: TrustedAuditContext,
     ) -> Result<bool> {
         ensure_admin_control_plane(&context)?;
         let mut tx = self.pool.begin().await?;
-        let Some(before) = self.invitation.get_by_id_for_update(&mut tx, id).await? else {
+        let Some(before) = self.lock_invitation(&mut tx, id, organization_id).await? else {
             return Ok(false);
         };
         self.invitation.delete(&mut tx, id).await?;
@@ -354,9 +372,9 @@ impl Service {
     pub async fn page_user_invitations(
         &self,
         page: &crate::ent::SearchPage<'_>,
-        status: Option<InvitationStatus>,
+        filter: &crate::ent::InvitationFilter<'_>,
     ) -> Result<Vec<UserInvitation>> {
-        self.invitation.page(&self.pool, page, status).await
+        self.invitation.page(&self.pool, page, filter).await
     }
 
     pub async fn get_user_invitation(&self, id: &str) -> Result<Option<UserInvitation>> {

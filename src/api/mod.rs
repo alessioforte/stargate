@@ -108,6 +108,8 @@ pub(super) struct IdentityApiDoc;
         crate::api::admin::users::get_user_invitations,
         crate::api::admin::users::resend_user_invitation,
         crate::api::admin::users::revoke_user_invitation,
+        crate::api::admin::users::resend_organization_invitation,
+        crate::api::admin::users::revoke_organization_invitation,
         crate::api::admin::users::update_user,
         crate::api::admin::users::patch_user,
         crate::api::admin::users::update_user_attrs,
@@ -442,6 +444,18 @@ mod tests {
         assert!(json["paths"]["/admin/users/{id}/organizations"].is_object());
         assert!(json["paths"]["/admin/users/{id}/organizations/{org_id}"].is_object());
         assert!(json["paths"]["/admin/users/organizations/{org_id}"].is_object());
+        for (method, path) in [
+            (
+                "delete",
+                "/admin/users/organizations/{org_id}/invitations/{id}",
+            ),
+            (
+                "post",
+                "/admin/users/organizations/{org_id}/invitations/{id}/resend",
+            ),
+        ] {
+            assert!(json["paths"][path][method].is_object(), "{method} {path}");
+        }
         assert!(json["paths"]["/admin/organizations"].is_object());
         assert!(json["paths"]["/admin/organizations/{id}"].is_object());
         assert!(json["paths"]["/admin/outbox-events"].is_object());

@@ -610,6 +610,7 @@ mod tests {
             let new_link = link_token::generate();
             crate::data::db::resend_user_invitation(
                 &invitation.id,
+                None,
                 &link_token::hash(&new_link),
                 future(),
                 admin_context(),

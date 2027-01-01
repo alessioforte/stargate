@@ -1,7 +1,7 @@
 use super::*;
 use crate::ent::{
-    InvitationCompletionError, ListCursor, NewUserInvitation, OutboxEventFilter, SearchPage,
-    TrustedAdminActor, TrustedAuditRequest,
+    InvitationCompletionError, InvitationFilter, InvitationStatus, ListCursor, NewUserInvitation,
+    OutboxEventFilter, SearchPage, TrustedAdminActor, TrustedAuditRequest,
 };
 use serde_json::Value;
 
@@ -158,6 +158,7 @@ async fn resending_rotates_the_token_and_extends_both_deadlines() {
     let renewed = service
         .resend_user_invitation(
             &created.id,
+            None,
             "new-hash",
             future(7 * 24 * 60),
             admin_context(&request_id),
@@ -213,7 +214,7 @@ async fn revoking_removes_the_row_and_records_its_event() {
 
     assert!(
         service
-            .revoke_user_invitation(&created.id, admin_context(&request_id))
+            .revoke_user_invitation(&created.id, None, admin_context(&request_id))
             .await
             .unwrap()
     );
@@ -226,7 +227,7 @@ async fn revoking_removes_the_row_and_records_its_event() {
     );
     assert!(
         !service
-            .revoke_user_invitation(&created.id, admin_context(&request_id))
+            .revoke_user_invitation(&created.id, None, admin_context(&request_id))
             .await
             .unwrap(),
         "an unknown invitation cannot be revoked twice"
@@ -430,10 +431,18 @@ async fn a_completion_naming_a_replaced_link_is_refused() {
     let suffix = ulid::Ulid::generate().to_string().to_lowercase();
     let email = format!("replaced-{suffix}@example.com");
     let request_id = suffix.clone();
-    let created = invitation(&service, &email, "refused-old-hash", future(60), &request_id).await;
+    let created = invitation(
+        &service,
+        &email,
+        "refused-old-hash",
+        future(60),
+        &request_id,
+    )
+    .await;
     service
         .resend_user_invitation(
             &created.id,
+            None,
             "refused-new-hash",
             future(120),
             admin_context(&request_id),
@@ -563,7 +572,13 @@ async fn the_page_filters_the_derived_status_and_keysets_by_creation() {
         limit: 10,
     };
     let pending = service
-        .page_user_invitations(&search, Some(InvitationStatus::Pending))
+        .page_user_invitations(
+            &search,
+            &InvitationFilter {
+                status: Some(InvitationStatus::Pending),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
     assert_eq!(pending.len(), 2);
@@ -573,7 +588,13 @@ async fn the_page_filters_the_derived_status_and_keysets_by_creation() {
             .all(|row| row.status(Timestamp::now()) == InvitationStatus::Pending)
     );
     let expired = service
-        .page_user_invitations(&search, Some(InvitationStatus::Expired))
+        .page_user_invitations(
+            &search,
+            &InvitationFilter {
+                status: Some(InvitationStatus::Expired),
+                ..Default::default()
+            },
+        )
         .await
         .unwrap();
     assert_eq!(expired.len(), 1);
@@ -586,7 +607,7 @@ async fn the_page_filters_the_derived_status_and_keysets_by_creation() {
                 before: None,
                 limit: 2,
             },
-            None,
+            &InvitationFilter::default(),
         )
         .await
         .unwrap();
@@ -602,7 +623,7 @@ async fn the_page_filters_the_derived_status_and_keysets_by_creation() {
                 }),
                 limit: 2,
             },
-            None,
+            &InvitationFilter::default(),
         )
         .await
         .unwrap();
@@ -620,4 +641,291 @@ async fn the_page_filters_the_derived_status_and_keysets_by_creation() {
     ];
     expected.sort();
     assert_eq!(emails, expected);
+}
+
+/// Create an invitation to an organization, or to none.
+async fn organization_invitation(
+    service: &Service,
+    email: &str,
+    organization: Option<&Organization>,
+    expires_at: Timestamp,
+    request_id: &str,
+) -> UserInvitation {
+    service
+        .create_user_invitation(
+            NewUserInvitation {
+                email: email.to_string(),
+                token_hash: format!("hash-{email}"),
+                locale: "en".to_string(),
+                given_name: None,
+                family_name: None,
+                nickname: None,
+                picture: None,
+                phone_number: None,
+                attrs: serde_json::json!({}),
+                organization_id: organization.map(|organization| organization.id.clone()),
+                role: organization.map(|_| "member".to_string()),
+                client_id: None,
+                target_link_uri: None,
+                expires_at,
+            },
+            admin_context(request_id),
+        )
+        .await
+        .expect("create invitation")
+}
+
+async fn organization(service: &Service, name: &str, request_id: &str) -> Organization {
+    service
+        .create_organization(name, None, None, admin_context(request_id))
+        .await
+        .expect("create organization")
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn the_organization_filter_combines_with_search_status_and_cursor() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let own = organization(&service, &format!("own-{suffix}"), &suffix).await;
+    let other = organization(&service, &format!("other-{suffix}"), &suffix).await;
+
+    // Every combination of organization, search term and status, three times.
+    let mut rows = Vec::new();
+    for index in 0..3 {
+        for (owner, organization) in [("own", Some(&own)), ("other", Some(&other)), ("none", None)]
+        {
+            for term in ["needle", "plain"] {
+                for (status, expires_at) in [("pending", future(60)), ("expired", past(1))] {
+                    let email = format!("{term}-{status}-{owner}-{index}-{suffix}@example.com");
+                    rows.push(
+                        organization_invitation(
+                            &service,
+                            &email,
+                            organization,
+                            expires_at,
+                            &suffix,
+                        )
+                        .await,
+                    );
+                }
+            }
+        }
+    }
+    // One creation time for all of them: only the ID keeps the pages apart.
+    sqlx::query("UPDATE user_invitations SET created_at = $1 WHERE email LIKE $2")
+        .bind(past(30))
+        .bind(format!("%{suffix}@example.com"))
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    rows.sort_by(|left, right| right.id.cmp(&left.id));
+
+    for query in [None, Some("needle")] {
+        for status in [
+            None,
+            Some(InvitationStatus::Pending),
+            Some(InvitationStatus::Expired),
+        ] {
+            let expected: Vec<&str> = rows
+                .iter()
+                .filter(|row| row.organization_id.as_deref() == Some(own.id.as_str()))
+                .filter(|row| query.is_none_or(|query| row.email.contains(query)))
+                .filter(|row| status.is_none_or(|status| row.status(Timestamp::now()) == status))
+                .map(|row| row.id.as_str())
+                .collect();
+            let filter = InvitationFilter {
+                organization_id: Some(&own.id),
+                status,
+            };
+
+            let mut walked = Vec::new();
+            let mut before = None;
+            loop {
+                let page = service
+                    .page_user_invitations(
+                        &SearchPage {
+                            query,
+                            before: before.as_ref(),
+                            limit: 2,
+                        },
+                        &filter,
+                    )
+                    .await
+                    .unwrap();
+                let Some(last) = page.last() else { break };
+                before = Some(ListCursor {
+                    created_at: last.created_at,
+                    id: last.id.clone(),
+                });
+                walked.extend(page.into_iter().map(|row| row.id));
+                assert!(
+                    walked.len() <= expected.len(),
+                    "the cursor repeated a row for {query:?} {status:?}"
+                );
+            }
+            assert_eq!(walked, expected, "{query:?} {status:?}");
+        }
+    }
+
+    let unknown = service
+        .page_user_invitations(
+            &SearchPage {
+                limit: 10,
+                ..Default::default()
+            },
+            &InvitationFilter {
+                organization_id: Some(&format!("missing-{suffix}")),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(unknown.is_empty());
+}
+
+#[tokio::test]
+#[cfg_attr(
+    feature = "postgres",
+    ignore = "requires a disposable PostgreSQL database"
+)]
+async fn a_change_scoped_to_an_organization_reaches_only_its_invitations() {
+    let service = database().await;
+    let suffix = ulid::Ulid::generate().to_string().to_lowercase();
+    let own = organization(&service, &format!("own-{suffix}"), &suffix).await;
+    let other = organization(&service, &format!("other-{suffix}"), &suffix).await;
+    let missing = format!("missing-{suffix}");
+    let invited = organization_invitation(
+        &service,
+        &format!("own-{suffix}@example.com"),
+        Some(&own),
+        future(60),
+        &suffix,
+    )
+    .await;
+    let unaffiliated = organization_invitation(
+        &service,
+        &format!("none-{suffix}@example.com"),
+        None,
+        future(60),
+        &suffix,
+    )
+    .await;
+    let recorded = events(&service, &suffix).await.len();
+
+    for (invitation, organization_id) in [
+        (&invited, other.id.as_str()),
+        (&invited, missing.as_str()),
+        (&unaffiliated, own.id.as_str()),
+    ] {
+        let resent = service
+            .resend_user_invitation(
+                &invitation.id,
+                Some(organization_id),
+                &format!("replaced-{suffix}"),
+                future(120),
+                admin_context(&suffix),
+            )
+            .await
+            .unwrap();
+        assert!(resent.is_none());
+        let revoked = service
+            .revoke_user_invitation(
+                &invitation.id,
+                Some(organization_id),
+                admin_context(&suffix),
+            )
+            .await
+            .unwrap();
+        assert!(!revoked);
+
+        let stored = service
+            .get_user_invitation(&invitation.id)
+            .await
+            .unwrap()
+            .expect("the invitation stays");
+        assert_eq!(stored.token_hash, invitation.token_hash);
+        assert_eq!(stored.sent_at, invitation.sent_at);
+        assert_eq!(stored.expires_at, invitation.expires_at);
+    }
+    assert_eq!(events(&service, &suffix).await.len(), recorded);
+
+    let resent = service
+        .resend_user_invitation(
+            &invited.id,
+            Some(&own.id),
+            &format!("replaced-{suffix}"),
+            future(120),
+            admin_context(&suffix),
+        )
+        .await
+        .unwrap()
+        .expect("the organization owns this invitation");
+    assert_eq!(resent.token_hash, format!("replaced-{suffix}"));
+    assert!(
+        service
+            .revoke_user_invitation(&invited.id, Some(&own.id), admin_context(&suffix))
+            .await
+            .unwrap()
+    );
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn sqlite_organization_invitations_read_their_index_in_order() {
+    let service = database().await;
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN SELECT * FROM user_invitations WHERE organization_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 20",
+    )
+    .bind("organization")
+    .bind(Timestamp::now())
+    .bind("position")
+    .fetch_all(&service.pool)
+    .await
+    .unwrap();
+    assert!(
+        plan.iter()
+            .any(|row| row.3.contains("user_invitations_organization_page")),
+        "{plan:?}"
+    );
+    assert!(
+        !plan.iter().any(|row| row.3.contains("TEMP B-TREE")),
+        "{plan:?}"
+    );
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL database"]
+async fn postgres_organization_invitations_read_their_index_in_order() {
+    let service = database().await;
+    let mut tx = service.pool.begin().await.unwrap();
+    // Tiny fixtures favor scans. This checks index eligibility, without
+    // pretending that a forced plan is a latency measurement.
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SET LOCAL enable_sort = off")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let plan: Vec<(String,)> = sqlx::query_as(
+        "EXPLAIN SELECT * FROM user_invitations WHERE organization_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 20",
+    )
+    .bind("organization")
+    .bind(Timestamp::now())
+    .bind("position")
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert!(
+        plan.iter()
+            .any(|row| row.0.contains("user_invitations_organization_page")),
+        "{plan:?}"
+    );
+    assert!(!plan.iter().any(|row| row.0.contains("Sort")), "{plan:?}");
 }
