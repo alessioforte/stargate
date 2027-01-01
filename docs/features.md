@@ -117,6 +117,14 @@ cannot start, the callback redirects to the login page with
 `error=too_many_attempts` for a rate limit or `error=server_error` for a
 server failure.
 
+The code page tells users to check their account's email, without displaying the
+address, for password, Google and GitHub sign-in alike. Expired challenges,
+including stored challenges whose format the running version cannot read, are
+removed and answer `401 otp.code_invalid_or_expired`. The page offers a return
+to login while keeping `return_to`, so a new sign-in resumes the original app.
+Store outages still answer `503 auth.state_unavailable` and can be retried after
+recovery.
+
 The second factor is an email code. For a Google account with a Gmail
 address, whoever controls the Google account also has access to that inbox.
 

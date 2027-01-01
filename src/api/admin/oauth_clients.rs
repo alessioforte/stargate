@@ -630,21 +630,36 @@ fn apply_input(
 }
 
 async fn load_client(client_id: &str) -> Result<OAuthClient, ErrorResponse> {
-    crate::data::db::get_oauth_client_by_client_id(client_id)
+    let client = crate::data::db::get_oauth_client_by_client_id(client_id)
         .await
         .map_err(ErrorResponse::internal)?
         .ok_or_else(|| {
             ErrorResponse::new(ErrorCode::OAuthClientNotFound).with_param("clientId", client_id)
-        })
+        })?;
+    #[cfg(all(test, feature = "sqlite", feature = "memory"))]
+    test_support::after_load().await;
+    Ok(client)
 }
 
-// First-party clients are trusted by the admin OAuth grant. A machine key
-// must neither redirect that login flow nor turn another client into one.
+fn oauth_client_error(error: anyhow::Error) -> ErrorResponse {
+    if error
+        .downcast_ref::<db::ent::OAuthClientSuperAdminRequired>()
+        .is_some()
+    {
+        ErrorResponse::new(ErrorCode::AuthInsufficientPermissions)
+    } else {
+        ErrorResponse::internal(error)
+    }
+}
+
+// First-party clients are trusted by the admin OAuth grant, and skip-consent
+// clients receive codes without the consent page. A machine key must neither
+// redirect those login flows nor grant either option to another client.
 fn require_client_mutation(
     authorization: &authorization::AdminAuthorization,
     attrs: &Value,
 ) -> Result<(), ErrorResponse> {
-    if oidc::consent::client_is_first_party(attrs) {
+    if oidc::consent::client_skips_consent(attrs) {
         authorization.require_super_admin()?;
     }
     Ok(())
@@ -761,7 +776,7 @@ pub async fn create_oauth_client(mut req: Request) -> Result<Response, ErrorResp
 
     let client = crate::data::db::create_oauth_client(client, ctx)
         .await
-        .map_err(ErrorResponse::internal)?;
+        .map_err(oauth_client_error)?;
     crate::iam::oidc::client_cache::invalidate(&client.client_id);
     let response = CreateOAuthClientResponse {
         client: OAuthClientSchema::from(client),
@@ -803,7 +818,7 @@ pub async fn update_oauth_client(mut req: Request) -> Result<Response, ErrorResp
 
     let updated = crate::data::db::update_oauth_client(existing, ctx)
         .await
-        .map_err(ErrorResponse::internal)?;
+        .map_err(oauth_client_error)?;
     crate::iam::oidc::client_cache::invalidate(&client_id);
 
     Ok(Json(OAuthClientSchema::from(updated)).into_response())
@@ -841,7 +856,7 @@ pub async fn patch_oauth_client(mut req: Request) -> Result<Response, ErrorRespo
 
     let updated = crate::data::db::update_oauth_client(existing, ctx)
         .await
-        .map_err(ErrorResponse::internal)?;
+        .map_err(oauth_client_error)?;
     crate::iam::oidc::client_cache::invalidate(&client_id);
 
     Ok(Json(OAuthClientSchema::from(updated)).into_response())
@@ -870,7 +885,7 @@ pub async fn disable_oauth_client(mut req: Request) -> Result<Response, ErrorRes
     require_client_mutation(authorization::get(&req)?, &client.attrs)?;
     let updated = crate::data::db::set_oauth_client_enabled(&client_id, false, ctx)
         .await
-        .map_err(ErrorResponse::internal)?;
+        .map_err(oauth_client_error)?;
     crate::iam::oidc::client_cache::invalidate(&client_id);
     Ok(Json(OAuthClientSchema::from(updated)).into_response())
 }
@@ -898,7 +913,7 @@ pub async fn enable_oauth_client(mut req: Request) -> Result<Response, ErrorResp
     require_client_mutation(authorization::get(&req)?, &client.attrs)?;
     let updated = crate::data::db::set_oauth_client_enabled(&client_id, true, ctx)
         .await
-        .map_err(ErrorResponse::internal)?;
+        .map_err(oauth_client_error)?;
     crate::iam::oidc::client_cache::invalidate(&client_id);
     Ok(Json(OAuthClientSchema::from(updated)).into_response())
 }
@@ -937,7 +952,7 @@ pub async fn rotate_oauth_client_secret(mut req: Request) -> Result<Response, Er
         ctx,
     )
     .await
-    .map_err(ErrorResponse::internal)?;
+    .map_err(oauth_client_error)?;
     crate::iam::oidc::client_cache::invalidate(&client_id);
 
     Ok(Json(RotateOAuthClientSecretResponse {
@@ -971,10 +986,60 @@ pub async fn delete_oauth_client(mut req: Request) -> Result<Response, ErrorResp
 
     crate::data::db::delete_oauth_client(&client_id, ctx)
         .await
-        .map_err(ErrorResponse::internal)?;
+        .map_err(oauth_client_error)?;
     crate::iam::oidc::client_cache::invalidate(&client_id);
 
     Ok(Json(MessageResponse::new(MessageCode::OAuthClientDeleted)).into_response())
+}
+
+#[cfg(all(test, feature = "sqlite", feature = "memory"))]
+pub(crate) mod test_support {
+    use std::future::Future;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    tokio::task_local! {
+        static AFTER_LOAD: Arc<Pause>;
+    }
+
+    /// Lets a test run a concurrent write after the handler reads the client
+    /// and before the service starts its transaction.
+    pub(crate) struct Pause {
+        reached: Notify,
+        resume: Notify,
+    }
+
+    impl Pause {
+        pub(crate) fn new() -> Arc<Self> {
+            Arc::new(Self {
+                reached: Notify::new(),
+                resume: Notify::new(),
+            })
+        }
+
+        async fn hit(&self) {
+            self.reached.notify_one();
+            self.resume.notified().await;
+        }
+
+        pub(crate) async fn wait(&self) {
+            self.reached.notified().await;
+        }
+
+        pub(crate) fn resume(&self) {
+            self.resume.notify_one();
+        }
+
+        pub(crate) async fn scope<T>(self: &Arc<Self>, work: impl Future<Output = T>) -> T {
+            AFTER_LOAD.scope(Arc::clone(self), work).await
+        }
+    }
+
+    pub(crate) async fn after_load() {
+        if let Ok(pause) = AFTER_LOAD.try_with(Arc::clone) {
+            pause.hit().await;
+        }
+    }
 }
 
 #[cfg(test)]

@@ -23,10 +23,10 @@ use crate::ent::{
     AuditScopeSelector, ConfigDocument, ConfigKind, ConfigRevision, ConfigSaveOutcome,
     ConfigSource, ConfigVersionSummary, Credential, CredentialHistory, CredentialType,
     InvitationCompletionError, InvitationStatus, NewOrganizationMembership, NewUserInvitation,
-    OAuthClient, OAuthConsent, OrgMember, OrgMembership, Organization,
-    OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount,
-    SuperAdmin, TrustedAuditContext, User, UserInvitation, ValidatedAuditEvent, canonical_email,
-    canonical_nickname, config_revision,
+    OAuthClient, OAuthClientSuperAdminRequired, OAuthConsent, OrgMember, OrgMembership,
+    Organization, OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile,
+    ServiceAccount, SuperAdmin, TrustedAuditContext, User, UserInvitation, ValidatedAuditEvent,
+    canonical_email, canonical_nickname, config_revision,
 };
 use crate::repo::ApiKeyAuditRecord;
 use anyhow::{Context, Result, bail, ensure};
@@ -509,6 +509,19 @@ fn ensure_admin_control_plane(context: &TrustedAuditContext) -> Result<()> {
             && matches!(context.boundary().scope(), AuditScopeSelector::ControlPlane),
         "admin producer requires an authenticated admin control-plane context"
     );
+    Ok(())
+}
+
+/// An admin key cannot mutate a client whose attrs require a super-admin.
+/// The provider supplies the predicate so the rule lives in one place.
+fn ensure_oauth_client_mutation_allowed(
+    context: &TrustedAuditContext,
+    attrs: &JsonValue,
+    requires_super_admin: for<'a> fn(&'a JsonValue) -> bool,
+) -> Result<()> {
+    if context.actor().actor_type() != "admin" && requires_super_admin(attrs) {
+        return Err(OAuthClientSuperAdminRequired.into());
+    }
     Ok(())
 }
 
@@ -1591,8 +1604,10 @@ impl DbStore for Service {
         &self,
         client: OAuthClient,
         context: TrustedAuditContext,
+        requires_super_admin: for<'a> fn(&'a JsonValue) -> bool,
     ) -> Result<OAuthClient> {
         ensure_admin_control_plane(&context)?;
+        ensure_oauth_client_mutation_allowed(&context, &client.attrs, requires_super_admin)?;
         let mut tx = self.pool.begin().await?;
         let client = self.oauth_client.create(&mut tx, client).await?;
         let event = build_outbox_event(
@@ -1624,14 +1639,17 @@ impl DbStore for Service {
         &self,
         client: OAuthClient,
         context: TrustedAuditContext,
+        requires_super_admin: for<'a> fn(&'a JsonValue) -> bool,
     ) -> Result<OAuthClient> {
         ensure_admin_control_plane(&context)?;
+        ensure_oauth_client_mutation_allowed(&context, &client.attrs, requires_super_admin)?;
         let mut tx = self.pool.begin().await?;
         let before = self
             .oauth_client
             .get_by_client_id_for_update(&mut tx, &client.client_id)
             .await?
             .context("OAuth client not found")?;
+        ensure_oauth_client_mutation_allowed(&context, &before.attrs, requires_super_admin)?;
         let client = self.oauth_client.update(&mut tx, client).await?;
         let changed_fields = oauth_client_changed_fields(&before, &client);
         let event = build_outbox_event(
@@ -1657,13 +1675,16 @@ impl DbStore for Service {
         client_id: &str,
         client_secret_hash: Option<&str>,
         context: TrustedAuditContext,
+        requires_super_admin: for<'a> fn(&'a JsonValue) -> bool,
     ) -> Result<OAuthClient> {
         ensure_admin_control_plane(&context)?;
         let mut tx = self.pool.begin().await?;
-        self.oauth_client
+        let before = self
+            .oauth_client
             .get_by_client_id_for_update(&mut tx, client_id)
             .await?
             .context("OAuth client not found")?;
+        ensure_oauth_client_mutation_allowed(&context, &before.attrs, requires_super_admin)?;
         let client = self
             .oauth_client
             .update_secret_hash(&mut tx, client_id, client_secret_hash)
@@ -1688,6 +1709,7 @@ impl DbStore for Service {
         client_id: &str,
         enabled: bool,
         context: TrustedAuditContext,
+        requires_super_admin: for<'a> fn(&'a JsonValue) -> bool,
     ) -> Result<OAuthClient> {
         ensure_admin_control_plane(&context)?;
         let mut tx = self.pool.begin().await?;
@@ -1696,6 +1718,7 @@ impl DbStore for Service {
             .get_by_client_id_for_update(&mut tx, client_id)
             .await?
             .context("OAuth client not found")?;
+        ensure_oauth_client_mutation_allowed(&context, &before.attrs, requires_super_admin)?;
         let client = self
             .oauth_client
             .set_enabled(&mut tx, client_id, enabled)
@@ -1724,6 +1747,7 @@ impl DbStore for Service {
         &self,
         client_id: &str,
         context: TrustedAuditContext,
+        requires_super_admin: for<'a> fn(&'a JsonValue) -> bool,
     ) -> Result<()> {
         ensure_admin_control_plane(&context)?;
         let mut tx = self.pool.begin().await?;
@@ -1732,6 +1756,7 @@ impl DbStore for Service {
             .get_by_client_id_for_update(&mut tx, client_id)
             .await?
             .context("OAuth client not found")?;
+        ensure_oauth_client_mutation_allowed(&context, &before.attrs, requires_super_admin)?;
         self.oauth_client
             .delete_by_client_id(&mut tx, client_id)
             .await?;
@@ -2632,6 +2657,12 @@ impl DbStore for Service {
             .get_membership(&self.pool, user_id, org_id)
             .await
     }
+}
+
+#[cfg(test)]
+fn oauth_client_requires_super_admin(attrs: &JsonValue) -> bool {
+    attrs.get("first_party").and_then(JsonValue::as_bool) == Some(true)
+        || attrs.get("skip_consent").and_then(JsonValue::as_bool) == Some(true)
 }
 
 // ── sqlite integration tests ────────────────────────────────────────────────
@@ -4226,6 +4257,7 @@ mod sqlite_tests {
         svc.create_oauth_client(
             console_bootstrap_client("https://wrong.example.com/callback"),
             trusted_ctx(),
+            oauth_client_requires_super_admin,
         )
         .await
         .expect("create incompatible client");
@@ -4315,6 +4347,7 @@ mod sqlite_tests {
             .create_oauth_client(
                 console_bootstrap_client("https://app.example.com/callback"),
                 trusted_ctx(),
+                oauth_client_requires_super_admin,
             )
             .await
             .expect("create client");
@@ -4432,6 +4465,7 @@ mod sqlite_tests {
             .create_oauth_client(
                 test_oauth_client(&client_id, Some(initial_hash)),
                 trusted_ctx(),
+                oauth_client_requires_super_admin,
             )
             .await
             .expect("create OAuth client");
@@ -4441,19 +4475,34 @@ mod sqlite_tests {
         changed.description = Some("OAUTH_UPDATED_DESCRIPTION_SECRET".to_string());
         changed.scopes = sqlx::types::Json(vec!["openid".to_string(), "profile".to_string()]);
         changed.attrs = serde_json::json!({ "secret": "OAUTH_UPDATED_ATTRS_SECRET" });
-        svc.update_oauth_client(changed, trusted_ctx())
+        svc.update_oauth_client(changed, trusted_ctx(), oauth_client_requires_super_admin)
             .await
             .expect("update OAuth client");
-        svc.set_oauth_client_enabled(&client_id, false, trusted_ctx())
-            .await
-            .expect("disable OAuth client");
-        svc.set_oauth_client_enabled(&client_id, true, trusted_ctx())
-            .await
-            .expect("enable OAuth client");
-        svc.update_oauth_client_secret_hash(&client_id, Some(rotated_hash), trusted_ctx())
-            .await
-            .expect("rotate OAuth client secret");
-        svc.delete_oauth_client(&client_id, trusted_ctx())
+        svc.set_oauth_client_enabled(
+            &client_id,
+            false,
+            trusted_ctx(),
+            oauth_client_requires_super_admin,
+        )
+        .await
+        .expect("disable OAuth client");
+        svc.set_oauth_client_enabled(
+            &client_id,
+            true,
+            trusted_ctx(),
+            oauth_client_requires_super_admin,
+        )
+        .await
+        .expect("enable OAuth client");
+        svc.update_oauth_client_secret_hash(
+            &client_id,
+            Some(rotated_hash),
+            trusted_ctx(),
+            oauth_client_requires_super_admin,
+        )
+        .await
+        .expect("rotate OAuth client secret");
+        svc.delete_oauth_client(&client_id, trusted_ctx(), oauth_client_requires_super_admin)
             .await
             .expect("delete OAuth client");
 
@@ -4794,6 +4843,7 @@ mod sqlite_tests {
             svc.create_oauth_client(
                 test_oauth_client(&client_id, Some("ROLLBACK_OAUTH_HASH_SECRET")),
                 invalid_context(),
+                oauth_client_requires_super_admin,
             )
             .await
             .expect_err("invalid OAuth event must roll back")
@@ -4887,6 +4937,7 @@ mod sqlite_tests {
         svc.create_oauth_client(
             test_oauth_client(&client_id, Some("A6_OAUTH_HASH_SECRET")),
             trusted_ctx(),
+            oauth_client_requires_super_admin,
         )
         .await
         .expect("create OAuth client");
@@ -5750,19 +5801,29 @@ mod tests {
             serde_json::json!({ "secret": "POSTGRES_OAUTH_ATTRS_SECRET" }),
         );
         client = svc
-            .create_oauth_client(client, context.clone())
+            .create_oauth_client(client, context.clone(), oauth_client_requires_super_admin)
             .await
             .expect("create OAuth client");
         client.name = "Postgres Audit Client Updated".to_string();
-        svc.update_oauth_client(client, context.clone())
+        svc.update_oauth_client(client, context.clone(), oauth_client_requires_super_admin)
             .await
             .expect("update OAuth client");
-        svc.set_oauth_client_enabled(&client_id, false, context.clone())
-            .await
-            .expect("disable OAuth client");
-        svc.update_oauth_client_secret_hash(&client_id, Some(&rotated_hash), context.clone())
-            .await
-            .expect("rotate OAuth secret");
+        svc.set_oauth_client_enabled(
+            &client_id,
+            false,
+            context.clone(),
+            oauth_client_requires_super_admin,
+        )
+        .await
+        .expect("disable OAuth client");
+        svc.update_oauth_client_secret_hash(
+            &client_id,
+            Some(&rotated_hash),
+            context.clone(),
+            oauth_client_requires_super_admin,
+        )
+        .await
+        .expect("rotate OAuth secret");
 
         let user = svc
             .create_user(
@@ -5926,7 +5987,11 @@ mod tests {
             serde_json::json!({}),
         );
 
-        assert!(svc.create_oauth_client(client, context).await.is_err());
+        assert!(
+            svc.create_oauth_client(client, context, oauth_client_requires_super_admin)
+                .await
+                .is_err()
+        );
         assert!(
             svc.get_oauth_client_by_client_id(&client_id)
                 .await

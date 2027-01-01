@@ -155,13 +155,30 @@ Important fields:
 - `audiences`: allowed resource audiences
 - `attrs`: optional client flags
 
-First-party clients skip consent (see "Consent" below) with:
+A client can skip the consent page (see "Consent" below) with either of two
+client attrs:
+
+```json
+{
+  "skip_consent": true
+}
+```
+
+or:
 
 ```json
 {
   "first_party": true
 }
 ```
+
+`skip_consent` removes only the consent page and grants no other privilege; use
+it for an app of the same organization that should send users straight back to
+its redirect URI. `first_party` also skips the consent page and additionally
+trusts the client's access tokens for the admin API (for super-admin users) and
+`/account/profile`; use it only for the Console or another app that must act on
+those endpoints. Both options require a super-admin to create, change, or
+remove them, and both take effect only when set to the boolean `true`.
 
 Confidential clients must send PKCE by default. OpenID Connect Core does not
 require it, so a confidential client can opt out (public clients cannot):
@@ -207,7 +224,7 @@ curl -X POST "$STARGATE/admin/oauth/clients" \
   }'
 ```
 
-OIDC first-party web client:
+OIDC web client that skips consent:
 
 ```bash
 curl -X POST "$STARGATE/admin/oauth/clients" \
@@ -222,7 +239,7 @@ curl -X POST "$STARGATE/admin/oauth/clients" \
     "redirectUris": ["https://app.example.com/oauth/callback"],
     "scopes": ["openid", "email", "profile", "offline_access"],
     "audiences": ["gateway"],
-    "attrs": { "first_party": true }
+    "attrs": { "skip_consent": true }
   }'
 ```
 
@@ -503,11 +520,12 @@ Scopes the client is not registered for are ignored. Unknown parameters
 
 ### Consent
 
-First-party clients (see client attrs) never ask for consent. For other
-clients, Stargate checks the user's stored consent: it must cover the
-requested scopes and audience. If it does not, or the request has
-`prompt=consent`, the request is parked again, bound to the signed-in user,
-and the browser goes to the hosted consent page:
+Clients with `attrs.skip_consent: true` or `attrs.first_party: true` never ask
+for consent and do not need a stored consent row, so their renewals keep
+working without one. For other clients, Stargate checks the user's stored
+consent: it must cover the requested scopes and audience. If it does not, or
+the request has `prompt=consent`, the request is parked again, bound to the
+signed-in user, and the browser goes to the hosted consent page:
 
 ```text
 /auth/consent?interaction=<id>
