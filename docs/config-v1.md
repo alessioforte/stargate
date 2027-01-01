@@ -112,6 +112,8 @@ while a restart or a successful activation is pending. Revision values are not m
 ## Changing and Backing Up Documents
 
 Use the Console for interactive edits or the admin API with the current revision.
+Its forms change only what you edit: a setting they do not show stays in the object,
+unless you change the type of a limit, service, middleware or policy.
 The Console reloads after a conflict and warns when capacity changes require a restart.
 For backups and declarative imports, use the database-backed CLI:
 

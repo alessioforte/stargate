@@ -10,13 +10,10 @@ import {
 } from "@mantine/core";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
-import { isRecord, type JsonRecord } from "./config-utils";
+import { isRecord } from "./config-utils";
+import { identity, type FormFields } from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
-import {
-  nameOptions,
-  type BuildResult,
-  type GatewayNamedFormProps,
-} from "./gateway-form-utils";
+import { nameOptions, type GatewayNamedFormProps } from "./gateway-form-utils";
 import {
   authStrategyOptions,
   envProfileOptions,
@@ -55,7 +52,7 @@ interface FormValues {
   onStoreError: OnStoreError;
 }
 
-interface BuildContext {
+interface ValidationContext {
   rateLimitNames: string[];
   quotaLimitNames: string[];
 }
@@ -114,95 +111,63 @@ function validateLimitReference(value: string, limitNames: string[]) {
   return null;
 }
 
-function formValuesToPolicy(
-  values: FormValues,
-  context: BuildContext,
-): BuildResult {
+function validatePolicy(values: FormValues, context: ValidationContext) {
   switch (values.kind) {
     case "auth":
-      if (values.authStrategies.length === 0) {
-        return { errorKey: "authStrategiesRequired", value: null };
-      }
-
-      if (values.authStrategies.includes("oauth") && !values.audience.trim()) {
-        return { errorKey: "audienceRequired", value: null };
-      }
-
-      return {
-        errorKey: null,
-        value: {
-          kind: "auth",
-          strategies: values.authStrategies,
-          ...(values.authStrategies.includes("oauth")
-            ? { audience: values.audience.trim() }
-            : {}),
-        },
-      };
-    case "access_control": {
-      const resource = values.resource.trim();
-      if (!resource) return { errorKey: "resourceRequired", value: null };
-
-      const policy: JsonRecord = {
-        kind: "access_control",
-        resource,
-      };
-      if (values.env !== "none") policy.env = values.env;
-
-      return {
-        errorKey: null,
-        value: policy,
-      };
-    }
-    case "rate_limit": {
-      const limit = values.rateLimit.trim();
-      const limitError = validateLimitReference(limit, context.rateLimitNames);
-      if (limitError) return { errorKey: limitError, value: null };
-
-      const policy: JsonRecord = {
-        kind: "rate_limit",
-        limit,
-      };
-      if (values.onStoreError !== "allow")
-        policy.on_store_error = values.onStoreError;
-      if (values.scope !== "subject") policy.scope = values.scope;
-      if (values.scope === "org" && values.onMissing !== "skip") {
-        policy.on_missing = values.onMissing;
-      }
-
-      return {
-        errorKey: null,
-        value: policy,
-      };
-    }
-    case "quota": {
-      const limit = values.quotaLimit.trim();
-      const limitError = validateLimitReference(limit, context.quotaLimitNames);
-      if (limitError) return { errorKey: limitError, value: null };
-
-      const policy: JsonRecord = {
-        kind: "quota",
-        limit,
-      };
-      if (values.onStoreError !== "allow")
-        policy.on_store_error = values.onStoreError;
-      if (values.scope !== "subject") policy.scope = values.scope;
-      if (values.scope === "org" && values.onMissing !== "skip") {
-        policy.on_missing = values.onMissing;
-      }
-
-      return {
-        errorKey: null,
-        value: policy,
-      };
-    }
+      if (values.authStrategies.length === 0) return "authStrategiesRequired";
+      return values.authStrategies.includes("oauth") && !values.audience.trim()
+        ? "audienceRequired"
+        : null;
+    case "access_control":
+      return values.resource.trim() ? null : "resourceRequired";
+    case "rate_limit":
+      return validateLimitReference(values.rateLimit, context.rateLimitNames);
+    case "quota":
+      return validateLimitReference(values.quotaLimit, context.quotaLimitNames);
   }
+}
+
+function policySettings(values: FormValues): FormFields {
+  switch (values.kind) {
+    case "auth":
+      return {
+        strategies: values.authStrategies,
+        audience: values.authStrategies.includes("oauth")
+          ? values.audience.trim()
+          : undefined,
+      };
+    case "access_control":
+      return {
+        resource: values.resource.trim(),
+        env: values.env === "none" ? undefined : values.env,
+      };
+    case "rate_limit":
+    case "quota":
+      return {
+        limit: values.kind === "quota" ? values.quotaLimit : values.rateLimit,
+        scope: values.scope,
+        on_missing: values.scope === "org" ? values.onMissing : undefined,
+        on_store_error: values.onStoreError,
+      };
+  }
+}
+
+function formValuesToPolicy(values: FormValues): FormFields {
+  return {
+    [identity]: values.kind,
+    kind: values.kind,
+    ...policySettings(values),
+  };
 }
 
 const PolicyForm: React.FC<Props> = (props) => {
   const { rateLimitNames, quotaLimitNames } = props;
   const t = useTranslations();
-  const form = useObjectForm(props, policyToFormValues, (values) =>
-    formValuesToPolicy(values, { rateLimitNames, quotaLimitNames }),
+  const form = useObjectForm(
+    props,
+    policyToFormValues,
+    (values) => validatePolicy(values, { rateLimitNames, quotaLimitNames }),
+    formValuesToPolicy,
   );
   const { values, setField } = form;
   const limitOptions = useMemo(

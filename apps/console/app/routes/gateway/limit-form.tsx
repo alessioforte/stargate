@@ -2,10 +2,11 @@ import { Group, NumberInput, Select, Stack, TextInput } from "@mantine/core";
 import { useTranslations } from "@/i18n";
 import type { JsonValue } from "@/services/types";
 import { isRecord } from "./config-utils";
+import { identity, optionalNumber, type FormFields } from "./form-edits";
 import GatewayEntityForm from "./gateway-entity-form";
 import {
+  optionalPositiveInteger,
   positiveInteger,
-  type BuildResult,
   type GatewayNamedFormProps,
 } from "./gateway-form-utils";
 import {
@@ -92,70 +93,74 @@ function limitToFormValues(
   };
 }
 
-function formValuesToLimit(values: FormValues): JsonValue | null {
+function isValidLimit(values: FormValues) {
   switch (values.strategy) {
-    case "gcra": {
-      const maxBurst = positiveInteger(values.maxBurst);
-      if (!maxBurst || !values.replenishOnePer.trim()) return null;
-
-      return {
-        strategy: "gcra",
-        params: {
-          max_burst: maxBurst,
-          replenish_1_per: values.replenishOnePer.trim(),
-        },
-      };
-    }
-    case "token_bucket": {
-      const capacity = positiveInteger(values.capacity);
-      const refillRate = positiveInteger(values.refillRate);
-      if (!capacity || !refillRate) return null;
-
-      return {
-        strategy: "token_bucket",
-        params: {
-          capacity,
-          refill_rate: refillRate,
-        },
-      };
-    }
-    case "quota_tracker": {
-      const limit = positiveInteger(values.limit);
-      if (!limit) return null;
-
-      const params: Record<string, JsonValue> = {
-        limit,
-        period: values.period,
-      };
-      if (isCalendarPeriod(values.period)) {
-        const timezone = values.timezone.trim();
-        if (!timezone) return null;
-        params.timezone = timezone;
-        if (values.period === "month" && values.anchorDay !== "") {
-          const anchorDay = positiveInteger(values.anchorDay);
-          if (!anchorDay || anchorDay > 28) return null;
-          params.anchor_day = anchorDay;
-        }
-      }
-
-      return {
-        strategy: "quota_tracker",
-        params,
-      };
-    }
+    case "gcra":
+      return Boolean(
+        positiveInteger(values.maxBurst) && values.replenishOnePer.trim(),
+      );
+    case "token_bucket":
+      return Boolean(
+        positiveInteger(values.capacity) && positiveInteger(values.refillRate),
+      );
+    case "quota_tracker":
+      if (!positiveInteger(values.limit)) return false;
+      if (!isCalendarPeriod(values.period)) return true;
+      if (!values.timezone.trim()) return false;
+      return (
+        values.period !== "month" ||
+        optionalPositiveInteger(values.anchorDay, 28) !== null
+      );
   }
 }
 
-function buildLimit(values: FormValues): BuildResult {
-  const value = formValuesToLimit(values);
-  return value
-    ? { errorKey: null, value }
-    : { errorKey: "invalidLimitConfig", value: null };
+function validateLimit(values: FormValues) {
+  return isValidLimit(values) ? null : "invalidLimitConfig";
+}
+
+function limitParams(values: FormValues): FormFields {
+  switch (values.strategy) {
+    case "gcra":
+      return {
+        max_burst: Number(values.maxBurst),
+        replenish_1_per: values.replenishOnePer.trim(),
+      };
+    case "token_bucket":
+      return {
+        capacity: Number(values.capacity),
+        refill_rate: Number(values.refillRate),
+      };
+    case "quota_tracker":
+      return {
+        limit: Number(values.limit),
+        period: values.period,
+        timezone: isCalendarPeriod(values.period)
+          ? values.timezone.trim()
+          : undefined,
+        anchor_day:
+          values.period === "month"
+            ? optionalNumber(values.anchorDay)
+            : undefined,
+      };
+  }
+}
+
+function formValuesToLimit(values: FormValues): FormFields {
+  return {
+    [identity]: values.strategy,
+    strategy: values.strategy,
+    params: limitParams(values),
+  };
 }
 
 const LimitForm: React.FC<GatewayNamedFormProps> = (props) => {
   const t = useTranslations();
-  const form = useObjectForm(props, limitToFormValues, buildLimit);
+  const form = useObjectForm(
+    props,
+    limitToFormValues,
+    validateLimit,
+    formValuesToLimit,
+  );
   const { values, setField } = form;
 
   return (

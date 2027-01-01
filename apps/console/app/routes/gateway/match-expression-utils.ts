@@ -1,6 +1,6 @@
 import type { JsonValue } from "@/services/types";
 import { isRecord } from "./config-utils";
-import type { BuildResult } from "./gateway-form-utils";
+import { identity, type FormFields, type FormValue } from "./form-edits";
 import {
   isMatchKind,
   pathOperatorOptions,
@@ -66,7 +66,8 @@ function valueMatchToForm(value: JsonValue | undefined) {
 
   for (const option of valueOperatorOptions) {
     const raw = value[option.value];
-    if (raw === undefined) continue;
+    // The server returns the operators that are not set as null.
+    if (raw === undefined || raw === null) continue;
 
     if (option.value === "present") {
       return {
@@ -173,128 +174,87 @@ export function matchToFormValues(
   return match;
 }
 
-function buildValuePredicate(values: MatchValues): BuildResult {
-  if (values.valueOperator === "present") {
-    return {
-      errorKey: null,
-      value: { present: values.present },
-    };
+function validateValuePredicate(values: MatchValues) {
+  switch (values.valueOperator) {
+    case "present":
+      return null;
+    case "one_of":
+      return cleanStrings(values.valueValues).length
+        ? null
+        : "matchValuesRequired";
+    default:
+      return values.valueText.trim() ? null : "matchValueRequired";
   }
-
-  if (values.valueOperator === "one_of") {
-    const valuesList = cleanStrings(values.valueValues);
-    if (valuesList.length === 0) {
-      return { errorKey: "matchValuesRequired", value: null };
-    }
-
-    return {
-      errorKey: null,
-      value: { one_of: valuesList },
-    };
-  }
-
-  const value = values.valueText.trim();
-  if (!value) return { errorKey: "matchValueRequired", value: null };
-
-  return {
-    errorKey: null,
-    value: { [values.valueOperator]: value },
-  };
 }
 
-export function formValuesToMatch(values: MatchValues): BuildResult {
+/** The key of the first error in the expression, if any. */
+export function validateMatch(values: MatchValues): string | null {
   switch (values.kind) {
     case "all":
-    case "any": {
-      if (values.children.length === 0) {
-        return { errorKey: "conditionsRequired", value: null };
-      }
-
-      const children: JsonValue[] = [];
+    case "any":
+      if (values.children.length === 0) return "conditionsRequired";
       for (const child of values.children) {
-        const result = formValuesToMatch(child);
-        if (!result.value) return result;
-        children.push(result.value);
+        const errorKey = validateMatch(child);
+        if (errorKey) return errorKey;
       }
-
-      return {
-        errorKey: null,
-        value: { [values.kind]: children },
-      };
-    }
-    case "not": {
-      const child = values.children[0];
-      if (!child) return { errorKey: "childConditionRequired", value: null };
-
-      const result = formValuesToMatch(child);
-      if (!result.value) return result;
-
-      return {
-        errorKey: null,
-        value: { not: result.value },
-      };
-    }
-    case "path": {
-      const pathValue = values.pathValue.trim();
-      if (!pathValue) return { errorKey: "matchValueRequired", value: null };
-
-      return {
-        errorKey: null,
-        value: {
-          path: {
-            [values.pathOperator]: pathValue,
-          },
-        },
-      };
-    }
-    case "method": {
-      const methods = cleanStrings(values.methods).map((method) =>
-        method.toUpperCase(),
-      );
-      if (methods.length === 0) {
-        return { errorKey: "methodsRequired", value: null };
-      }
-
-      return {
-        errorKey: null,
-        value: { method: methods },
-      };
-    }
-    case "source_ip": {
-      const cidrs = cleanStrings(values.cidrs);
-      if (cidrs.length === 0) return { errorKey: "cidrsRequired", value: null };
-
-      return {
-        errorKey: null,
-        value: { source_ip: { cidrs } },
-      };
-    }
-    case "host": {
-      const result = buildValuePredicate(values);
-      if (!result.value) return result;
-      return {
-        errorKey: null,
-        value: { host: result.value },
-      };
-    }
+      return null;
+    case "not":
+      return values.children[0]
+        ? validateMatch(values.children[0])
+        : "childConditionRequired";
+    case "path":
+      return values.pathValue.trim() ? null : "matchValueRequired";
+    case "method":
+      return cleanStrings(values.methods).length ? null : "methodsRequired";
+    case "source_ip":
+      return cleanStrings(values.cidrs).length ? null : "cidrsRequired";
+    case "host":
+      return validateValuePredicate(values);
     case "header":
     case "query":
-    case "cookie": {
-      const name = values.name.trim();
-      if (!name) return { errorKey: "matcherNameRequired", value: null };
-
-      const result = buildValuePredicate(values);
-      if (!result.value || !isRecord(result.value)) return result;
-
-      return {
-        errorKey: null,
-        value: {
-          [values.kind]: {
-            name,
-            ...result.value,
-          },
-        },
-      };
-    }
+    case "cookie":
+      return values.name.trim()
+        ? validateValuePredicate(values)
+        : "matcherNameRequired";
   }
+}
+
+function valuePredicate(values: MatchValues): FormFields {
+  switch (values.valueOperator) {
+    case "present":
+      return { present: values.present };
+    case "one_of":
+      return { one_of: cleanStrings(values.valueValues) };
+    default:
+      return { [values.valueOperator]: values.valueText.trim() };
+  }
+}
+
+function matchOperand(values: MatchValues): FormValue {
+  switch (values.kind) {
+    case "all":
+    case "any":
+      return values.children.map(formValuesToMatch);
+    case "not":
+      return values.children.map(formValuesToMatch)[0];
+    case "path":
+      return { [values.pathOperator]: values.pathValue.trim() };
+    case "method":
+      return cleanStrings(values.methods).map((method) => method.toUpperCase());
+    case "source_ip":
+      return { cidrs: cleanStrings(values.cidrs) };
+    case "host":
+      return valuePredicate(values);
+    case "header":
+    case "query":
+    case "cookie":
+      return { name: values.name.trim(), ...valuePredicate(values) };
+  }
+}
+
+export function formValuesToMatch(values: MatchValues): FormFields {
+  return {
+    [identity]: `${values.id}:${values.kind}`,
+    [values.kind]: matchOperand(values),
+  };
 }

@@ -1,4 +1,6 @@
 import type { JsonValue } from "@/services/types";
+import { identity, type FormFields } from "./form-edits";
+import type { HeaderValueRow } from "./header-value-rows";
 
 export interface GatewayNamedFormProps {
   /** Creating an object, or editing one that is already in the draft. */
@@ -12,10 +14,6 @@ export interface GatewayNamedFormProps {
   onClose: () => void;
   onDelete: (name: string) => void;
 }
-
-export type BuildResult =
-  | { errorKey: string; value: null }
-  | { errorKey: null; value: JsonValue };
 
 export function getObjectNameErrorKey(
   name: string,
@@ -52,4 +50,21 @@ export function nameOptions(names: string[]) {
   return names
     .filter((name) => name.trim())
     .map((name) => ({ value: name, label: name }));
+}
+
+export function validateHeaders(rows: HeaderValueRow[]) {
+  return rows.some((row) => !row.name.trim() && row.value.trim())
+    ? "headerNameRequired"
+    : null;
+}
+
+/** Skips the rows left blank. */
+export function headersToFields(rows: HeaderValueRow[]): FormFields[] {
+  return rows
+    .filter((row) => row.name.trim())
+    .map((row) => ({
+      [identity]: row.id,
+      name: row.name.trim(),
+      value: row.value,
+    }));
 }
