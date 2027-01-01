@@ -612,10 +612,15 @@ async fn json_body(response: axum::response::Response) -> Value {
 async fn service_account_keys_keep_their_capability_based_management() {
     crate::data::db::with_test_database(async {
         let mut f = Fixture::new(false).await;
-        let account =
-            crate::data::db::create_service_account("Worker", None, None, context(&f.actor.id))
-                .await
-                .unwrap();
+        let account = crate::data::db::create_service_account(
+            "Worker",
+            None,
+            None,
+            None,
+            context(&f.actor.id),
+        )
+        .await
+        .unwrap();
         f.key = crate::data::db::create_service_account_api_key(
             &account.id,
             &pw::hash_api_key(&pw::generate_api_key()),
