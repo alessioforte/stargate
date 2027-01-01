@@ -586,6 +586,7 @@ export interface UpdateOrganizationRequest {
 }
 
 export interface ServiceAccount {
+  attrs?: JsonValue | null;
   createdAt: string;
   description?: string | null;
   id: string;
@@ -595,12 +596,14 @@ export interface ServiceAccount {
 }
 
 export interface CreateServiceAccountRequest {
+  attrs?: JsonValue | null;
   description?: string | null;
   name: string;
   orgId?: string | null;
 }
 
 export interface UpdateServiceAccountRequest {
+  attrs?: JsonValue | null;
   description?: string | null;
   name: string;
 }

@@ -247,6 +247,7 @@ pub trait DbStore {
         name: &str,
         description: Option<&str>,
         org_id: Option<&str>,
+        attrs: Option<&serde_json::Value>,
         ctx: TrustedAuditContext,
     ) -> Result<ServiceAccount>;
     async fn get_service_account_by_id(&self, id: &str) -> Result<Option<ServiceAccount>>;
@@ -256,6 +257,7 @@ pub trait DbStore {
         id: &str,
         name: &str,
         description: Option<&str>,
+        attrs: Option<&serde_json::Value>,
         ctx: TrustedAuditContext,
     ) -> Result<ServiceAccount>;
     /// Deletes the service account and revokes its API keys in the same

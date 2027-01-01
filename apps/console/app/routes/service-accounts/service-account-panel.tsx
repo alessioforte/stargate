@@ -1,13 +1,15 @@
 import { useEffect } from "react";
 import { Select, Stack, Textarea, TextInput } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { EntityPanel } from "@/components";
+import { CodeBox, EntityPanel } from "@/components";
+import type { EntityPanelTab } from "@/components";
 import { useTranslations } from "@/i18n";
 import { organizationOptions } from "@/lib/organization-options";
 import { formatDate } from "@/lib/format-date";
 import useStore from "@/store";
 import type {
   CreateServiceAccountRequest,
+  JsonValue,
   Organization,
   ServiceAccount,
   UpdateServiceAccountRequest,
@@ -28,11 +30,19 @@ interface Props {
   onDelete: (id: string) => Promise<boolean>;
 }
 
-function formValues(account: ServiceAccount | null) {
+interface FormValues {
+  attrs: string;
+  description: string;
+  name: string;
+  orgId: string;
+}
+
+function formValues(account: ServiceAccount | null): FormValues {
   return {
     name: account?.name ?? "",
     description: account?.description ?? "",
     orgId: account?.orgId ?? "",
+    attrs: JSON.stringify(account?.attrs ?? {}, null, 2),
   };
 }
 
@@ -47,9 +57,19 @@ export default function ServiceAccountPanel({
 }: Props) {
   const t = useTranslations();
   const language = useStore((state) => state.language);
-  const form = useForm({
+  const form = useForm<FormValues>({
     initialValues: formValues(serviceAccount),
-    validate: { name: (value) => (value.trim() ? null : t("nameRequired")) },
+    validate: {
+      name: (value) => (value.trim() ? null : t("nameRequired")),
+      attrs: (value) => {
+        try {
+          JSON.parse(value);
+          return null;
+        } catch {
+          return t("invalidJson");
+        }
+      },
+    },
   });
 
   useEffect(() => {
@@ -66,6 +86,7 @@ export default function ServiceAccountPanel({
     const payload = {
       name: form.values.name.trim(),
       description: form.values.description.trim() || null,
+      attrs: (JSON.parse(form.values.attrs) ?? {}) as JsonValue,
     };
     const saved = serviceAccount
       ? await onUpdate(serviceAccount.id, payload)
@@ -78,28 +99,12 @@ export default function ServiceAccountPanel({
     return true;
   };
 
-  return (
-    <EntityPanel
-      opened={opened}
-      title={serviceAccount?.name ?? t("newServiceAccount")}
-      onClose={onClose}
-      creating={!serviceAccount}
-      dirty={form.isDirty()}
-      primary={{ label: t("save"), onClick: save }}
-      destructive={
-        serviceAccount
-          ? {
-              label: t("deleteServiceAccount"),
-              onClick: () => onDelete(serviceAccount.id),
-              confirmation: {
-                message: t("confirmDeleteServiceAccount"),
-                word: "delete",
-              },
-            }
-          : undefined
-      }
-    >
-      <Stack>
+  const details: EntityPanelTab = {
+    value: "details",
+    label: t("details"),
+    error: form.errors.name,
+    content: (
+      <Stack gap="md">
         {serviceAccount && (
           <TextInput
             readOnly
@@ -148,6 +153,43 @@ export default function ServiceAccountPanel({
           </>
         )}
       </Stack>
-    </EntityPanel>
+    ),
+  };
+
+  const attributes: EntityPanelTab = {
+    value: "attributes",
+    label: t("attributes"),
+    error: form.errors.attrs,
+    flush: true,
+    content: (
+      <CodeBox
+        value={form.values.attrs}
+        onChange={(value) => form.setFieldValue("attrs", value)}
+      />
+    ),
+  };
+
+  return (
+    <EntityPanel
+      opened={opened}
+      title={serviceAccount?.name ?? t("newServiceAccount")}
+      onClose={onClose}
+      creating={!serviceAccount}
+      dirty={form.isDirty()}
+      tabs={[details, attributes]}
+      primary={{ label: t("save"), onClick: save }}
+      destructive={
+        serviceAccount
+          ? {
+              label: t("deleteServiceAccount"),
+              onClick: () => onDelete(serviceAccount.id),
+              confirmation: {
+                message: t("confirmDeleteServiceAccount"),
+                word: "delete",
+              },
+            }
+          : undefined
+      }
+    />
   );
 }

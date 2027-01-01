@@ -71,8 +71,8 @@ export default function LoginMFAPage() {
         <Title order={1} size="h2">
           {t("verificationCode")}
         </Title>
-        <Text mt="md" c="dimmed" size="sm">
-          {challenge?.method === "email" ? t("email") : "MFA"}
+        <Text mt="md" c="dimmed" size="sm" ta="center">
+          {challenge ? t("loginMfaCodeSent") : t("errors.missingChallenge")}
         </Text>
       </Flex>
       <form onSubmit={form.onSubmit(handleSubmit)}>

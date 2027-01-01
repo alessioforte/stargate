@@ -757,6 +757,9 @@ fn service_account_changed_fields(
     if before.description != after.description {
         fields.push("description");
     }
+    if before.attrs != after.attrs {
+        fields.push("attrs");
+    }
     fields
 }
 
@@ -2253,13 +2256,14 @@ impl DbStore for Service {
         name: &str,
         description: Option<&str>,
         org_id: Option<&str>,
+        attrs: Option<&serde_json::Value>,
         context: TrustedAuditContext,
     ) -> Result<ServiceAccount> {
         ensure_admin_control_plane(&context)?;
         let mut tx = self.pool.begin().await?;
         let sa = self
             .service_account
-            .create(&mut tx, name, description, org_id)
+            .create(&mut tx, name, description, org_id, attrs)
             .await?;
         let event = build_outbox_event(
             &context,
@@ -2289,6 +2293,7 @@ impl DbStore for Service {
         id: &str,
         name: &str,
         description: Option<&str>,
+        attrs: Option<&serde_json::Value>,
         context: TrustedAuditContext,
     ) -> Result<ServiceAccount> {
         ensure_admin_control_plane(&context)?;
@@ -2298,9 +2303,17 @@ impl DbStore for Service {
             .get_by_id_for_update(&mut tx, id)
             .await?
             .context("service account not found")?;
+        let attrs = attrs.unwrap_or(&before.attrs);
         let sa = self
             .service_account
-            .update(&mut tx, id, name, description, before.org_id.as_deref())
+            .update(
+                &mut tx,
+                id,
+                name,
+                description,
+                before.org_id.as_deref(),
+                attrs,
+            )
             .await?;
         let changed_fields = service_account_changed_fields(&before, &sa);
         let event = build_outbox_event(
@@ -3620,13 +3633,26 @@ mod sqlite_tests {
         let svc = test_service().await;
         let org = create_test_org(&svc, "acme").await;
         let sa = svc
-            .create_service_account("worker", None, Some(&org.id), trusted_ctx())
+            .create_service_account(
+                "worker",
+                None,
+                Some(&org.id),
+                Some(&serde_json::json!({ "quota": "service-plan", "role": "admin" })),
+                trusted_ctx(),
+            )
             .await
             .expect("create service account");
 
-        svc.create_service_account_api_key(&sa.id, "hash-sa", "sa-key", None, trusted_ctx())
-            .await
-            .expect("create sa key");
+        let key_attrs = serde_json::json!({ "tier": "key-plan" });
+        svc.create_service_account_api_key(
+            &sa.id,
+            "hash-sa",
+            "sa-key",
+            Some(key_attrs.clone()),
+            trusted_ctx(),
+        )
+        .await
+        .expect("create sa key");
 
         let auth = svc
             .get_api_key_auth_by_hash("hash-sa")
@@ -3634,6 +3660,52 @@ mod sqlite_tests {
             .expect("query sa key")
             .expect("sa key exists");
         assert_eq!(auth.org_id.as_deref(), Some(org.id.as_str()));
+        assert_eq!(auth.api_key.attrs, key_attrs);
+        assert_eq!(sa.attrs["quota"], "service-plan");
+    }
+
+    #[tokio::test]
+    async fn service_account_attrs_are_defaulted_replaced_and_preserved_when_omitted() {
+        let svc = test_service().await;
+        let attrs = serde_json::json!({ "rate_limit": "default", "marker": "initial" });
+        let account = svc
+            .create_service_account("worker", None, None, Some(&attrs), trusted_ctx())
+            .await
+            .expect("create service account");
+        assert_eq!(account.attrs, attrs);
+        assert_eq!(
+            svc.get_service_account_by_id(&account.id)
+                .await
+                .expect("read service account")
+                .expect("service account exists")
+                .attrs,
+            attrs
+        );
+
+        let renamed = svc
+            .update_service_account(&account.id, "renamed", Some("desc"), None, trusted_ctx())
+            .await
+            .expect("update without attrs");
+        assert_eq!(renamed.name, "renamed");
+        assert_eq!(renamed.attrs, attrs);
+
+        let cleared = svc
+            .update_service_account(
+                &account.id,
+                "renamed",
+                Some("desc"),
+                Some(&serde_json::json!({})),
+                trusted_ctx(),
+            )
+            .await
+            .expect("update with empty attrs");
+        assert_eq!(cleared.attrs, serde_json::json!({}));
+
+        let defaulted = svc
+            .create_service_account("plain", None, None, None, trusted_ctx())
+            .await
+            .expect("create without attrs");
+        assert_eq!(defaulted.attrs, serde_json::json!({}));
     }
 
     async fn assert_key_revoked(svc: &Service, hash: &str, expected: bool) {
@@ -4589,6 +4661,7 @@ mod sqlite_tests {
                 "worker",
                 Some("SA_DESCRIPTION_SECRET"),
                 Some(&org.id),
+                None,
                 trusted_ctx(),
             )
             .await
@@ -4740,6 +4813,7 @@ mod sqlite_tests {
                 "worker",
                 Some("SERVICE_ACCOUNT_DESCRIPTION_SECRET"),
                 Some(&org.id),
+                Some(&serde_json::json!({ "secret": "SERVICE_ACCOUNT_ATTRS_SECRET" })),
                 trusted_ctx(),
             )
             .await
@@ -4749,6 +4823,7 @@ mod sqlite_tests {
                 &account.id,
                 "worker-updated",
                 Some("UPDATED_SERVICE_ACCOUNT_DESCRIPTION_SECRET"),
+                Some(&serde_json::json!({ "secret": "UPDATED_SERVICE_ACCOUNT_ATTRS_SECRET" })),
                 trusted_ctx(),
             )
             .await
@@ -4802,12 +4877,15 @@ mod sqlite_tests {
         assert_eq!(account_events.len(), 3);
         assert_eq!(account_events[0]["action"], "service_account.created");
         assert_eq!(account_events[0]["after"]["organization_id"], org.id);
+        assert!(account_events[0]["after"].get("attrs").is_none());
         assert_eq!(account_events[1]["action"], "service_account.updated");
         assert_eq!(account_events[1]["before"]["name"], "worker");
         assert_eq!(account_events[1]["after"]["name"], "worker-updated");
+        assert!(account_events[1]["before"].get("attrs").is_none());
+        assert!(account_events[1]["after"].get("attrs").is_none());
         assert_eq!(
             account_events[1]["metadata"]["changed_fields"],
-            serde_json::json!(["name", "description"])
+            serde_json::json!(["name", "description", "attrs"])
         );
         assert_eq!(account_events[2]["action"], "service_account.deleted");
         assert_eq!(account_events[2]["metadata"]["revoked_api_key_count"], 1);
@@ -4821,6 +4899,8 @@ mod sqlite_tests {
             admin_hash,
             "SERVICE_ACCOUNT_DESCRIPTION_SECRET",
             "UPDATED_SERVICE_ACCOUNT_DESCRIPTION_SECRET",
+            "SERVICE_ACCOUNT_ATTRS_SECRET",
+            "UPDATED_SERVICE_ACCOUNT_ATTRS_SECRET",
             "SERVICE_ACCOUNT_DELETE_KEY_HASH_SECRET",
         ] {
             assert!(!serialized.contains(prohibited), "leaked {prohibited}");
@@ -4905,11 +4985,17 @@ mod sqlite_tests {
         );
 
         assert!(
-            svc.create_service_account("rollback-service-account", None, None, invalid_context(),)
-                .await
-                .expect_err("invalid service-account event must roll back")
-                .to_string()
-                .contains("request.user_agent exceeds 512")
+            svc.create_service_account(
+                "rollback-service-account",
+                None,
+                None,
+                None,
+                invalid_context(),
+            )
+            .await
+            .expect_err("invalid service-account event must roll back")
+            .to_string()
+            .contains("request.user_agent exceeds 512")
         );
         assert!(
             svc.page_service_accounts(&crate::ent::SearchPage {
@@ -4966,7 +5052,7 @@ mod sqlite_tests {
         )
         .await
         .expect("create admin key");
-        svc.create_service_account("a6-worker", None, Some(&org.id), trusted_ctx())
+        svc.create_service_account("a6-worker", None, Some(&org.id), None, trusted_ctx())
             .await
             .expect("create service account");
 
@@ -5004,7 +5090,7 @@ mod sqlite_tests {
             ),
         );
         assert!(
-            svc.create_service_account("a6-rolled-back", None, None, invalid_context)
+            svc.create_service_account("a6-rolled-back", None, None, None, invalid_context)
                 .await
                 .expect_err("invalid event must roll back its business mutation")
                 .to_string()
@@ -5133,7 +5219,7 @@ mod sqlite_tests {
         .await
         .unwrap();
         let sa = svc
-            .create_service_account("worker", None, Some(&org.id), trusted_ctx())
+            .create_service_account("worker", None, Some(&org.id), None, trusted_ctx())
             .await
             .unwrap();
         svc.create_service_account_api_key(&sa.id, "hash-sa", "sa-key", None, trusted_ctx())
@@ -5159,7 +5245,7 @@ mod sqlite_tests {
     async fn service_account_delete_revokes_its_keys() {
         let svc = test_service().await;
         let sa = svc
-            .create_service_account("worker", None, None, trusted_ctx())
+            .create_service_account("worker", None, None, None, trusted_ctx())
             .await
             .unwrap();
         svc.create_service_account_api_key(&sa.id, "hash-sa", "sa-key", None, trusted_ctx())
@@ -5395,7 +5481,7 @@ mod tests {
             Some(user.id.as_str())
         );
         let account = svc
-            .create_service_account("Worker", None, None, context.clone())
+            .create_service_account("Worker", None, None, None, context.clone())
             .await
             .unwrap();
         let service_key = svc
@@ -5888,6 +5974,7 @@ mod tests {
                 "postgres-audit-worker",
                 Some("POSTGRES_SERVICE_ACCOUNT_DESCRIPTION_SECRET"),
                 None,
+                Some(&serde_json::json!({ "secret": "POSTGRES_SERVICE_ACCOUNT_ATTRS_SECRET" })),
                 context.clone(),
             )
             .await
@@ -5896,6 +5983,7 @@ mod tests {
             &account.id,
             "postgres-audit-worker-updated",
             Some("POSTGRES_UPDATED_SERVICE_ACCOUNT_DESCRIPTION_SECRET"),
+            Some(&serde_json::json!({ "secret": "POSTGRES_UPDATED_SERVICE_ACCOUNT_ATTRS_SECRET" })),
             context.clone(),
         )
         .await
@@ -5964,6 +6052,8 @@ mod tests {
             "POSTGRES_UPDATED_API_ATTRS_SECRET",
             "POSTGRES_SERVICE_ACCOUNT_DESCRIPTION_SECRET",
             "POSTGRES_UPDATED_SERVICE_ACCOUNT_DESCRIPTION_SECRET",
+            "POSTGRES_SERVICE_ACCOUNT_ATTRS_SECRET",
+            "POSTGRES_UPDATED_SERVICE_ACCOUNT_ATTRS_SECRET",
         ] {
             assert!(!serialized.contains(prohibited), "leaked {prohibited}");
         }

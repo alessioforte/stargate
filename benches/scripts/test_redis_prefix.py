@@ -179,6 +179,7 @@ http:
                     'login_and_step_up_share_one_per_user_budget_across_networks',
                     'mfa_codes_of_different_users_ignore_the_client_network_budget',
                     'passwordless_codes_stay_limited_per_client_network',
+                    'unreadable_challenges_expire_and_are_deleted',
                 ):
                     run_cluster_test(test, env)
                 run_cluster_test('iam::cleanup::redis_tests::invalidate_retry_uses_a_fresh_generation', env)
