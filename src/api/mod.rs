@@ -13,6 +13,8 @@ pub mod plane;
 mod session_tests;
 pub mod signup;
 pub mod social;
+#[cfg(all(test, feature = "sqlite", feature = "memory"))]
+mod test_inbox;
 
 pub use plane::listener_router;
 
