@@ -154,6 +154,18 @@ async fn resending_rotates_the_token_and_extends_both_deadlines() {
     let email = format!("resend-{suffix}@example.com");
     let request_id = suffix.clone();
     let created = invitation(&service, &email, "old-hash", future(60), &request_id).await;
+    // Creation and resend can share a millisecond, so age the first delivery.
+    sqlx::query("UPDATE user_invitations SET sent_at = $2 WHERE id = $1")
+        .bind(&created.id)
+        .bind(past(1))
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    let created = service
+        .get_user_invitation(&created.id)
+        .await
+        .unwrap()
+        .expect("aged invitation");
 
     let renewed = service
         .resend_user_invitation(
