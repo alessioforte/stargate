@@ -138,22 +138,22 @@ pub async fn post_consent(
     let previous = crate::data::db::get_active_oauth_consent(user_id, &client.client_id)
         .await
         .map_err(ErrorResponse::internal)?;
-    let consent = db::ent::OAuthConsent::new(
-        client.client_id.clone(),
-        user_id.to_string(),
-        merged(
+    let consent = db::ent::NewOAuthConsent {
+        client_id: client.client_id.clone(),
+        user_id: user_id.to_string(),
+        scopes: merged(
             previous.as_ref().map(|consent| consent.scopes.as_slice()),
             &stage.scopes,
         ),
-        merged(
+        audiences: merged(
             previous
                 .as_ref()
                 .map(|consent| consent.audiences.as_slice()),
             stage.audience.as_slice(),
         ),
-        None,
-        serde_json::json!({}),
-    );
+        expires_at: None,
+        attrs: serde_json::json!({}),
+    };
     let audit_context = db::ent::TrustedAuditContext::application(
         db::ent::TrustedAuditActor::user(user_id),
         audit_request,

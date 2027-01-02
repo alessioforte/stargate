@@ -132,14 +132,14 @@ async fn run_row_queries(db: &Service) -> Result<()> {
     clients.page(&mut **tx, &page).await?;
 
     let consents = &db.oauth_consent;
-    let consent = OAuthConsent::new(
-        "client".into(),
-        user_id.into(),
-        Vec::new(),
-        Vec::new(),
-        None,
-        empty.clone(),
-    );
+    let consent = NewOAuthConsent {
+        client_id: "client".into(),
+        user_id: user_id.into(),
+        scopes: Vec::new(),
+        audiences: Vec::new(),
+        expires_at: None,
+        attrs: empty.clone(),
+    };
     consents.upsert(tx, consent).await?;
     consents
         .get_active_for_user_client(&mut **tx, user_id, "client", now)

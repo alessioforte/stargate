@@ -1,8 +1,9 @@
 use crate::ent::{
     AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, ConfigDocument, ConfigKind, ConfigRevision,
     ConfigSaveOutcome, ConfigSource, ConfigVersionSummary, Credential, CredentialType,
-    NewOrganizationMembership, OAuthClient, OAuthConsent, OrgMember, OrgMembership, Organization,
-    OrganizationMembershipMutation, Profile, ServiceAccount, SuperAdmin, TrustedAuditContext, User,
+    NewOAuthConsent, NewOrganizationMembership, OAuthClient, OAuthConsent, OrgMember,
+    OrgMembership, Organization, OrganizationMembershipMutation, Profile, ServiceAccount,
+    SuperAdmin, TrustedAuditContext, User,
 };
 use anyhow::Result;
 use serde_json::Value as JsonValue;
@@ -158,7 +159,7 @@ pub trait DbStore {
     /// consenting user in the application scope.
     async fn upsert_oauth_consent(
         &self,
-        consent: OAuthConsent,
+        consent: NewOAuthConsent,
         ctx: TrustedAuditContext,
     ) -> Result<OAuthConsent>;
     async fn get_active_oauth_consent(

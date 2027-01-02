@@ -24,11 +24,11 @@ use crate::ent::{
     AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, AuditId, AuditOperation, AuditResource,
     AuditScopeSelector, ConfigDocument, ConfigKind, ConfigRevision, ConfigSaveOutcome,
     ConfigSource, ConfigVersionSummary, Credential, CredentialType, InvitationCompletionError,
-    NewOrganizationMembership, NewUserInvitation, OAuthClient, OAuthClientSuperAdminRequired,
-    OAuthConsent, OrgMember, OrgMembership, Organization, OrganizationMembershipMutation,
-    OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount, SuperAdmin, TrustedAuditContext,
-    User, UserInvitation, ValidatedAuditEvent, canonical_email, canonical_nickname,
-    config_revision,
+    NewOAuthConsent, NewOrganizationMembership, NewUserInvitation, OAuthClient,
+    OAuthClientSuperAdminRequired, OAuthConsent, OrgMember, OrgMembership, Organization,
+    OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount,
+    SuperAdmin, TrustedAuditContext, User, UserInvitation, ValidatedAuditEvent, canonical_email,
+    canonical_nickname, config_revision,
 };
 use crate::repo::ApiKeyAuditRecord;
 use anyhow::{Context, Result, bail, ensure};
@@ -1780,7 +1780,7 @@ impl DbStore for Service {
 
     async fn upsert_oauth_consent(
         &self,
-        consent: OAuthConsent,
+        consent: NewOAuthConsent,
         context: TrustedAuditContext,
     ) -> Result<OAuthConsent> {
         ensure_consent_owner_context(&context, &consent.user_id)?;
@@ -4437,15 +4437,13 @@ mod sqlite_tests {
             )
             .await
             .expect("create user");
-        let consent = || {
-            OAuthConsent::new(
-                client.client_id.clone(),
-                user.id.clone(),
-                vec!["openid".to_string(), "email".to_string()],
-                vec![],
-                None,
-                serde_json::json!({}),
-            )
+        let consent = || NewOAuthConsent {
+            client_id: client.client_id.clone(),
+            user_id: user.id.clone(),
+            scopes: vec!["openid".to_string(), "email".to_string()],
+            audiences: vec![],
+            expires_at: None,
+            attrs: serde_json::json!({}),
         };
 
         let foreign = svc

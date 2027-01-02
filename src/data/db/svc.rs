@@ -6,10 +6,10 @@ use db::{
     ent::{
         AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, ConfigDocument, ConfigKind,
         ConfigRevision, ConfigSaveOutcome, ConfigSource, ConfigVersionSummary, Credential,
-        CredentialType, NewOrganizationMembership, NewUserInvitation, OAuthClient, OAuthConsent,
-        OrgMember, OrgMembership, Organization, OrganizationMembershipMutation, OutboxEventFilter,
-        OutboxEventRow, Profile, ServiceAccount, SuperAdmin, TrustedAuditContext, User,
-        UserInvitation,
+        CredentialType, NewOAuthConsent, NewOrganizationMembership, NewUserInvitation, OAuthClient,
+        OAuthConsent, OrgMember, OrgMembership, Organization, OrganizationMembershipMutation,
+        OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount, SuperAdmin,
+        TrustedAuditContext, User, UserInvitation,
     },
 };
 
@@ -343,7 +343,7 @@ pub async fn list_active_oauth_consents(user_id: &str) -> Result<Vec<OAuthConsen
 }
 
 pub async fn upsert_oauth_consent(
-    consent: OAuthConsent,
+    consent: NewOAuthConsent,
     ctx: TrustedAuditContext,
 ) -> Result<OAuthConsent> {
     service()

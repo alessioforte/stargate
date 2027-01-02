@@ -28,7 +28,7 @@ impl AdminKeyRepository {
         permissions: Vec<String>,
         allowed_listeners: Option<Vec<String>>,
     ) -> Result<AdminKey> {
-        let admin_key = AdminKey::new(key_hash.to_string(), label, permissions, allowed_listeners);
+        let admin_key = AdminKey::new(label, permissions, allowed_listeners);
         let row = sqlx::query_as::<_, AdminKey>(sqlx::AssertSqlSafe(format!(
             "
             INSERT INTO {admin_keys} (id, key_hash, label, permissions, revoked, created_at, updated_at, allowed_listeners)
@@ -39,7 +39,7 @@ impl AdminKeyRepository {
             admin_keys = ADMIN_KEY
         )))
         .bind(&admin_key.id)
-        .bind(&admin_key.key_hash)
+        .bind(key_hash)
         .bind(&admin_key.label)
         .bind(&admin_key.permissions)
         .bind(admin_key.revoked)

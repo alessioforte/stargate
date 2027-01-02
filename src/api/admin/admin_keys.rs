@@ -454,7 +454,7 @@ mod tests {
 
     #[test]
     fn unknown_stored_permissions_grant_nothing() {
-        let key = db::ent::AdminKey::new("hash".to_string(), None, vec!["users".to_string()], None);
+        let key = db::ent::AdminKey::new(None, vec!["users".to_string()], None);
 
         assert!(admin_key_permissions(&key).is_empty());
     }

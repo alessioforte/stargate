@@ -1,5 +1,5 @@
 use crate::Timestamp;
-use crate::ent::OAuthConsent;
+use crate::ent::{NewOAuthConsent, OAuthConsent};
 use anyhow::Result;
 
 pub const OAUTH_CONSENT: &str = "oauth_consents";
@@ -15,8 +15,9 @@ impl OAuthConsentRepository {
     pub async fn upsert(
         &self,
         tx: &mut crate::backend::Tx<'_>,
-        consent: OAuthConsent,
+        consent: NewOAuthConsent,
     ) -> Result<OAuthConsent> {
+        let now = Timestamp::now();
         let row = sqlx::query_as::<_, OAuthConsent>(sqlx::AssertSqlSafe(format!(
             "
             INSERT INTO {tbl} (
@@ -46,17 +47,17 @@ impl OAuthConsentRepository {
             columns = OAuthConsent::COLUMNS,
             tbl = OAUTH_CONSENT
         )))
-        .bind(&consent.id)
+        .bind(ulid::Ulid::generate().to_string())
         .bind(&consent.client_id)
         .bind(&consent.user_id)
-        .bind(&consent.scopes)
-        .bind(&consent.audiences)
-        .bind(consent.granted_at)
+        .bind(sqlx::types::Json(&consent.scopes))
+        .bind(sqlx::types::Json(&consent.audiences))
+        .bind(now)
         .bind(consent.expires_at)
-        .bind(consent.revoked_at)
+        .bind(None::<Timestamp>)
         .bind(&consent.attrs)
-        .bind(consent.created_at)
-        .bind(consent.updated_at)
+        .bind(now)
+        .bind(now)
         .fetch_one(&mut **tx)
         .await?;
 
