@@ -199,6 +199,9 @@ async fn run_row_queries(db: &Service) -> Result<()> {
     };
     documents.insert(tx, &document).await?;
     documents.latest(&mut **tx, ConfigKind::Gateway).await?;
+    documents
+        .list(&mut **tx, ConfigKind::Gateway, 20, 0)
+        .await?;
     documents.get(&mut **tx, ConfigKind::Gateway, 1).await?;
 
     let event = build_outbox_event(
