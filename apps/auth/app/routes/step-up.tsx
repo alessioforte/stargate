@@ -12,7 +12,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { useForm } from "@mantine/form";
+import { useLocalizedForm } from "@/i18n/form";
 import { useTranslations } from "@/i18n";
 import useStore from "@/store";
 
@@ -42,10 +42,10 @@ export default function StepUp() {
     }
   }, [interactionId, startStepUp]);
 
-  const form = useForm({
+  const form = useLocalizedForm({
     initialValues: { code: "" },
     validate: {
-      code: (value) => (value.trim().length < 4 ? t("errors.code") : null),
+      code: (value) => (value.trim().length < 4 ? "errors.code" : null),
     },
   });
 
@@ -77,7 +77,7 @@ export default function StepUp() {
       </Flex>
       {error && (
         <Alert color="red" title={t("error")}>
-          {error}
+          {t(error)}
         </Alert>
       )}
       {!challenge && !error ? (
@@ -92,7 +92,7 @@ export default function StepUp() {
                 length={6}
                 oneTimeCode
                 type="number"
-                aria-label={t("verificationCode")}
+                ariaLabel={t("verificationCode")}
                 {...form.getInputProps("code")}
               />
             </Flex>

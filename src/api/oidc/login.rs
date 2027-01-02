@@ -67,6 +67,7 @@ pub async fn post_login(req: Request) -> Response {
     let page = || LoginPage {
         interaction: Some(&id),
         login_hint: pending.query.login_hint.as_deref(),
+        ui: Some(&pending.query),
         ..LoginPage::default()
     };
 

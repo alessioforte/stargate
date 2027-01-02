@@ -42,7 +42,7 @@ interface Props {
   value?: string;
   options: { label: string; value: string; href: string }[];
   onChange?: (value: string) => void;
-  tooltipLabel?: string;
+  tooltipLabel: string;
   dropdownPosition?: FloatingPosition;
 }
 
@@ -50,7 +50,7 @@ const LanguageSelect: React.FC<Props> = ({
   value,
   options,
   onChange = () => null,
-  tooltipLabel = "Select language",
+  tooltipLabel,
   dropdownPosition,
 }) => {
   const lang = value === "en" ? "gb" : value;

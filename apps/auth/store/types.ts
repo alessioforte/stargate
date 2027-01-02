@@ -14,10 +14,11 @@ import type {
   PendingMfaChallenge,
   PendingPasswordlessChallenge,
 } from "@/lib/auth-flow";
+import type { MessageReference } from "@/i18n/api-messages";
 
 export interface AppMessage {
   type: "info" | "success" | "warning" | "error";
-  text: string;
+  text: MessageReference;
 }
 
 export type AuthStatus =
@@ -38,7 +39,7 @@ export type AuthActionResult =
     }
   | {
       status: "error";
-      message: string;
+      message: MessageReference;
     };
 
 export type ChallengeActionResult =
@@ -48,7 +49,7 @@ export type ChallengeActionResult =
     }
   | {
       status: "error";
-      message: string;
+      message: MessageReference;
     };
 
 export type LinkError =
@@ -64,13 +65,13 @@ export type LinkVerificationResult =
 export type MessageActionResult =
   | {
       status: "success";
-      message: string;
+      message: MessageReference;
       /** Set when the flow started in an app that should receive the user. */
       continuation?: FlowContinuation;
     }
   | {
       status: "error";
-      message: string;
+      message: MessageReference;
       linkError?: LinkError;
     };
 
@@ -91,7 +92,7 @@ export type OrganizationsLoadResult =
     }
   | {
       status: "error";
-      message: string;
+      message: MessageReference;
     };
 
 export type ConsentLoadResult =
@@ -101,7 +102,7 @@ export type ConsentLoadResult =
     }
   | {
       status: "error";
-      message: string;
+      message: MessageReference;
     };
 
 export type StepUpStartResult =
@@ -111,7 +112,7 @@ export type StepUpStartResult =
     }
   | {
       status: "error";
-      message: string;
+      message: MessageReference;
     };
 
 export type StepUpVerifyResult =
@@ -121,7 +122,7 @@ export type StepUpVerifyResult =
     }
   | {
       status: "error";
-      message: string;
+      message: MessageReference;
     };
 
 export type ConsentDecisionResult =
@@ -131,7 +132,7 @@ export type ConsentDecisionResult =
     }
   | {
       status: "error";
-      message: string;
+      message: MessageReference;
     };
 
 export interface State {
@@ -145,19 +146,20 @@ export interface State {
   pendingPasswordless: PendingPasswordlessChallenge | null;
   signup: SignupVerificationResponse | null;
   tokens: LoginResponse | null;
-  error: string | null;
-  organizationError: string | null;
+  error: MessageReference | null;
+  organizationError: MessageReference | null;
   organizationSwitchingId: string | null;
   consentPrompt: ConsentPromptResponse | null;
-  consentError: string | null;
+  consentError: MessageReference | null;
   consentSubmitting: boolean;
   stepUpChallenge: OtpChallengeResponse | null;
-  stepUpError: string | null;
+  stepUpError: MessageReference | null;
   stepUpSubmitting: boolean;
   language: string;
 }
 
 export interface Actions {
+  initializePreferences: () => void;
   setLanguage: (lang: "en" | "it") => void;
   loadApiMessages: (locale?: "en" | "it") => Promise<void>;
   loadFeatures: () => Promise<void>;

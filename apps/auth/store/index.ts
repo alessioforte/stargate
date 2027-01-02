@@ -8,6 +8,7 @@ import {
   storePendingPasswordless,
 } from "@/lib/auth-flow";
 import { getAuthAppConfig } from "@/lib/env";
+import { initializePreferences, saveLanguage } from "@/lib/preferences";
 import services from "@/services";
 import type {
   FeaturesResponse,
@@ -27,7 +28,8 @@ import type {
 } from "./types";
 import {
   registerApiMessageCatalog,
-  resolveApiMessage,
+  apiMessage,
+  type MessageReference,
 } from "@/i18n/api-messages";
 
 /** What a server offers when its features cannot be read: the defaults. */
@@ -65,14 +67,14 @@ function isLoginMFAResponse(
   return Boolean(data && "mfaRequired" in data && data.mfaRequired);
 }
 
-function failure(message: string): AuthActionResult {
+function failure(message: MessageReference): AuthActionResult {
   return {
     status: "error",
     message,
   };
 }
 
-function challengeFailure(message: string): ChallengeActionResult {
+function challengeFailure(message: MessageReference): ChallengeActionResult {
   return {
     status: "error",
     message,
@@ -80,7 +82,7 @@ function challengeFailure(message: string): ChallengeActionResult {
 }
 
 function messageFailure(
-  message: string,
+  message: MessageReference,
   linkError?: LinkError,
 ): MessageActionResult {
   return {
@@ -103,7 +105,9 @@ function signupLinkError(code?: string): LinkError {
   }
 }
 
-function organizationsFailure(message: string): OrganizationsLoadResult {
+function organizationsFailure(
+  message: MessageReference,
+): OrganizationsLoadResult {
   return {
     status: "error",
     message,
@@ -120,7 +124,10 @@ function flowContinuation(
 
 export const store: StateCreator<State & Actions> = (set, get) => ({
   ...initialState,
+  initializePreferences: () =>
+    set({ language: initializePreferences().language }),
   setLanguage: (lang: "en" | "it") => {
+    saveLanguage(lang);
     set({ language: lang });
     if (get().authStatus === "authenticated") {
       void services.auth.updateProfile(lang).catch(() => {
@@ -155,12 +162,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     const response = await services.auth.login(credentials);
 
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Login failed",
-      );
+      const message = apiMessage(response, "feedback.loginFailed");
       set({
         loading: false,
         authStatus: "error",
@@ -172,7 +174,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
 
     if (response.status === 202 || isLoginMFAResponse(response.data)) {
       if (!isLoginMFAResponse(response.data)) {
-        const message = "MFA challenge was not returned by the server";
+        const message = "feedback.mfaMissing";
         set({
           loading: false,
           authStatus: "error",
@@ -189,7 +191,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
         error: null,
         message: {
           type: "info",
-          text: "Additional verification is required to finish signing in.",
+          text: "feedback.mfaRequired",
         },
       });
       storePendingMfa(response.data);
@@ -242,12 +244,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     const response = await services.auth.verifyMFAChallenge(challengeId, code);
 
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "MFA verification failed",
-      );
+      const message = apiMessage(response, "feedback.mfaFailed");
       set({
         loading: false,
         authStatus: "error",
@@ -283,12 +280,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     const response = await services.auth.passwordlessLogin(email);
 
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Passwordless login failed",
-      );
+      const message = apiMessage(response, "feedback.passwordlessFailed");
       set({
         loading: false,
         authStatus: "error",
@@ -310,7 +302,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
       error: null,
       message: {
         type: "info",
-        text: "A verification code was sent to your email.",
+        text: "feedback.codeSent",
       },
     });
     storePendingPasswordless(pendingPasswordless);
@@ -334,11 +326,9 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
+      const message = apiMessage(
         response,
-        "Passwordless verification failed",
+        "feedback.passwordlessVerificationFailed",
       );
       set({
         loading: false,
@@ -376,12 +366,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     const response = await services.auth.forgotPassword(email, interactionId);
 
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Password reset request failed",
-      );
+      const message = apiMessage(response, "feedback.resetRequestFailed");
       set({
         loading: false,
         error: message,
@@ -390,11 +375,10 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
       return messageFailure(message);
     }
 
-    const message = resolveApiMessage(
-      get().language,
-      "messages",
+    const message = apiMessage(
       response.data,
-      response.data.message,
+      "feedback.resetRequested",
+      "messages",
     );
     set({
       loading: false,
@@ -421,12 +405,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     );
 
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Signup request failed",
-      );
+      const message = apiMessage(response, "feedback.signupRequestFailed");
       set({
         loading: false,
         error: message,
@@ -435,11 +414,10 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
       return messageFailure(message);
     }
 
-    const message = resolveApiMessage(
-      get().language,
-      "messages",
+    const message = apiMessage(
       response.data,
-      response.data.message,
+      "feedback.signupRequested",
+      "messages",
     );
     set({
       loading: false,
@@ -478,12 +456,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     const response = await services.auth.changePassword(password, token);
 
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Password change failed",
-      );
+      const message = apiMessage(response, "feedback.passwordChangeFailed");
       set({
         loading: false,
         error: message,
@@ -497,11 +470,10 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
       );
     }
 
-    const message = resolveApiMessage(
-      get().language,
-      "messages",
+    const message = apiMessage(
       response.data,
-      response.data.message,
+      "feedback.passwordChanged",
+      "messages",
     );
     set({
       loading: false,
@@ -526,12 +498,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     const response = await services.auth.getSignup(token);
 
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Signup token verification failed",
-      );
+      const message = apiMessage(response, "feedback.signupVerificationFailed");
       set({
         loading: false,
         error: message,
@@ -563,12 +530,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     const response = await services.auth.completeSignup(payload);
 
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Signup failed",
-      );
+      const message = apiMessage(response, "feedback.signupFailed");
       set({
         loading: false,
         error: message,
@@ -581,11 +543,10 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
       );
     }
 
-    const message = resolveApiMessage(
-      get().language,
-      "messages",
+    const message = apiMessage(
       response.data,
-      response.data.message,
+      "feedback.signupCompleted",
+      "messages",
     );
     set({
       loading: false,
@@ -607,12 +568,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
 
     const response = await services.auth.getOrganizations();
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Failed to load organizations",
-      );
+      const message = apiMessage(response, "feedback.organizationsFailed");
       set({ organizationError: message });
       return organizationsFailure(message);
     }
@@ -634,12 +590,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
 
     const response = await services.auth.switchOrganization(orgId);
     if (response.error) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Failed to switch organization",
-      );
+      const message = apiMessage(response, "feedback.organizationSwitchFailed");
       set({
         organizationError: message,
         organizationSwitchingId: null,
@@ -653,7 +604,11 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     });
     return {
       status: "success",
-      message: response.message ?? "Organization selected",
+      message: apiMessage(
+        response,
+        "feedback.organizationSelected",
+        "messages",
+      ),
     };
   },
   loadConsentPrompt: async (interactionId) => {
@@ -661,12 +616,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
 
     const response = await services.auth.getConsentPrompt(interactionId);
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "This authorization request has expired",
-      );
+      const message = apiMessage(response, "feedback.authorizationExpired");
       set({ consentError: message });
       return { status: "error", message };
     }
@@ -679,12 +629,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
 
     const response = await services.auth.decideConsent(interactionId, approve);
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Failed to save your decision",
-      );
+      const message = apiMessage(response, "feedback.consentFailed");
       set({ consentError: message, consentSubmitting: false });
       return { status: "error", message };
     }
@@ -698,12 +643,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
     const response =
       await services.auth.startSessionMfaChallenge(STEP_UP_PURPOSE);
     if (response.error || !response.data) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Failed to send the verification code",
-      );
+      const message = apiMessage(response, "feedback.codeDeliveryFailed");
       set({ stepUpError: message });
       return { status: "error", message };
     }
@@ -714,7 +654,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
   verifyStepUp: async (interactionId, code) => {
     const challenge = get().stepUpChallenge;
     if (!challenge) {
-      const message = "Request a new verification code";
+      const message = "feedback.codeRequired";
       set({ stepUpError: message });
       return { status: "error", message };
     }
@@ -725,12 +665,7 @@ export const store: StateCreator<State & Actions> = (set, get) => ({
       code,
     );
     if (response.error) {
-      const message = resolveApiMessage(
-        get().language,
-        "errors",
-        response,
-        "Invalid or expired verification code",
-      );
+      const message = apiMessage(response, "feedback.codeInvalid");
       set({ stepUpError: message, stepUpSubmitting: false });
       return { status: "error", message };
     }

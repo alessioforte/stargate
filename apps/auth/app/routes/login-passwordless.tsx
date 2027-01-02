@@ -10,7 +10,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { useForm } from "@mantine/form";
+import { useLocalizedForm } from "@/i18n/form";
 import {
   clearPendingPasswordless,
   getPendingPasswordless,
@@ -50,21 +50,21 @@ export default function PasswordlessLoginPage() {
     storeReturnTo(returnToParam);
   }, [returnToParam]);
 
-  const emailForm = useForm({
+  const emailForm = useLocalizedForm({
     initialValues: {
       email: "",
     },
     validate: {
-      email: (value) => (!value.includes("@") ? t("errors.email") : null),
+      email: (value) => (!value.includes("@") ? "errors.email" : null),
     },
   });
 
-  const codeForm = useForm({
+  const codeForm = useLocalizedForm({
     initialValues: {
       code: "",
     },
     validate: {
-      code: (value) => (value.trim().length < 4 ? t("errors.code") : null),
+      code: (value) => (value.trim().length < 4 ? "errors.code" : null),
     },
   });
 
@@ -85,7 +85,7 @@ export default function PasswordlessLoginPage() {
 
   const handleCodeSubmit = async (values: { code: string }) => {
     if (!challenge) {
-      setLocalError(t("errors.missingChallenge"));
+      setLocalError("errors.missingChallenge");
       return;
     }
 
@@ -118,7 +118,7 @@ export default function PasswordlessLoginPage() {
             message?.type === "error" || localError ? t("error") : undefined
           }
         >
-          {localError ?? message?.text}
+          {localError ? t(localError) : message && t(message.text)}
         </Alert>
       )}
       {!challenge ? (
@@ -146,7 +146,7 @@ export default function PasswordlessLoginPage() {
                 length={6}
                 oneTimeCode
                 type="number"
-                aria-label={t("verificationCode")}
+                ariaLabel={t("verificationCode")}
                 {...codeForm.getInputProps("code")}
               />
             </Box>

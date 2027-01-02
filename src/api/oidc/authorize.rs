@@ -120,7 +120,7 @@ async fn authorize(
 ) -> OAuthResult<Response> {
     // A resumed request replays the parked parameters; the rest of this
     // request's parameters are ignored.
-    let (query, parked_at, consent_stage, step_up_stage) = match query.interaction.as_deref() {
+    let (mut query, parked_at, consent_stage, step_up_stage) = match query.interaction.as_deref() {
         Some(id) => {
             let Some(pending) = interactions::take(id).await? else {
                 return Ok(interactions::expired_login_redirect());
@@ -134,6 +134,9 @@ async fn authorize(
         }
         None => (query, None, None, None),
     };
+    if parked_at.is_none() {
+        query.ui_flow = Some(ulid::Ulid::generate().to_string());
+    }
 
     let client = authorization_client(&query).await?;
     let redirect_uri = query.redirect_uri.as_deref().unwrap_or_default();
@@ -313,11 +316,11 @@ async fn login_redirect(
             .map_err(OAuthErrorResponse::internal)?
             .map(|user| user.email);
     }
-    let login_hint = query.login_hint.clone();
-    let id = interactions::park(query).await?;
+    let id = interactions::park(query.clone()).await?;
     let mut response = found_redirect(interactions::login_page_url(interactions::LoginPage {
         interaction: Some(&id),
-        login_hint: login_hint.as_deref(),
+        login_hint: query.login_hint.as_deref(),
+        ui: Some(&query),
         ..Default::default()
     }))?;
     let cookie = interactions::interaction_cookie(&id, interactions::INTERACTION_TTL_SECS, secure);
@@ -355,13 +358,13 @@ async fn step_up_redirect(
 ) -> OAuthResult<Response> {
     query.interaction = None;
     let id = interactions::park_for_step_up(
-        query,
+        query.clone(),
         interactions::StepUpStage {
             user_id: user.user.id.clone(),
         },
     )
     .await?;
-    found_redirect(interactions::step_up_page_url(&id))
+    found_redirect(interactions::step_up_page_url(&id, &query))
 }
 
 /// Park the request for the signed-in user's consent and send the browser to
@@ -371,8 +374,8 @@ async fn consent_redirect(
     stage: interactions::ConsentStage,
 ) -> OAuthResult<Response> {
     query.interaction = None;
-    let id = interactions::park_for_consent(query, stage).await?;
-    found_redirect(interactions::consent_page_url(&id))
+    let id = interactions::park_for_consent(query.clone(), stage).await?;
+    found_redirect(interactions::consent_page_url(&id, &query))
 }
 
 fn redirect_location(redirect_uri: &str, params: &[(&str, &str)]) -> OAuthResult<String> {

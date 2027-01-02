@@ -14,7 +14,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { useForm } from "@mantine/form";
+import { useLocalizedForm } from "@/i18n/form";
 import { FaGithub } from "react-icons/fa";
 import { FcGoogle } from "react-icons/fc";
 import {
@@ -83,7 +83,7 @@ export default function Login() {
     storeReturnTo(returnToParam);
   }, [returnToParam]);
 
-  const form = useForm<LoginValues>({
+  const form = useLocalizedForm<LoginValues>({
     initialValues: {
       username: "",
       password: "",
@@ -91,9 +91,9 @@ export default function Login() {
     },
     validate: {
       username: (value) =>
-        value.trim().length < 3 ? "Username must be at least 3 chars" : null,
+        value.trim().length < 3 ? "errors.usernameLength" : null,
       password: (value) =>
-        value.length > 5 ? null : "Password must be at least 6 characters",
+        value.length > 5 ? null : "errors.passwordTooShort",
     },
   });
 
@@ -161,7 +161,7 @@ export default function Login() {
               color={message.type === "error" ? "red" : "yellow"}
               title={message.type === "error" ? t("error") : undefined}
             >
-              {message.text}
+              {t(message.text)}
             </Alert>
           )}
           <TextInput

@@ -388,6 +388,10 @@ mod tests {
             serde_json::json!(["openid", "email", "profile", "offline_access"])
         );
         assert_eq!(
+            json["ui_locales_supported"],
+            serde_json::json!(["en", "it"])
+        );
+        assert_eq!(
             json["code_challenge_methods_supported"],
             serde_json::json!(["S256"])
         );

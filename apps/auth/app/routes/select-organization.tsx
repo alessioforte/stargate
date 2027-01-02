@@ -88,7 +88,7 @@ export default function SelectOrganization() {
 
       {error && (
         <Alert color="red" title={t("error")}>
-          {error}
+          {t(error)}
         </Alert>
       )}
 
@@ -120,7 +120,9 @@ export default function SelectOrganization() {
                     {org.name}
                   </Text>
                   <Text size="xs" c="dimmed" tt="capitalize">
-                    {org.role}
+                    {["owner", "admin", "member"].includes(org.role)
+                      ? t(`organizationRoles.${org.role}`)
+                      : org.role}
                   </Text>
                 </Stack>
                 {switching === org.id ? (

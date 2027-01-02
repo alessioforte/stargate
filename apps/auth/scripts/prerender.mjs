@@ -1,7 +1,7 @@
 // Prerenders the pages the provider sends browsers to into `<route>.html`
 // after `vite build`, so they work without JavaScript (their forms post
 // natively to /oauth/login and /oauth/logout/confirm) and hydrate when
-// JavaScript runs. Also writes Mantine's color scheme script as an external
+// JavaScript runs. Also writes the presentation initializer as an external
 // file in `assets/` and references it from every HTML entry, so the pages need
 // no inline script and the Content-Security-Policy can stay `script-src 'self'`.
 import crypto from "node:crypto";
@@ -33,7 +33,7 @@ await build({
   },
 });
 
-const { render, colorSchemeScript } = await import(
+const { render } = await import(
   pathToFileURL(path.join(ssrOutDir, "entry-server.js")).href
 );
 
@@ -43,9 +43,22 @@ if (!template.includes(ROOT_PLACEHOLDER)) {
   throw new Error(`${indexPath} has no ${ROOT_PLACEHOLDER}`);
 }
 
-const schemeScript = colorSchemeScript()
-  .replace(/^<script[^>]*>/, "")
-  .replace(/<\/script>\s*$/, "");
+const bootstrap = await build({
+  configFile: false,
+  logLevel: "warn",
+  build: {
+    write: false,
+    minify: true,
+    lib: {
+      entry: path.join(appRoot, "app/appearance-init.ts"),
+      name: "AuthAppearance",
+      formats: ["iife"],
+    },
+  },
+});
+const schemeScript = bootstrap[0].output.find(
+  (file) => file.type === "chunk",
+).code;
 const schemeHash = crypto
   .createHash("sha256")
   .update(schemeScript)

@@ -13,7 +13,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { useForm } from "@mantine/form";
+import { useLocalizedForm } from "@/i18n/form";
 import { getReturnTo, hrefWithReturnTo, storeReturnTo } from "@/lib/auth-flow";
 import { useTranslations } from "@/i18n";
 import type { FlowContinuation } from "@/services/types";
@@ -75,14 +75,14 @@ function SignupCompletion() {
     null,
   );
 
-  const form = useForm<SignupValues>({
+  const form = useLocalizedForm<SignupValues>({
     initialValues: emptyValues,
     validate: {
-      email: (value) => (!value.includes("@") ? t("errors.email") : null),
+      email: (value) => (!value.includes("@") ? "errors.email" : null),
       password: (value) =>
-        value.length > 5 ? null : t("errors.passwordTooShort"),
+        value.length > 5 ? null : "errors.passwordTooShort",
       confirmPassword: (value, values) =>
-        value === values.password ? null : t("errors.passwordMismatch"),
+        value === values.password ? null : "errors.passwordMismatch",
     },
   });
   const formRef = useRef(form);
@@ -170,7 +170,7 @@ function SignupCompletion() {
             </Title>
           </Center>
           <Text c="dimmed" size="sm">
-            {message?.text ?? t("signupCompletedDescription")}
+            {message ? t(message.text) : t("signupCompletedDescription")}
           </Text>
         </Box>
         {continuation ? (
@@ -231,7 +231,7 @@ function SignupCompletion() {
               color={message.type === "error" ? "red" : "green"}
               title={message.type === "error" ? t("error") : undefined}
             >
-              {message.text}
+              {t(message.text)}
             </Alert>
           )}
           <TextInput

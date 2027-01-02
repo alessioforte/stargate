@@ -2,5 +2,5 @@ import { createTheme } from "@mantine/core";
 
 export const theme = createTheme({});
 
-/** `ColorSchemeScript` must use the same default as the provider. */
+/** The external initializer resolves the browser preference before paint. */
 export const defaultColorScheme = "auto";
