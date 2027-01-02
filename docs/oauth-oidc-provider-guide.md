@@ -515,8 +515,65 @@ codes: `invalid_request`, `unsupported_response_type`, `invalid_scope`,
 `unauthorized_client`, `login_required`, `interaction_required`,
 `consent_required`, `request_not_supported`, and `request_uri_not_supported`.
 Scopes the client is not registered for are ignored. Unknown parameters
-(`display`, `ui_locales`, ...) are ignored. `acr_values` is described in
+(`display`, ...) are ignored. `acr_values` is described in
 "Authentication context" below.
+
+### Login language and theme
+
+An application can include presentation hints in `/oauth/authorize`:
+
+| Parameter | Values |
+| --- | --- |
+| `ui_locales` | Space-separated language tags, most preferred first. Stargate selects the first supported base language, `en` or `it`; for example `fr-CA it-IT en` selects Italian. |
+| `color_scheme` | `light` or `dark`, a Stargate extension. |
+
+`ui_locales` follows [OpenID Connect Core 1.0, section 3.1.2.1](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest).
+The OpenID discovery document publishes `ui_locales_supported: ["en", "it"]`.
+Unknown values are ignored. Locale lists longer than 256 characters are ignored
+as well; invalid hints never prevent authorization.
+
+For example, an Italian application using a dark theme adds the two parameters
+to its normal authorization URL, keeping its state, nonce and PKCE parameters:
+
+```js
+const authorize = new URL("https://identity.example.com/oauth/authorize");
+authorize.search = new URLSearchParams({
+  response_type: "code",
+  client_id: "web-app",
+  redirect_uri: "https://app.example.com/oauth/callback",
+  scope: "openid email profile",
+  state,
+  nonce,
+  code_challenge: challenge,
+  code_challenge_method: "S256",
+  ui_locales: "it-IT en",
+  color_scheme: "dark",
+});
+window.location.assign(authorize);
+```
+
+The hints remain with the parked request and are forwarded to login, consent
+and step-up. A failed password attempt retains them, including the native
+login form used without JavaScript. The Console sends its current language
+and resolved light or dark theme on every login.
+
+With JavaScript, the hosted app resolves each preference in this order:
+
+1. A manual choice made during this flow in the current tab.
+2. The application's parameter.
+3. A manual preference saved during an earlier visit.
+4. The browser's language list or preferred color scheme; English is the
+   language fallback when none is supported.
+
+Parameters never update saved preferences. A manual choice is saved for future
+visits and stays effective through MFA, organization selection, consent,
+step-up and reloads in the same flow. A new authorization flow applies its
+own parameters before earlier preferences. The external initializer sets the
+theme before the first paint, with no inline script; prerendered pages hydrate
+before changing their text to the chosen language. Without JavaScript, the
+prerendered form keeps its build-time text and theme, while the server retains
+the hints for the authorization flow. The logout endpoint continues to ignore
+`ui_locales`.
 
 ### Consent
 

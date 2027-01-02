@@ -1,9 +1,12 @@
 import { createRoot, hydrateRoot } from "react-dom/client";
 import App from "./app";
 import { AppProviders } from "./providers";
+import { initializePreferences } from "@/lib/preferences";
 
 import "@mantine/core/styles.css";
 import "@mantine/notifications/styles.css";
+
+initializePreferences();
 
 const container = document.getElementById("root")!;
 const app = (

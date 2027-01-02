@@ -23,6 +23,13 @@ each in its own browser context:
 Every form post must reach its destination and carry its real origin, never
 `null`.
 
+The same runner also checks the built auth app's language and theme precedence,
+manual choices across reloads and a new flow, hostile optional hints, and
+translation of visible validation and API messages. It samples the first frames
+of login, logout and signed-out in both themes and checks browser errors during
+hydration. The native login case retries an incorrect password and verifies
+that the parked request's presentation hints survive without JavaScript.
+
 ## Layout
 
 - `run.mjs` generates a throwaway state directory and self-signed certificates,

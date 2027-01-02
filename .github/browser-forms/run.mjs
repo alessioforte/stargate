@@ -43,6 +43,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { startRelyingParty } from "./relying-party.mjs";
+import { checkAppearance } from "./appearance.mjs";
 
 // Both servers use self-signed certificates. The browser ignores certificate
 // errors, and the harness's own setup requests go through fetch.
@@ -57,7 +58,8 @@ const authAppDir = path.resolve(
   process.env.AUTH_APP_DIR ?? path.join(repoRoot, ".stargate/apps/auth"),
 );
 const transactionalDir = path.resolve(
-  process.env.TRANSACTIONAL_DIR ?? path.join(repoRoot, ".stargate/transactional"),
+  process.env.TRANSACTIONAL_DIR ??
+    path.join(repoRoot, ".stargate/transactional"),
 );
 
 const ISSUER = "https://127.0.0.1:5443";
@@ -99,6 +101,7 @@ try {
     await logoutConfirmation(browser);
     await nativeLogin(browser);
     await formPost(browser, relyingParty);
+    await checkAppearance(browser, ISSUER);
   } finally {
     if (browser) {
       await browser.close();
@@ -106,7 +109,9 @@ try {
     await relyingParty.close();
   }
 
-  console.log("native forms: logout, no-JS login and form_post reached their origins");
+  console.log(
+    "native forms: logout, no-JS login and form_post reached their origins",
+  );
 } catch (error) {
   if (server) {
     console.error(`\n--- stargate output ---\n${server.logs()}`);
@@ -176,7 +181,7 @@ async function nativeLogin(browser) {
     const posts = watchPosts(page);
 
     await page.goto(
-      authorizeUrl({ redirectUri: `${RP_A}/login-cb`, state: "login-state" }),
+      `${authorizeUrl({ redirectUri: `${RP_A}/login-cb`, state: "login-state" })}&ui_locales=fr%20it-IT%20en&color_scheme=dark`,
     );
     assert.equal(
       new URL(page.url()).pathname,
@@ -184,16 +189,27 @@ async function nativeLogin(browser) {
       "an anonymous authorization request should reach the login page",
     );
 
+    const loginPage = new URL(page.url());
+    assert.equal(loginPage.searchParams.get("ui_locales"), "it");
+    assert.equal(loginPage.searchParams.get("color_scheme"), "dark");
+    await page.fill('input[name="username"]', USER.email);
+    await page.fill('input[name="password"]', "Incorrect-Password-9281!");
+    await page.locator('button[type="submit"]').click();
+    const retry = new URL(page.url());
+    for (const name of ["return_to", "ui_locales", "color_scheme", "flow"]) {
+      assert.equal(
+        retry.searchParams.get(name),
+        loginPage.searchParams.get(name),
+      );
+    }
+    assert.equal(retry.searchParams.get("error"), "invalid_credentials");
+
     await page.fill('input[name="username"]', USER.email);
     await page.fill('input[name="password"]', USER.password);
     await page.locator('button[type="submit"]').click();
 
     const landed = new URL(page.url());
-    assert.equal(
-      landed.origin,
-      RP_A,
-      `the no-JS login stopped at ${landed}`,
-    );
+    assert.equal(landed.origin, RP_A, `the no-JS login stopped at ${landed}`);
     assert.equal(landed.pathname, "/login-cb");
     assert.equal(
       landed.searchParams.get("state"),
@@ -243,7 +259,8 @@ async function formPost(browser, relyingParty) {
     await page.locator("#done").waitFor();
 
     const post = relyingParty.requests.find(
-      (request) => request.method === "POST" && request.path === "/form-post-cb",
+      (request) =>
+        request.method === "POST" && request.path === "/form-post-cb",
     );
     assert.ok(post, "the form_post page should post to the relying party");
     assert.equal(
@@ -377,7 +394,10 @@ function generateCertificates(dir) {
 
 function prepareState() {
   mkdirSync(stateDir, { recursive: true });
-  copyFileSync(path.join(here, "stargate-config.yaml"), path.join(stateDir, "config.yaml"));
+  copyFileSync(
+    path.join(here, "stargate-config.yaml"),
+    path.join(stateDir, "config.yaml"),
+  );
   assert.ok(
     existsSync(path.join(authAppDir, "login.html")),
     `no auth app build at ${authAppDir}; run npm run build in apps/auth`,
@@ -386,7 +406,9 @@ function prepareState() {
     existsSync(transactionalDir),
     `no email templates at ${transactionalDir}; run npm run export in apps/mail`,
   );
-  cpSync(transactionalDir, path.join(stateDir, "transactional"), { recursive: true });
+  cpSync(transactionalDir, path.join(stateDir, "transactional"), {
+    recursive: true,
+  });
 }
 
 function stateEnvironment() {

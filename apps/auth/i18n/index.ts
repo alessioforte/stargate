@@ -3,10 +3,17 @@ import {
   createElement,
   useCallback,
   useContext,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import en from "./locales/en.json";
 import it from "./locales/it.json";
+import {
+  catalogVersion,
+  resolveApiMessage,
+  subscribeToCatalogs,
+  type MessageReference,
+} from "./api-messages";
 
 const messages = {
   en,
@@ -41,9 +48,17 @@ function interpolate(message: string, values?: TranslationValues) {
 
 export function translate(
   locale: string,
-  key: string,
+  key: MessageReference,
   values?: TranslationValues,
-) {
+): string {
+  if (typeof key !== "string") {
+    return resolveApiMessage(
+      locale,
+      key.group,
+      key,
+      translate(locale, key.fallbackKey),
+    );
+  }
   const normalizedLocale = normalizeLocale(locale);
   const message =
     resolveMessage(messages[normalizedLocale], key) ??
@@ -55,11 +70,16 @@ export function translate(
 
 export function useTranslations() {
   const language = useContext(LanguageContext);
+  const version = useSyncExternalStore(
+    subscribeToCatalogs,
+    catalogVersion,
+    () => 0,
+  );
 
   return useCallback(
-    (key: string, values?: TranslationValues) =>
+    (key: MessageReference, values?: TranslationValues) =>
       translate(language, key, values),
-    [language],
+    [language, version],
   );
 }
 

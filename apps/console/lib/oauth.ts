@@ -167,7 +167,18 @@ export function clearOAuthRequest() {
   window.sessionStorage.removeItem(OAUTH_REQUEST_KEY);
 }
 
-export async function buildAuthorizeUrl(returnPath: string) {
+function uiPreferences(language: string) {
+  return {
+    ui_locales: language === "it" ? "it" : "en",
+    color_scheme:
+      document.documentElement.getAttribute("data-mantine-color-scheme") ===
+      "dark"
+        ? "dark"
+        : "light",
+  };
+}
+
+export async function buildAuthorizeUrl(returnPath: string, language: string) {
   const config = getOAuthConfig();
   const codeVerifier = randomString(64);
   const codeChallenge = base64UrlEncode(await sha256(codeVerifier));
@@ -187,6 +198,7 @@ export async function buildAuthorizeUrl(returnPath: string) {
     state,
     code_challenge: codeChallenge,
     code_challenge_method: "S256",
+    ...uiPreferences(language),
   });
 
   return `${config.issuerUrl}/oauth/authorize?${params.toString()}`;
@@ -197,11 +209,21 @@ function authAppUrl(authUrl: string, path: string) {
   return new URL(path.replace(/^\/+/, ""), base);
 }
 
-export async function redirectToHostedLogin(returnPath: string) {
+export async function redirectToHostedLogin(
+  returnPath: string,
+  language: string,
+) {
   const config = getOAuthConfig();
-  const authorizeUrl = await buildAuthorizeUrl(returnPath);
+  const authorizeUrl = await buildAuthorizeUrl(returnPath, language);
   const loginUrl = authAppUrl(config.authUrl, "/login");
   loginUrl.searchParams.set("return_to", authorizeUrl);
+  for (const [name, value] of Object.entries(uiPreferences(language))) {
+    loginUrl.searchParams.set(name, value);
+  }
+  loginUrl.searchParams.set(
+    "flow",
+    new URL(authorizeUrl).searchParams.get("state")!,
+  );
   window.location.assign(loginUrl.toString());
 }
 
@@ -331,7 +353,7 @@ export function buildEndSessionUrl(idToken: string) {
   return `${config.issuerUrl}/oauth/logout?${params.toString()}`;
 }
 
-export async function logoutAndRedirect(returnPath = "/") {
+export async function logoutAndRedirect(returnPath: string, language: string) {
   const tokens = getStoredTokens();
 
   if (tokens?.refresh_token) {
@@ -347,5 +369,5 @@ export async function logoutAndRedirect(returnPath = "/") {
     window.location.assign(buildEndSessionUrl(tokens.id_token));
     return;
   }
-  await redirectToHostedLogin(returnPath);
+  await redirectToHostedLogin(returnPath, language);
 }

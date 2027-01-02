@@ -284,7 +284,7 @@ async function redirectToLogin(
     adminSessionWarning: false,
   });
   try {
-    await redirectToHostedLogin(returnPath);
+    await redirectToHostedLogin(returnPath, language);
     return { status: "redirecting" };
   } catch (error: unknown) {
     const message = errorMessage(
@@ -481,7 +481,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
     if (params.error) {
       if (params.error === "login_required") {
         try {
-          await redirectToHostedLogin(request.returnPath);
+          await redirectToHostedLogin(request.returnPath, get().language);
           return { status: "redirecting" };
         } catch (error: unknown) {
           return {
@@ -571,7 +571,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       adminSessionWarning: false,
     });
     try {
-      await logoutAndRedirect(returnPath);
+      await logoutAndRedirect(returnPath, get().language);
     } catch (error: unknown) {
       const message = errorMessage(
         error,
@@ -602,7 +602,7 @@ const store: StateCreator<State & Actions> = (set, get) => ({
       adminSessionWarning: false,
     });
     try {
-      await redirectToHostedLogin(returnPath);
+      await redirectToHostedLogin(returnPath, get().language);
       return { status: "redirecting" };
     } catch (error: unknown) {
       const message = errorMessage(

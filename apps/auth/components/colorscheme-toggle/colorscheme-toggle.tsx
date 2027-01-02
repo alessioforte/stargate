@@ -8,6 +8,7 @@ import {
 import { CiLight, CiDark } from "react-icons/ci";
 
 interface Props {
+  label: string;
   color?: string;
   className?: string;
   size?: string;
@@ -20,6 +21,7 @@ const ColorSchemeToggle: React.FC<Props> = ({
   color = "gray",
   className,
   size = "xl",
+  label,
 }) => {
   const { setColorScheme } = useMantineColorScheme();
   const computedColorScheme = useComputedColorScheme("light", {
@@ -28,7 +30,7 @@ const ColorSchemeToggle: React.FC<Props> = ({
   return (
     <ActionIcon
       size={size}
-      aria-label="Theme toggle"
+      aria-label={label}
       className={className}
       variant="transparent"
       color={color}

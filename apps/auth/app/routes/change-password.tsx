@@ -12,7 +12,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { useForm } from "@mantine/form";
+import { useLocalizedForm } from "@/i18n/form";
 import { getReturnTo, hrefWithReturnTo, storeReturnTo } from "@/lib/auth-flow";
 import { useTranslations } from "@/i18n";
 import type { FlowContinuation } from "@/services/types";
@@ -61,16 +61,16 @@ function ChangePasswordForm({ token }: { token: string }) {
     };
   }, [token, verifyPasswordReset]);
 
-  const form = useForm<ChangePasswordValues>({
+  const form = useLocalizedForm<ChangePasswordValues>({
     initialValues: {
       password: "",
       confirmPassword: "",
     },
     validate: {
       password: (value) =>
-        value.length > 5 ? null : t("errors.passwordTooShort"),
+        value.length > 5 ? null : "errors.passwordTooShort",
       confirmPassword: (value, values) =>
-        value === values.password ? null : t("errors.passwordMismatch"),
+        value === values.password ? null : "errors.passwordMismatch",
     },
   });
 
@@ -95,7 +95,7 @@ function ChangePasswordForm({ token }: { token: string }) {
           </Center>
           {message && (
             <Text c="dimmed" size="sm">
-              {message.text}
+              {t(message.text)}
             </Text>
           )}
         </Box>
@@ -147,7 +147,7 @@ function ChangePasswordForm({ token }: { token: string }) {
               color={message.type === "error" ? "red" : "green"}
               title={message.type === "error" ? t("error") : undefined}
             >
-              {message.text}
+              {t(message.text)}
             </Alert>
           )}
           <PasswordInput

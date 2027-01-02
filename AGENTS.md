@@ -916,6 +916,13 @@ Provider login (one login UI, the hosted auth app):
   `{i:<id>}:authorize` (10 min) and redirects to
   `/auth/login?return_to=<issuer>/oauth/authorize?interaction={id}` (+ `login_hint`),
   setting the `oauth_interaction` cookie (`SameSite=Strict`, `Path=/oauth/login`).
+- Authorization requests accept `ui_locales` (first supported `en`/`it` base
+  language in preference order) and `color_scheme` (`light`/`dark`). Unknown
+  hints are ignored. Parked requests retain them and an opaque `ui_flow`,
+  forwarded as `flow` to the hosted login, consent and step-up pages. New
+  authorization requests replace the flow ID. Parked requests are written as
+  named MessagePack fields, so optional request parameters remain readable
+  across mixed replicas. Discovery advertises `ui_locales_supported`.
 - With JS the SPA signs in via `/account/login` and follows `return_to`; a session
   newer than the parked request satisfies `prompt=login` / `max_age`.
 - If the parked request expired or was already completed, GET and POST
@@ -924,7 +931,7 @@ Provider login (one login UI, the hosted auth app):
 - The `apps/auth` build prerenders the login, logout, and signed-out routes
   (`scripts/prerender.mjs`, `app/entry-server.tsx`) into `<route>.html`, served by
   `src/api/apps/auth.rs` (same list) for `/auth/<route>`; `app/main.tsx` hydrates them.
-  The prerender also writes Mantine's color-scheme script as a hashed file under
+  The prerender also bundles `app/appearance-init.ts` as a hashed file under
   `assets/` and references it from every HTML entry, so the pages have no inline
   script and the CSP stays `script-src 'self'`.
   Keep the first render of hydrated routes free of URL/storage reads
@@ -1832,6 +1839,16 @@ guard; unresponsive peers log at debug level.
   (`lib/env.ts` `socialSignInUrl`), and, in `open` signup mode, a sign-up link; `/signup` without a
   token is the request form (`signup-request.tsx`), or explains that accounts come from
   an administrator.
+  `lib/preferences.ts` resolves presentation preferences: a manual choice in
+  the current tab's flow, the URL hint, a saved manual preference, then the
+  browser. `stargate.auth.appearance` in sessionStorage keeps flow hints and
+  overrides; `stargate.auth.language` and `mantine-color-scheme-value` in
+  localStorage keep only manual preferences. The external initializer sets the
+  theme before paint; the store initializes language after hydration. The
+  Console passes its language and resolved theme to every hosted login and
+  authorization request. Auth messages store catalog references, and
+  `i18n/form.ts` translates validation keys at render time, so visible feedback
+  follows language changes.
   Signup and password-reset completions show "Continue to <app>" from the server's
   `continueUrl`; the app sends `interactionId` (read from the `return_to` query,
   `lib/auth-flow.ts` `getInteractionId`) when the flow began in a client, and never
@@ -1866,7 +1883,7 @@ app's policy leaves `form-action` unrestricted because its native forms are
 followed by redirects to relying-party origins; the Console keeps `form-action`
 limited to its own origins. HTML is `no-cache` and the hashed files under
 `assets/` are cached as immutable; precompressed variants add
-`Vary: Accept-Encoding`. The auth build writes Mantine's color-scheme script as
+`Vary: Accept-Encoding`. The auth build bundles the presentation initializer as
 an external `assets/` file, so its pages need no inline script.
 
 Commands (inside `apps/console` or `apps/auth`): `npm run dev`, `npm run build`,

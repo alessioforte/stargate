@@ -102,8 +102,12 @@ async fn park_with(
 }
 
 async fn save(id: &str, pending: &PendingAuthorization) -> OAuthResult<()> {
+    // Named fields keep optional authorization parameters independent of
+    // their position when replicas read each other's parked requests.
+    let document =
+        serde_json::to_value(pending).map_err(crate::err::OAuthErrorResponse::internal)?;
     crate::data::store::use_store()
-        .set(&key(id), pending, Some(INTERACTION_TTL_SECS))
+        .set(&key(id), &document, Some(INTERACTION_TTL_SECS))
         .await
         .map_err(Into::into)
 }
@@ -153,6 +157,45 @@ pub async fn take(id: &str) -> OAuthResult<Option<PendingAuthorization>> {
 #[cfg(all(test, feature = "memory"))]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn presentation_hints_survive_parking_and_resuming() {
+        let query: AuthorizationRequest = serde_json::from_value(serde_json::json!({
+            "client_id": "sample-client", "ui_locales": "fr it-IT en",
+            "color_scheme": "dark", "ui_flow": "sample-flow",
+        }))
+        .unwrap();
+        let id = park(query).await.unwrap();
+        let document: serde_json::Value = crate::data::store::use_store()
+            .get(&key(&id))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(document.is_object());
+        assert!(document["query"].is_object());
+        let pending = take(&id).await.unwrap().unwrap();
+        assert_eq!(pending.query.ui_locales.as_deref(), Some("it"));
+        assert_eq!(pending.query.color_scheme.as_deref(), Some("dark"));
+        assert_eq!(pending.query.ui_flow.as_deref(), Some("sample-flow"));
+        assert!(get(&id).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn positional_requests_without_presentation_hints_still_resume() {
+        // The published request has eighteen optional positional fields.
+        // Optional hints are appended, and the normal serde defaults apply.
+        let document = serde_json::json!([vec![None::<String>; 18], 100, null, null]);
+        let id = ulid::Ulid::generate().to_string();
+        crate::data::store::use_store()
+            .set(&key(&id), &document, Some(INTERACTION_TTL_SECS))
+            .await
+            .unwrap();
+        let pending = take(&id).await.unwrap().unwrap();
+        assert_eq!(pending.created_at, 100);
+        assert!(pending.query.ui_locales.is_none());
+        assert!(pending.query.color_scheme.is_none());
+        assert!(pending.query.ui_flow.is_none());
+    }
 
     #[tokio::test]
     async fn consent_approval_is_bound_to_the_parked_user() {

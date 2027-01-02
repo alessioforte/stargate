@@ -71,6 +71,8 @@ pub struct OpenIdConfiguration {
     /// Session assurance levels a client can ask for with `acr_values`.
     acr_values_supported: Vec<String>,
     scopes_supported: Vec<String>,
+    /// Hosted UI languages (OpenID Connect Discovery 1.0, section 3).
+    ui_locales_supported: Vec<String>,
     claims_supported: Vec<String>,
     code_challenge_methods_supported: Vec<String>,
     token_endpoint_auth_methods_supported: Vec<String>,
@@ -264,6 +266,7 @@ pub fn openid_configuration(
             SCOPE_PROFILE.to_string(),
             SCOPE_OFFLINE_ACCESS.to_string(),
         ],
+        ui_locales_supported: vec!["en".to_string(), "it".to_string()],
         claims_supported: vec![
             "sub".to_string(),
             "aud".to_string(),

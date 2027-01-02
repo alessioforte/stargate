@@ -2,7 +2,7 @@ import { Box, Group } from "@mantine/core";
 import { useEffect } from "react";
 import { Outlet } from "react-router";
 import { ColorSchemeToggle, LanguageSelect } from "@/components";
-import { TranslationProvider } from "@/i18n";
+import { TranslationProvider, translate } from "@/i18n";
 import useStore from "@/store";
 
 export default function AuthLayout() {
@@ -10,6 +10,13 @@ export default function AuthLayout() {
   const setLanguage = useStore((state) => state.setLanguage);
   const loadApiMessages = useStore((state) => state.loadApiMessages);
   const loadFeatures = useStore((state) => state.loadFeatures);
+  const initializePreferences = useStore(
+    (state) => state.initializePreferences,
+  );
+
+  useEffect(() => {
+    initializePreferences();
+  }, [initializePreferences]);
 
   useEffect(() => {
     void loadApiMessages(language === "it" ? "it" : "en");
@@ -28,17 +35,26 @@ export default function AuthLayout() {
           <LanguageSelect
             value={language}
             options={[
-              { label: "English", value: "en", href: "" },
-              { label: "Italiano", value: "it", href: "" },
+              {
+                label: translate(language, "languages.en"),
+                value: "en",
+                href: "",
+              },
+              {
+                label: translate(language, "languages.it"),
+                value: "it",
+                href: "",
+              },
             ]}
             dropdownPosition="bottom-end"
+            tooltipLabel={translate(language, "selectLanguage")}
             onChange={(value) => {
               if (value === "en" || value === "it") {
                 setLanguage(value);
               }
             }}
           />
-          <ColorSchemeToggle />
+          <ColorSchemeToggle label={translate(language, "toggleTheme")} />
         </Group>
         <main className="auth-main">
           <Box className="auth-panel">

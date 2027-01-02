@@ -10,7 +10,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { useForm } from "@mantine/form";
+import { useLocalizedForm } from "@/i18n/form";
 import { getReturnTo, hrefWithReturnTo, storeReturnTo } from "@/lib/auth-flow";
 import { useTranslations } from "@/i18n";
 import useStore from "@/store";
@@ -39,18 +39,18 @@ export default function LoginMFAPage() {
     }
   }, [resumeLoginMfa, searchParams, setSearchParams]);
 
-  const form = useForm({
+  const form = useLocalizedForm({
     initialValues: {
       code: "",
     },
     validate: {
-      code: (value) => (value.trim().length < 4 ? t("errors.code") : null),
+      code: (value) => (value.trim().length < 4 ? "errors.code" : null),
     },
   });
 
   const handleSubmit = async (values: { code: string }) => {
     if (!challenge) {
-      setLocalError(t("errors.missingChallenge"));
+      setLocalError("errors.missingChallenge");
       return;
     }
 
@@ -84,7 +84,7 @@ export default function LoginMFAPage() {
                 message?.type === "error" || localError ? t("error") : undefined
               }
             >
-              {localError ?? message?.text}
+              {localError ? t(localError) : message && t(message.text)}
             </Alert>
           )}
           <Flex my="md" justify="center">
@@ -92,7 +92,7 @@ export default function LoginMFAPage() {
               length={6}
               oneTimeCode
               type="number"
-              aria-label={t("verificationCode")}
+              ariaLabel={t("verificationCode")}
               {...form.getInputProps("code")}
             />
           </Flex>

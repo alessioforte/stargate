@@ -64,7 +64,7 @@ export default function Consent() {
   if (!prompt) {
     return error ? (
       <Alert color="red" title={t("error")}>
-        {error}
+        {t(error)}
       </Alert>
     ) : (
       <Center p="xl">
@@ -98,7 +98,7 @@ export default function Consent() {
 
       {error && (
         <Alert color="red" title={t("error")}>
-          {error}
+          {t(error)}
         </Alert>
       )}
 

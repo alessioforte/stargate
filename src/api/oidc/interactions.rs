@@ -9,6 +9,7 @@
 //! Consent and step-up send the browser to the app's consent page (see
 //! `consent.rs`) and step-up page.
 
+use crate::iam::oidc::request::AuthorizationRequest;
 use axum::body::Body;
 use axum::response::Response;
 use http::header::{CACHE_CONTROL, LOCATION};
@@ -51,6 +52,8 @@ pub(crate) struct LoginPage<'a> {
     pub(crate) error: Option<&'a str>,
     /// The relying party's `login_hint`, prefilled as the username.
     pub(crate) login_hint: Option<&'a str>,
+    /// Presentation hints from the parked authorization request.
+    pub(crate) ui: Option<&'a AuthorizationRequest>,
 }
 
 /// The hosted auth app's login page URL. `return_to` is absolute because
@@ -98,6 +101,9 @@ fn login_page_url_from(auth_app: &str, endpoint_base: &str, page: LoginPage) -> 
     {
         query.append_pair("login_hint", hint);
     }
+    if let Some(ui) = page.ui {
+        append_ui_hints(&mut query, ui);
+    }
     let query = query.finish();
 
     let login = format!("{}/login", auth_app.trim_end_matches('/'));
@@ -109,25 +115,39 @@ fn login_page_url_from(auth_app: &str, endpoint_base: &str, page: LoginPage) -> 
 }
 
 /// The hosted auth app's step-up page (email code) for a parked request.
-pub(crate) fn step_up_page_url(id: &str) -> String {
-    let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("interaction", id)
-        .finish();
-    format!(
-        "{}/step-up?{query}",
-        crate::web::links::auth_app_href().trim_end_matches('/')
-    )
+pub(crate) fn step_up_page_url(id: &str, ui: &AuthorizationRequest) -> String {
+    interaction_page_url("step-up", id, ui)
 }
 
 /// The hosted auth app's consent page for a parked request.
-pub(crate) fn consent_page_url(id: &str) -> String {
-    let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("interaction", id)
-        .finish();
+pub(crate) fn consent_page_url(id: &str, ui: &AuthorizationRequest) -> String {
+    interaction_page_url("consent", id, ui)
+}
+
+fn interaction_page_url(page: &str, id: &str, ui: &AuthorizationRequest) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("interaction", id);
+    append_ui_hints(&mut query, ui);
     format!(
-        "{}/consent?{query}",
-        crate::web::links::auth_app_href().trim_end_matches('/')
+        "{}/{page}?{}",
+        crate::web::links::auth_app_href().trim_end_matches('/'),
+        query.finish()
     )
+}
+
+fn append_ui_hints(
+    query: &mut url::form_urlencoded::Serializer<'_, String>,
+    ui: &AuthorizationRequest,
+) {
+    for (name, value) in [
+        ("ui_locales", ui.ui_locales.as_deref()),
+        ("color_scheme", ui.color_scheme.as_deref()),
+        ("flow", ui.ui_flow.as_deref()),
+    ] {
+        if let Some(value) = value {
+            query.append_pair(name, value);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -167,6 +187,7 @@ mod tests {
                     interaction: Some("abc"),
                     error: Some("invalid_credentials"),
                     login_hint: Some(" alice@example.com "),
+                    ..LoginPage::default()
                 }
             ),
             "https://login.example.com/login?return_to=https%3A%2F%2Fid.example.com%2Foauth%2Fauthorize%3Finteraction%3Dabc&error=invalid_credentials&login_hint=alice%40example.com"
@@ -195,5 +216,45 @@ mod tests {
         assert!(cookie.contains("Max-Age=600"));
         assert!(!cookie.contains("Secure"));
         assert!(interaction_cookie("abc", 600, true).ends_with("; Secure"));
+    }
+
+    #[test]
+    fn login_errors_keep_only_normalized_presentation_hints() {
+        let query: AuthorizationRequest = serde_json::from_value(serde_json::json!({
+            "ui_locales": "fr it-IT en", "color_scheme": "dark", "ui_flow": "sample-flow",
+        }))
+        .unwrap();
+        let url = login_page_url_from(
+            "https://login.example.com/auth",
+            "https://id.example.com",
+            LoginPage {
+                interaction: Some("abc"),
+                error: Some("invalid_credentials"),
+                ui: Some(&query),
+                ..Default::default()
+            },
+        );
+        let url = url::Url::parse(&url).unwrap();
+        let params: std::collections::HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(params["ui_locales"], "it");
+        assert_eq!(params["color_scheme"], "dark");
+        assert_eq!(params["flow"], "sample-flow");
+        assert_eq!(params["error"], "invalid_credentials");
+
+        for value in ["it ".repeat(1000), "\"><script>alert(1)</script>".into()] {
+            let query: AuthorizationRequest = serde_json::from_value(serde_json::json!({
+                "ui_locales": value, "color_scheme": value,
+            }))
+            .unwrap();
+            let url = login_page_url_from(
+                "/auth",
+                "https://id.example.com",
+                LoginPage {
+                    ui: Some(&query),
+                    ..Default::default()
+                },
+            );
+            assert_eq!(url, "/auth/login");
+        }
     }
 }

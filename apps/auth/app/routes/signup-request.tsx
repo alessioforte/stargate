@@ -12,7 +12,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { useForm } from "@mantine/form";
+import { useLocalizedForm } from "@/i18n/form";
 import {
   getInteractionId,
   getReturnTo,
@@ -43,12 +43,12 @@ export default function SignupRequest() {
     storeReturnTo(returnToParam);
   }, [returnToParam]);
 
-  const form = useForm({
+  const form = useLocalizedForm({
     initialValues: {
       email: "",
     },
     validate: {
-      email: (value) => (!value.includes("@") ? t("errors.email") : null),
+      email: (value) => (!value.includes("@") ? "errors.email" : null),
     },
   });
 
@@ -103,7 +103,7 @@ export default function SignupRequest() {
               color={message.type === "error" ? "red" : "green"}
               title={message.type === "error" ? t("error") : undefined}
             >
-              {message.text}
+              {t(message.text)}
             </Alert>
           )}
           <TextInput
