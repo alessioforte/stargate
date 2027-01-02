@@ -889,9 +889,10 @@ async fn a_change_scoped_to_an_organization_reaches_only_its_invitations() {
 #[tokio::test]
 async fn sqlite_organization_invitations_read_their_index_in_order() {
     let service = database().await;
-    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-        "EXPLAIN QUERY PLAN SELECT * FROM user_invitations WHERE organization_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 20",
-    )
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN SELECT {} FROM user_invitations WHERE organization_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 20",
+        UserInvitation::COLUMNS
+    )))
     .bind("organization")
     .bind(Timestamp::now())
     .bind("position")
@@ -925,9 +926,10 @@ async fn postgres_organization_invitations_read_their_index_in_order() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    let plan: Vec<(String,)> = sqlx::query_as(
-        "EXPLAIN SELECT * FROM user_invitations WHERE organization_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 20",
-    )
+    let plan: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN SELECT {} FROM user_invitations WHERE organization_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 20",
+        UserInvitation::COLUMNS
+    )))
     .bind("organization")
     .bind(Timestamp::now())
     .bind("position")

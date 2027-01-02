@@ -62,9 +62,28 @@ pub fn like_contains(query: &str) -> String {
     pattern
 }
 
+/// Prefix every column of a comma-separated list with a table alias, for
+/// queries that join other tables.
+pub fn qualified(alias: &str, columns: &str) -> String {
+    columns
+        .split(", ")
+        .map(|column| format!("{alias}.{column}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::like_contains;
+    use super::{like_contains, qualified};
+
+    #[test]
+    fn qualified_prefixes_every_column() {
+        assert_eq!(qualified("e", "id"), "e.id");
+        assert_eq!(
+            qualified("e", "id, name, created_at"),
+            "e.id, e.name, e.created_at"
+        );
+    }
 
     #[test]
     fn like_contains_escapes_wildcards() {

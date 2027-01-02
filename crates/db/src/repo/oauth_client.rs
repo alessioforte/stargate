@@ -42,8 +42,9 @@ impl OAuthClientRepository {
                 updated_at
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = OAuthClient::COLUMNS,
             tbl = OAUTH_CLIENT
         )))
         .bind(&client.client_id)
@@ -81,7 +82,8 @@ impl OAuthClientRepository {
         E: crate::backend::ReadExecutor<'c>,
     {
         let row = sqlx::query_as::<_, OAuthClient>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {tbl} WHERE client_id = $1",
+            "SELECT {columns} FROM {tbl} WHERE client_id = $1",
+            columns = OAuthClient::COLUMNS,
             tbl = OAUTH_CLIENT
         )))
         .bind(client_id)
@@ -97,7 +99,8 @@ impl OAuthClientRepository {
         client_id: &str,
     ) -> Result<Option<OAuthClient>> {
         let row = sqlx::query_as::<_, OAuthClient>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {tbl} WHERE client_id = $1 {for_update}",
+            "SELECT {columns} FROM {tbl} WHERE client_id = $1 {for_update}",
+            columns = OAuthClient::COLUMNS,
             tbl = OAUTH_CLIENT,
             for_update = crate::backend::FOR_UPDATE,
         )))
@@ -148,8 +151,9 @@ impl OAuthClientRepository {
                 attrs = $16,
                 updated_at = $17
             WHERE client_id = $1
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = OAuthClient::COLUMNS,
             tbl = OAUTH_CLIENT
         )))
         .bind(&client.client_id)
@@ -187,8 +191,9 @@ impl OAuthClientRepository {
             UPDATE {tbl}
             SET client_secret_hash = $2, updated_at = $3
             WHERE client_id = $1
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = OAuthClient::COLUMNS,
             tbl = OAUTH_CLIENT
         )))
         .bind(client_id)
@@ -212,8 +217,9 @@ impl OAuthClientRepository {
             UPDATE {tbl}
             SET enabled = $2, updated_at = $3
             WHERE client_id = $1
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = OAuthClient::COLUMNS,
             tbl = OAUTH_CLIENT
         )))
         .bind(client_id)
@@ -258,8 +264,9 @@ impl OAuthClientRepository {
         E: crate::backend::ReadExecutor<'c>,
     {
         let mut sql = super::listing::search(
-            "oauth_clients",
+            OAUTH_CLIENT,
             "client_id",
+            OAuthClient::COLUMNS,
             &["client_id", "name", "description"],
             page,
         );

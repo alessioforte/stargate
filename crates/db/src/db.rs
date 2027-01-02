@@ -1,9 +1,8 @@
 use crate::ent::{
     AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, ConfigDocument, ConfigKind, ConfigRevision,
-    ConfigSaveOutcome, ConfigSource, ConfigVersionSummary, Credential, CredentialHistory,
-    CredentialType, NewOrganizationMembership, OAuthClient, OAuthConsent, OrgMember, OrgMembership,
-    Organization, OrganizationMembershipMutation, Profile, ServiceAccount, SuperAdmin,
-    TrustedAuditContext, User,
+    ConfigSaveOutcome, ConfigSource, ConfigVersionSummary, Credential, CredentialType,
+    NewOrganizationMembership, OAuthClient, OAuthConsent, OrgMember, OrgMembership, Organization,
+    OrganizationMembershipMutation, Profile, ServiceAccount, SuperAdmin, TrustedAuditContext, User,
 };
 use anyhow::Result;
 use serde_json::Value as JsonValue;
@@ -103,11 +102,7 @@ pub trait DbStore {
         credential_type: CredentialType,
     ) -> Result<Option<Credential>>;
     /// Most recent previous password hashes, newest first.
-    async fn get_credential_history(
-        &self,
-        user_id: &str,
-        limit: i64,
-    ) -> Result<Vec<CredentialHistory>>;
+    async fn get_credential_history(&self, user_id: &str, limit: i64) -> Result<Vec<String>>;
     /// Upgrade a stored password hash in place (same password, new hash
     /// parameters). Does not touch `updated_at` or history. Returns `false`
     /// when the stored hash no longer matches `old_value`.

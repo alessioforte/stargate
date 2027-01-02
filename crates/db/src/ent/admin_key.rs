@@ -16,6 +16,9 @@ pub struct AdminKey {
 }
 
 impl AdminKey {
+    pub(crate) const COLUMNS: &str =
+        "id, key_hash, label, permissions, allowed_listeners, revoked, created_at, updated_at";
+
     pub fn new(
         key_hash: String,
         label: Option<String>,

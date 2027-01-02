@@ -21,6 +21,8 @@ pub struct Credential {
 }
 
 impl Credential {
+    pub(crate) const COLUMNS: &str = "id, user_id, type, value, created_at, updated_at";
+
     pub fn new(user_id: String, credential_type: CredentialType, value: String) -> Self {
         let id = ulid::Ulid::generate().to_string();
         let now = Timestamp::now();
@@ -31,26 +33,6 @@ impl Credential {
             value,
             created_at: now,
             updated_at: now,
-        }
-    }
-}
-
-/// A previous password hash, kept for the `not recently used` policy.
-#[derive(sqlx::FromRow, Debug, Clone, Serialize, Deserialize)]
-pub struct CredentialHistory {
-    pub id: String,
-    pub user_id: String,
-    pub value: String,
-    pub created_at: Timestamp,
-}
-
-impl CredentialHistory {
-    pub fn new(user_id: String, value: String) -> Self {
-        CredentialHistory {
-            id: ulid::Ulid::generate().to_string(),
-            user_id,
-            value,
-            created_at: Timestamp::now(),
         }
     }
 }

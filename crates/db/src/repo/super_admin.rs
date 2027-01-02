@@ -1,4 +1,5 @@
 use super::user::USER;
+use crate::backend::qualified;
 use crate::ent::{SuperAdmin, User};
 use anyhow::Result;
 
@@ -30,8 +31,9 @@ impl SuperAdminRepository {
             "
             INSERT INTO {super_admins} (user_id, active)
             VALUES ($1, $2)
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = SuperAdmin::COLUMNS,
             super_admins = SUPER_ADMIN
         )))
         .bind(&super_admin.user_id)
@@ -48,9 +50,10 @@ impl SuperAdminRepository {
     {
         let row = sqlx::query_as::<_, SuperAdmin>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT * FROM {super_admins}
+            SELECT {columns} FROM {super_admins}
             WHERE user_id = $1 AND active = TRUE
         ",
+            columns = SuperAdmin::COLUMNS,
             super_admins = SUPER_ADMIN
         )))
         .bind(user_id)
@@ -66,12 +69,13 @@ impl SuperAdminRepository {
     {
         let rows = sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT u.*
+            SELECT {columns}
             FROM {users} u
             INNER JOIN {super_admins} sa ON sa.user_id = u.id
             WHERE sa.active = TRUE
             ORDER BY u.created_at ASC, u.id ASC
         ",
+            columns = qualified("u", User::COLUMNS),
             users = USER,
             super_admins = SUPER_ADMIN
         )))

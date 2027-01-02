@@ -46,23 +46,18 @@ impl OutboxRepository {
         verify_validated_payload_identity(event)?;
 
         let operation_id = event.operation_id().map(AuditId::as_str);
-        let row = sqlx::query_as::<_, OutboxEventRow>(
-            r#"
+        let row = sqlx::query_as::<_, OutboxEventRow>(sqlx::AssertSqlSafe(format!(
+            "
             INSERT INTO outbox_events (
                 event_id,
                 payload,
                 operation_id
             )
             VALUES ($1, $2, $3)
-            RETURNING
-                event_id,
-                payload,
-                seq,
-                operation_id,
-                created_at,
-                published_at, ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
-            "#,
-        )
+            RETURNING {columns}
+            ",
+            columns = OutboxEventRow::COLUMNS,
+        )))
         .bind(event.event_id().as_str())
         .bind(event.payload())
         .bind(operation_id)
@@ -85,7 +80,7 @@ impl OutboxRepository {
             event_id: Some(event_id.to_owned()),
             ..Default::default()
         };
-        let row = filtered(SELECT_ROWS, &filter)
+        let row = filtered(OutboxEventRow::COLUMNS, &filter)
             .build_query_as::<OutboxEventRow>()
             .fetch_optional(ex)
             .await?;
@@ -124,22 +119,19 @@ impl OutboxRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        Ok(filtered("SELECT COUNT(*)", filter)
+        Ok(filtered("COUNT(*)", filter)
             .build_query_scalar::<i64>()
             .fetch_one(ex)
             .await?)
     }
 }
 
-const SELECT_ROWS: &str = "SELECT event_id, payload, seq, operation_id, created_at, published_at, \
-    ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at";
-
-/// Appends only the conditions a filter sets, so each combination is its own
-/// statement and PostgreSQL plans the ID lookups on their indexes even with a
-/// generic plan.
-fn filtered(select: &str, filter: &OutboxEventFilter) -> QueryBuilder<Db> {
-    let mut sql = QueryBuilder::new(select);
-    sql.push(" FROM outbox_events WHERE TRUE");
+/// Selects `projection`, appending only the conditions a filter sets, so each
+/// combination is its own statement and PostgreSQL plans the ID lookups on
+/// their indexes even with a generic plan.
+fn filtered(projection: &str, filter: &OutboxEventFilter) -> QueryBuilder<Db> {
+    let mut sql = QueryBuilder::new("SELECT ");
+    sql.push(projection).push(" FROM outbox_events WHERE TRUE");
     if let Some(event_id) = &filter.event_id {
         sql.push(" AND event_id = ")
             .push_bind(event_id.as_str())
@@ -157,7 +149,7 @@ fn filtered(select: &str, filter: &OutboxEventFilter) -> QueryBuilder<Db> {
 }
 
 fn listing(filter: &OutboxEventFilter, limit: i64, offset: i64) -> QueryBuilder<Db> {
-    let mut sql = filtered(SELECT_ROWS, filter);
+    let mut sql = filtered(OutboxEventRow::COLUMNS, filter);
     sql.push(" ORDER BY seq DESC LIMIT ")
         .push_bind(limit)
         .push(" OFFSET ")
@@ -204,22 +196,17 @@ impl OutboxRepository {
     ) -> Result<Vec<OutboxEventRow>> {
         ensure!(limit > 0, "outbox claim limit must be greater than zero");
 
-        let rows = sqlx::query_as::<_, OutboxEventRow>(
-            r#"
-            SELECT
-                event_id,
-                payload,
-                seq,
-                operation_id,
-                created_at,
-                published_at, ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
+        let rows = sqlx::query_as::<_, OutboxEventRow>(sqlx::AssertSqlSafe(format!(
+            "
+            SELECT {columns}
             FROM outbox_events
             WHERE published_at IS NULL AND ack_outcome IS NULL
             ORDER BY seq
             LIMIT $1
             FOR UPDATE SKIP LOCKED
-            "#,
-        )
+            ",
+            columns = OutboxEventRow::COLUMNS,
+        )))
         .bind(limit)
         .fetch_all(&mut **tx)
         .await?;
@@ -504,19 +491,14 @@ mod sqlite_tests {
         assert_eq!(row.operation_id, None);
         assert_eq!(row.published_at, None);
 
-        let stored = sqlx::query_as::<_, OutboxEventRow>(
-            r#"
-            SELECT
-                event_id,
-                payload,
-                seq,
-                operation_id,
-                created_at,
-                published_at, ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
+        let stored = sqlx::query_as::<_, OutboxEventRow>(sqlx::AssertSqlSafe(format!(
+            "
+            SELECT {columns}
             FROM outbox_events
             WHERE event_id = $1
-            "#,
-        )
+            ",
+            columns = OutboxEventRow::COLUMNS,
+        )))
         .bind(event.event_id().as_str())
         .fetch_one(&pool)
         .await

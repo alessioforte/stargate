@@ -405,18 +405,20 @@ async fn search_migration_indexes_existing_rows_and_keyset_seeks() {
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, "old");
-    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-        "EXPLAIN QUERY PLAN SELECT * FROM organizations WHERE (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC LIMIT 20"
-    ).bind(rows[0].created_at).bind("old").fetch_all(&service.pool).await.unwrap();
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN SELECT {} FROM organizations WHERE (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC LIMIT 20",
+        Organization::COLUMNS
+    ))).bind(rows[0].created_at).bind("old").fetch_all(&service.pool).await.unwrap();
     assert!(
         plan.iter().any(|r| r
             .3
             .contains("SEARCH organizations USING INDEX idx_organizations_page")),
         "{plan:?}"
     );
-    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-        "EXPLAIN QUERY PLAN SELECT * FROM organizations WHERE rowid IN (SELECT rowid FROM organizations_search WHERE organizations_search MATCH $1)"
-    ).bind("\"needle\"").fetch_all(&service.pool).await.unwrap();
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN SELECT {} FROM organizations WHERE rowid IN (SELECT rowid FROM organizations_search WHERE organizations_search MATCH $1)",
+        Organization::COLUMNS
+    ))).bind("\"needle\"").fetch_all(&service.pool).await.unwrap();
     assert!(
         plan.iter()
             .any(|r| r.3.contains("VIRTUAL TABLE INDEX") && r.3.contains("M")),
@@ -436,9 +438,10 @@ async fn postgres_search_and_keyset_indexes_are_eligible() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    let plan: Vec<(String,)> = sqlx::query_as(
-        "EXPLAIN SELECT * FROM organizations WHERE name ILIKE '%needle%' ESCAPE '\\'",
-    )
+    let plan: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN SELECT {} FROM organizations WHERE name ILIKE '%needle%' ESCAPE '\\'",
+        Organization::COLUMNS
+    )))
     .fetch_all(&mut *tx)
     .await
     .unwrap();
@@ -447,9 +450,10 @@ async fn postgres_search_and_keyset_indexes_are_eligible() {
             .any(|r| r.0.contains("idx_organizations_name_search")),
         "{plan:?}"
     );
-    let plan: Vec<(String,)> = sqlx::query_as(
-        "EXPLAIN SELECT * FROM organizations WHERE (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC LIMIT 20"
-    ).bind(Timestamp::now()).bind("position").fetch_all(&mut *tx).await.unwrap();
+    let plan: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN SELECT {} FROM organizations WHERE (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC LIMIT 20",
+        Organization::COLUMNS
+    ))).bind(Timestamp::now()).bind("position").fetch_all(&mut *tx).await.unwrap();
     assert!(
         plan.iter().any(|r| r.0.contains("idx_organizations_page")),
         "{plan:?}"

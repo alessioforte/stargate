@@ -19,6 +19,10 @@ pub struct OAuthConsent {
 }
 
 impl OAuthConsent {
+    pub(crate) const COLUMNS: &str = "\
+        id, client_id, user_id, scopes, audiences, granted_at, expires_at, revoked_at, attrs, \
+        created_at, updated_at";
+
     pub fn new(
         client_id: String,
         user_id: String,

@@ -1,4 +1,6 @@
 mod cleanup;
+#[cfg(all(test, feature = "postgres"))]
+mod column_tests;
 mod invitation;
 #[cfg(test)]
 mod invitation_tests;
@@ -21,12 +23,12 @@ use crate::ent::StoreCleanupAction;
 use crate::ent::{
     AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, AuditId, AuditOperation, AuditResource,
     AuditScopeSelector, ConfigDocument, ConfigKind, ConfigRevision, ConfigSaveOutcome,
-    ConfigSource, ConfigVersionSummary, Credential, CredentialHistory, CredentialType,
-    InvitationCompletionError, NewOrganizationMembership, NewUserInvitation, OAuthClient,
-    OAuthClientSuperAdminRequired, OAuthConsent, OrgMember, OrgMembership, Organization,
-    OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount,
-    SuperAdmin, TrustedAuditContext, User, UserInvitation, ValidatedAuditEvent, canonical_email,
-    canonical_nickname, config_revision,
+    ConfigSource, ConfigVersionSummary, Credential, CredentialType, InvitationCompletionError,
+    NewOrganizationMembership, NewUserInvitation, OAuthClient, OAuthClientSuperAdminRequired,
+    OAuthConsent, OrgMember, OrgMembership, Organization, OrganizationMembershipMutation,
+    OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount, SuperAdmin, TrustedAuditContext,
+    User, UserInvitation, ValidatedAuditEvent, canonical_email, canonical_nickname,
+    config_revision,
 };
 use crate::repo::ApiKeyAuditRecord;
 use anyhow::{Context, Result, bail, ensure};
@@ -1558,11 +1560,7 @@ impl DbStore for Service {
             .await
     }
 
-    async fn get_credential_history(
-        &self,
-        user_id: &str,
-        limit: i64,
-    ) -> Result<Vec<CredentialHistory>> {
+    async fn get_credential_history(&self, user_id: &str, limit: i64) -> Result<Vec<String>> {
         self.credential
             .get_history(&self.pool, user_id, limit)
             .await

@@ -146,17 +146,16 @@ impl OutboxRepository {
         published_before: Option<crate::Timestamp>,
     ) -> Result<Vec<crate::ent::OutboxEventRow>> {
         ensure!(limit > 0, "outbox claim limit must be greater than zero");
-        let rows = sqlx::query_as(
-            "SELECT event_id, payload, seq, operation_id, created_at, published_at,
-                ack_outcome, ack_reason, acked_at, publish_attempts, next_publish_at
-            FROM outbox_events
+        let rows = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {columns} FROM outbox_events
             WHERE published_at IS NOT NULL AND ack_outcome IS NULL
             AND GREATEST(publish_attempts, 1) < $1
             AND COALESCE(next_publish_at, published_at) <= NOW()
             AND COALESCE(next_publish_at, published_at + $2::bigint * INTERVAL '1 millisecond') <= NOW()
             AND ($3::timestamptz IS NULL OR published_at < $3)
             ORDER BY COALESCE(next_publish_at, published_at), seq LIMIT $4 FOR UPDATE SKIP LOCKED",
-        )
+            columns = crate::ent::OutboxEventRow::COLUMNS,
+        )))
         .bind(policy.max_attempts())
         .bind(policy.timeout_millis())
         .bind(published_before)

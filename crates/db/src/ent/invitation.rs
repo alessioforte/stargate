@@ -51,6 +51,11 @@ pub struct UserInvitation {
 }
 
 impl UserInvitation {
+    pub(crate) const COLUMNS: &str = "\
+        id, email, token_hash, locale, given_name, family_name, nickname, picture, phone_number, \
+        attrs, organization_id, role, client_id, target_link_uri, invited_by_type, invited_by, \
+        created_at, sent_at, expires_at";
+
     pub fn status(&self, now: Timestamp) -> InvitationStatus {
         if self.expires_at > now {
             InvitationStatus::Pending

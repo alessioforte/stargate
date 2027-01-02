@@ -33,8 +33,9 @@ impl AdminKeyRepository {
             "
             INSERT INTO {admin_keys} (id, key_hash, label, permissions, revoked, created_at, updated_at, allowed_listeners)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = AdminKey::COLUMNS,
             admin_keys = ADMIN_KEY
         )))
         .bind(&admin_key.id)
@@ -57,8 +58,9 @@ impl AdminKeyRepository {
     {
         let row = sqlx::query_as::<_, AdminKey>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT * FROM {admin_keys} WHERE key_hash = $1
+            SELECT {columns} FROM {admin_keys} WHERE key_hash = $1
         ",
+            columns = AdminKey::COLUMNS,
             admin_keys = ADMIN_KEY
         )))
         .bind(key_hash)
@@ -74,8 +76,9 @@ impl AdminKeyRepository {
     {
         let row = sqlx::query_as::<_, AdminKey>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT * FROM {admin_keys} WHERE id = $1
+            SELECT {columns} FROM {admin_keys} WHERE id = $1
         ",
+            columns = AdminKey::COLUMNS,
             admin_keys = ADMIN_KEY
         )))
         .bind(id)
@@ -91,7 +94,8 @@ impl AdminKeyRepository {
         id: &str,
     ) -> Result<Option<AdminKey>> {
         let row = sqlx::query_as::<_, AdminKey>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {admin_keys} WHERE id = $1 {for_update}",
+            "SELECT {columns} FROM {admin_keys} WHERE id = $1 {for_update}",
+            columns = AdminKey::COLUMNS,
             admin_keys = ADMIN_KEY,
             for_update = crate::backend::FOR_UPDATE,
         )))
@@ -108,8 +112,9 @@ impl AdminKeyRepository {
     {
         let rows = sqlx::query_as::<_, AdminKey>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT * FROM {admin_keys} ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2
+            SELECT {columns} FROM {admin_keys} ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2
         ",
+            columns = AdminKey::COLUMNS,
             admin_keys = ADMIN_KEY
         )))
         .bind(limit)
@@ -147,8 +152,9 @@ impl AdminKeyRepository {
             UPDATE {admin_keys}
             SET label = $2, permissions = $3, updated_at = $4, allowed_listeners = $5
             WHERE id = $1
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = AdminKey::COLUMNS,
             admin_keys = ADMIN_KEY
         )))
         .bind(&admin_key.id)

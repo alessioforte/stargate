@@ -41,8 +41,9 @@ impl OAuthConsentRepository {
                 revoked_at = NULL,
                 attrs = excluded.attrs,
                 updated_at = excluded.updated_at
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = OAuthConsent::COLUMNS,
             tbl = OAUTH_CONSENT
         )))
         .bind(&consent.id)
@@ -74,12 +75,13 @@ impl OAuthConsentRepository {
     {
         let row = sqlx::query_as::<_, OAuthConsent>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT * FROM {tbl}
+            SELECT {columns} FROM {tbl}
             WHERE user_id = $1
               AND client_id = $2
               AND revoked_at IS NULL
               AND (expires_at IS NULL OR expires_at > $3)
         ",
+            columns = OAuthConsent::COLUMNS,
             tbl = OAUTH_CONSENT
         )))
         .bind(user_id)
@@ -103,12 +105,13 @@ impl OAuthConsentRepository {
     {
         let rows = sqlx::query_as::<_, OAuthConsent>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT * FROM {tbl}
+            SELECT {columns} FROM {tbl}
             WHERE user_id = $1
               AND revoked_at IS NULL
               AND (expires_at IS NULL OR expires_at > $2)
             ORDER BY granted_at DESC
         ",
+            columns = OAuthConsent::COLUMNS,
             tbl = OAUTH_CONSENT
         )))
         .bind(user_id)

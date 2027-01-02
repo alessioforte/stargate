@@ -38,8 +38,9 @@ impl ServiceAccountRepository {
             "
             INSERT INTO {tbl} (id, name, description, attrs, org_id, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7)
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = ServiceAccount::COLUMNS,
             tbl = SERVICE_ACCOUNT
         )))
         .bind(&sa.id)
@@ -61,7 +62,8 @@ impl ServiceAccountRepository {
         E: crate::backend::ReadExecutor<'c>,
     {
         let row = sqlx::query_as::<_, ServiceAccount>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {tbl} WHERE id = $1",
+            "SELECT {columns} FROM {tbl} WHERE id = $1",
+            columns = ServiceAccount::COLUMNS,
             tbl = SERVICE_ACCOUNT
         )))
         .bind(id)
@@ -77,7 +79,8 @@ impl ServiceAccountRepository {
         id: &str,
     ) -> Result<Option<ServiceAccount>> {
         let row = sqlx::query_as::<_, ServiceAccount>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {tbl} WHERE id = $1 {for_update}",
+            "SELECT {columns} FROM {tbl} WHERE id = $1 {for_update}",
+            columns = ServiceAccount::COLUMNS,
             tbl = SERVICE_ACCOUNT,
             for_update = crate::backend::FOR_UPDATE,
         )))
@@ -115,8 +118,9 @@ impl ServiceAccountRepository {
         let row = sqlx::query_as::<_, ServiceAccount>(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {tbl} SET name = $2, description = $3, org_id = $4, attrs = $5, updated_at = $6 WHERE id = $1
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = ServiceAccount::COLUMNS,
             tbl = SERVICE_ACCOUNT
         )))
         .bind(id)
@@ -153,8 +157,13 @@ impl ServiceAccountRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let mut sql =
-            super::listing::search("service_accounts", "id", &["name", "description"], page);
+        let mut sql = super::listing::search(
+            SERVICE_ACCOUNT,
+            "id",
+            ServiceAccount::COLUMNS,
+            &["name", "description"],
+            page,
+        );
         super::listing::finish(&mut sql, "id", page.limit);
         Ok(sql.build_query_as::<ServiceAccount>().fetch_all(ex).await?)
     }
