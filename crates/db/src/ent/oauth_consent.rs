@@ -2,6 +2,20 @@ use crate::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// A user's consent, before it is stored: the repository supplies the id and
+/// the times.
+#[derive(Debug, Clone)]
+pub struct NewOAuthConsent {
+    pub client_id: String,
+    pub user_id: String,
+    pub scopes: Vec<String>,
+    pub audiences: Vec<String>,
+    pub expires_at: Option<Timestamp>,
+    pub attrs: Value,
+}
+
+/// A stored consent. Queries filter on `expires_at`, so a row they return has
+/// not expired.
 #[derive(sqlx::FromRow, Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OAuthConsent {
@@ -11,35 +25,10 @@ pub struct OAuthConsent {
     pub scopes: sqlx::types::Json<Vec<String>>,
     pub audiences: sqlx::types::Json<Vec<String>>,
     pub granted_at: Timestamp,
-    pub expires_at: Option<Timestamp>,
     pub revoked_at: Option<Timestamp>,
-    pub attrs: Value,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
 }
 
 impl OAuthConsent {
-    pub fn new(
-        client_id: String,
-        user_id: String,
-        scopes: Vec<String>,
-        audiences: Vec<String>,
-        expires_at: Option<Timestamp>,
-        attrs: Value,
-    ) -> Self {
-        let now = Timestamp::now();
-        Self {
-            id: ulid::Ulid::generate().to_string(),
-            client_id,
-            user_id,
-            scopes: sqlx::types::Json(scopes),
-            audiences: sqlx::types::Json(audiences),
-            granted_at: now,
-            expires_at,
-            revoked_at: None,
-            attrs,
-            created_at: now,
-            updated_at: now,
-        }
-    }
+    pub(crate) const COLUMNS: &str =
+        "id, client_id, user_id, scopes, audiences, granted_at, revoked_at";
 }

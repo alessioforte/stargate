@@ -27,8 +27,9 @@ impl UserInvitationRepository {
                 expires_at
             )
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = UserInvitation::COLUMNS,
             tbl = USER_INVITATION
         )))
         .bind(&invitation.id)
@@ -61,7 +62,8 @@ impl UserInvitationRepository {
         E: crate::backend::ReadExecutor<'c>,
     {
         let row = sqlx::query_as::<_, UserInvitation>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {tbl} WHERE id = $1",
+            "SELECT {columns} FROM {tbl} WHERE id = $1",
+            columns = UserInvitation::COLUMNS,
             tbl = USER_INVITATION
         )))
         .bind(id)
@@ -79,7 +81,8 @@ impl UserInvitationRepository {
         id: &str,
     ) -> Result<Option<UserInvitation>> {
         let row = sqlx::query_as::<_, UserInvitation>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {tbl} WHERE id = $1 {for_update}",
+            "SELECT {columns} FROM {tbl} WHERE id = $1 {for_update}",
+            columns = UserInvitation::COLUMNS,
             tbl = USER_INVITATION,
             for_update = crate::backend::FOR_UPDATE
         )))
@@ -99,7 +102,8 @@ impl UserInvitationRepository {
         E: crate::backend::ReadExecutor<'c>,
     {
         let row = sqlx::query_as::<_, UserInvitation>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {tbl} WHERE token_hash = $1",
+            "SELECT {columns} FROM {tbl} WHERE token_hash = $1",
+            columns = UserInvitation::COLUMNS,
             tbl = USER_INVITATION
         )))
         .bind(token_hash)
@@ -167,7 +171,8 @@ impl UserInvitationRepository {
         email: &str,
     ) -> Result<Option<UserInvitation>> {
         let row = sqlx::query_as::<_, UserInvitation>(sqlx::AssertSqlSafe(format!(
-            "DELETE FROM {tbl} WHERE email = $1 RETURNING *",
+            "DELETE FROM {tbl} WHERE email = $1 RETURNING {columns}",
+            columns = UserInvitation::COLUMNS,
             tbl = USER_INVITATION
         )))
         .bind(canonical_email(email))
@@ -191,8 +196,9 @@ impl UserInvitationRepository {
             UPDATE {tbl}
             SET token_hash = $2, sent_at = $3, expires_at = $4
             WHERE id = $1
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = UserInvitation::COLUMNS,
             tbl = USER_INVITATION
         )))
         .bind(id)
@@ -215,8 +221,11 @@ impl UserInvitationRepository {
         E: crate::backend::ReadExecutor<'c>,
     {
         let now = Timestamp::now();
-        let mut sql = QueryBuilder::new("SELECT * FROM ");
-        sql.push(USER_INVITATION).push(" WHERE TRUE");
+        let mut sql = QueryBuilder::new("SELECT ");
+        sql.push(UserInvitation::COLUMNS)
+            .push(" FROM ")
+            .push(USER_INVITATION)
+            .push(" WHERE TRUE");
         if let Some(query) = page.query.filter(|query| !query.trim().is_empty()) {
             sql.push(" AND email ")
                 .push(crate::backend::LIKE)

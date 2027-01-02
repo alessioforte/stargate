@@ -18,9 +18,10 @@ impl ConfigDocumentRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        Ok(sqlx::query_as::<_, ConfigDocument>(
-            "SELECT * FROM config_documents WHERE kind = $1 ORDER BY version DESC LIMIT 1",
-        )
+        Ok(sqlx::query_as::<_, ConfigDocument>(sqlx::AssertSqlSafe(format!(
+            "SELECT {columns} FROM config_documents WHERE kind = $1 ORDER BY version DESC LIMIT 1",
+            columns = ConfigDocument::COLUMNS,
+        )))
         .bind(kind.as_str())
         .fetch_optional(ex)
         .await?)
@@ -62,13 +63,16 @@ impl ConfigDocumentRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        Ok(sqlx::query_as::<_, ConfigDocument>(
-            "SELECT * FROM config_documents WHERE kind = $1 AND version = $2",
+        Ok(
+            sqlx::query_as::<_, ConfigDocument>(sqlx::AssertSqlSafe(format!(
+                "SELECT {columns} FROM config_documents WHERE kind = $1 AND version = $2",
+                columns = ConfigDocument::COLUMNS,
+            )))
+            .bind(kind.as_str())
+            .bind(version)
+            .fetch_optional(ex)
+            .await?,
         )
-        .bind(kind.as_str())
-        .bind(version)
-        .fetch_optional(ex)
-        .await?)
     }
 
     pub async fn latest_revisions<'c, E>(&self, ex: E) -> Result<Vec<ConfigRevision>>
@@ -92,22 +96,25 @@ impl ConfigDocumentRepository {
         tx: &mut crate::backend::Tx<'_>,
         document: &ConfigDocument,
     ) -> Result<ConfigDocument> {
-        Ok(sqlx::query_as::<_, ConfigDocument>(
-            "INSERT INTO config_documents
+        Ok(
+            sqlx::query_as::<_, ConfigDocument>(sqlx::AssertSqlSafe(format!(
+                "INSERT INTO config_documents
                 (id, kind, version, revision, content, source, created_by, created_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-             RETURNING *",
+             RETURNING {columns}",
+                columns = ConfigDocument::COLUMNS,
+            )))
+            .bind(&document.id)
+            .bind(&document.kind)
+            .bind(document.version)
+            .bind(&document.revision)
+            .bind(&document.content)
+            .bind(&document.source)
+            .bind(&document.created_by)
+            .bind(document.created_at)
+            .fetch_one(&mut **tx)
+            .await?,
         )
-        .bind(&document.id)
-        .bind(&document.kind)
-        .bind(document.version)
-        .bind(&document.revision)
-        .bind(&document.content)
-        .bind(&document.source)
-        .bind(&document.created_by)
-        .bind(document.created_at)
-        .fetch_one(&mut **tx)
-        .await?)
     }
 }
 

@@ -6,10 +6,10 @@ use db::{
     ent::{
         AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, ConfigDocument, ConfigKind,
         ConfigRevision, ConfigSaveOutcome, ConfigSource, ConfigVersionSummary, Credential,
-        CredentialHistory, CredentialType, NewOrganizationMembership, NewUserInvitation,
-        OAuthClient, OAuthConsent, OrgMember, OrgMembership, Organization,
-        OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount,
-        SuperAdmin, TrustedAuditContext, User, UserInvitation,
+        CredentialType, NewOAuthConsent, NewOrganizationMembership, NewUserInvitation, OAuthClient,
+        OAuthConsent, OrgMember, OrgMembership, Organization, OrganizationMembershipMutation,
+        OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount, SuperAdmin,
+        TrustedAuditContext, User, UserInvitation,
     },
 };
 
@@ -168,7 +168,7 @@ pub async fn get_credential(
     svc.get_credential(user_id, credential_type).await
 }
 
-pub async fn get_credential_history(user_id: &str, limit: i64) -> Result<Vec<CredentialHistory>> {
+pub async fn get_credential_history(user_id: &str, limit: i64) -> Result<Vec<String>> {
     service()
         .get_credential_history(user_id, limit)
         .await
@@ -343,7 +343,7 @@ pub async fn list_active_oauth_consents(user_id: &str) -> Result<Vec<OAuthConsen
 }
 
 pub async fn upsert_oauth_consent(
-    consent: OAuthConsent,
+    consent: NewOAuthConsent,
     ctx: TrustedAuditContext,
 ) -> Result<OAuthConsent> {
     service()

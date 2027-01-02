@@ -27,6 +27,8 @@ pub struct ApiKeyAuth {
 }
 
 impl ApiKey {
+    pub(crate) const COLUMNS: &str = "id, key_hash, label, revoked, attrs, created_at, updated_at";
+
     pub fn new(key_hash: String, label: String, attrs: Value) -> Self {
         let id = ulid::Ulid::generate().to_string();
         let now = Timestamp::now();

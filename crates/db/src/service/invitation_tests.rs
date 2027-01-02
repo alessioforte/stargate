@@ -154,6 +154,18 @@ async fn resending_rotates_the_token_and_extends_both_deadlines() {
     let email = format!("resend-{suffix}@example.com");
     let request_id = suffix.clone();
     let created = invitation(&service, &email, "old-hash", future(60), &request_id).await;
+    // Creation and resend can share a millisecond, so age the first delivery.
+    sqlx::query("UPDATE user_invitations SET sent_at = $2 WHERE id = $1")
+        .bind(&created.id)
+        .bind(past(1))
+        .execute(&service.pool)
+        .await
+        .unwrap();
+    let created = service
+        .get_user_invitation(&created.id)
+        .await
+        .unwrap()
+        .expect("aged invitation");
 
     let renewed = service
         .resend_user_invitation(
@@ -877,9 +889,10 @@ async fn a_change_scoped_to_an_organization_reaches_only_its_invitations() {
 #[tokio::test]
 async fn sqlite_organization_invitations_read_their_index_in_order() {
     let service = database().await;
-    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-        "EXPLAIN QUERY PLAN SELECT * FROM user_invitations WHERE organization_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 20",
-    )
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN SELECT {} FROM user_invitations WHERE organization_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 20",
+        UserInvitation::COLUMNS
+    )))
     .bind("organization")
     .bind(Timestamp::now())
     .bind("position")
@@ -913,9 +926,10 @@ async fn postgres_organization_invitations_read_their_index_in_order() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    let plan: Vec<(String,)> = sqlx::query_as(
-        "EXPLAIN SELECT * FROM user_invitations WHERE organization_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 20",
-    )
+    let plan: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN SELECT {} FROM user_invitations WHERE organization_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 20",
+        UserInvitation::COLUMNS
+    )))
     .bind("organization")
     .bind(Timestamp::now())
     .bind("position")

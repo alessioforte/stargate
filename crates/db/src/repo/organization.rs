@@ -1,7 +1,7 @@
 use super::{USER, USER_SEARCH_COLUMNS, listing};
 use crate::Timestamp;
-use crate::backend::Db;
-use crate::ent::{OrgMember, OrgMembership, Organization};
+use crate::backend::{Db, qualified};
+use crate::ent::{MEMBERSHIP_COLUMNS, OrgMember, OrgMembership, Organization, User};
 use anyhow::Result;
 use sqlx::QueryBuilder;
 
@@ -25,7 +25,7 @@ impl Default for OrganizationRepository {
 
 /// Select `projection` over the members of one organization, searched like the
 /// users listing. The page and its total share this selection.
-fn members(projection: &'static str, org_id: &str, query: Option<&str>) -> QueryBuilder<Db> {
+fn members(projection: &str, org_id: &str, query: Option<&str>) -> QueryBuilder<Db> {
     let mut sql = QueryBuilder::new("SELECT ");
     sql.push(projection)
         .push(" FROM ")
@@ -68,8 +68,9 @@ impl OrganizationRepository {
             "
             INSERT INTO {tbl} (id, name, description, attrs, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6)
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = Organization::COLUMNS,
             tbl = ORGANIZATION
         )))
         .bind(&org.id)
@@ -90,7 +91,8 @@ impl OrganizationRepository {
         E: crate::backend::ReadExecutor<'c>,
     {
         let row = sqlx::query_as::<_, Organization>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {tbl} WHERE id = $1",
+            "SELECT {columns} FROM {tbl} WHERE id = $1",
+            columns = Organization::COLUMNS,
             tbl = ORGANIZATION
         )))
         .bind(id)
@@ -106,7 +108,8 @@ impl OrganizationRepository {
         id: &str,
     ) -> Result<Option<Organization>> {
         let row = sqlx::query_as::<_, Organization>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {tbl} WHERE id = $1 {for_update}",
+            "SELECT {columns} FROM {tbl} WHERE id = $1 {for_update}",
+            columns = Organization::COLUMNS,
             tbl = ORGANIZATION,
             for_update = crate::backend::FOR_UPDATE,
         )))
@@ -143,8 +146,9 @@ impl OrganizationRepository {
         let row = sqlx::query_as::<_, Organization>(sqlx::AssertSqlSafe(format!(
             "
             UPDATE {tbl} SET name = $2, description = $3, attrs = $4, updated_at = $5 WHERE id = $1
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = Organization::COLUMNS,
             tbl = ORGANIZATION
         )))
         .bind(id)
@@ -221,11 +225,12 @@ impl OrganizationRepository {
     {
         let rows = sqlx::query_as::<_, OrgMember>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT u.*, uo.role, uo.created_at AS member_since FROM {users} u
+            SELECT {user}, {MEMBERSHIP_COLUMNS} FROM {users} u
             INNER JOIN {tbl} uo ON u.id = uo.user_id
             WHERE uo.org_id = $1
             ORDER BY u.created_at DESC, u.id DESC
         ",
+            user = qualified("u", User::COLUMNS),
             users = USER,
             tbl = USER_ORGANIZATION
         )))
@@ -247,7 +252,8 @@ impl OrganizationRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let mut sql = members("e.*, uo.role, uo.created_at AS member_since", org_id, query);
+        let projection = format!("{}, {MEMBERSHIP_COLUMNS}", qualified("e", User::COLUMNS));
+        let mut sql = members(&projection, org_id, query);
         listing::finish(&mut sql, "id", limit);
         sql.push(" OFFSET ").push_bind(offset);
 
@@ -269,11 +275,12 @@ impl OrganizationRepository {
     {
         let rows = sqlx::query_as::<_, OrgMembership>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT o.*, uo.role, uo.created_at AS member_since FROM {tbl_org} o
+            SELECT {organization}, {MEMBERSHIP_COLUMNS} FROM {tbl_org} o
             INNER JOIN {tbl_uo} uo ON o.id = uo.org_id
             WHERE uo.user_id = $1
             ORDER BY o.created_at DESC, o.id DESC
         ",
+            organization = qualified("o", Organization::COLUMNS),
             tbl_org = ORGANIZATION,
             tbl_uo = USER_ORGANIZATION
         )))
@@ -295,10 +302,11 @@ impl OrganizationRepository {
     {
         let row = sqlx::query_as::<_, OrgMembership>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT o.*, uo.role, uo.created_at AS member_since FROM {tbl_org} o
+            SELECT {organization}, {MEMBERSHIP_COLUMNS} FROM {tbl_org} o
             INNER JOIN {tbl_uo} uo ON o.id = uo.org_id
             WHERE uo.user_id = $1 AND uo.org_id = $2
         ",
+            organization = qualified("o", Organization::COLUMNS),
             tbl_org = ORGANIZATION,
             tbl_uo = USER_ORGANIZATION
         )))
@@ -318,11 +326,12 @@ impl OrganizationRepository {
     ) -> Result<Option<OrgMembership>> {
         let row = sqlx::query_as::<_, OrgMembership>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT o.*, uo.role, uo.created_at AS member_since FROM {tbl_org} o
+            SELECT {organization}, {MEMBERSHIP_COLUMNS} FROM {tbl_org} o
             INNER JOIN {tbl_uo} uo ON o.id = uo.org_id
             WHERE uo.user_id = $1 AND uo.org_id = $2
             {for_update}
         ",
+            organization = qualified("o", Organization::COLUMNS),
             tbl_org = ORGANIZATION,
             tbl_uo = USER_ORGANIZATION,
             for_update = crate::backend::FOR_UPDATE,
@@ -345,7 +354,13 @@ impl OrganizationRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let mut sql = listing::search("organizations", "id", &["name", "description"], page);
+        let mut sql = listing::search(
+            ORGANIZATION,
+            "id",
+            Organization::COLUMNS,
+            &["name", "description"],
+            page,
+        );
         listing::finish(&mut sql, "id", page.limit);
         Ok(sql.build_query_as::<Organization>().fetch_all(ex).await?)
     }

@@ -1,4 +1,6 @@
 mod cleanup;
+#[cfg(all(test, feature = "postgres"))]
+mod column_tests;
 mod invitation;
 #[cfg(test)]
 mod invitation_tests;
@@ -21,8 +23,8 @@ use crate::ent::StoreCleanupAction;
 use crate::ent::{
     AdminKey, AdminOverviewStats, ApiKey, ApiKeyAuth, AuditId, AuditOperation, AuditResource,
     AuditScopeSelector, ConfigDocument, ConfigKind, ConfigRevision, ConfigSaveOutcome,
-    ConfigSource, ConfigVersionSummary, Credential, CredentialHistory, CredentialType,
-    InvitationCompletionError, NewOrganizationMembership, NewUserInvitation, OAuthClient,
+    ConfigSource, ConfigVersionSummary, Credential, CredentialType, InvitationCompletionError,
+    NewOAuthConsent, NewOrganizationMembership, NewUserInvitation, OAuthClient,
     OAuthClientSuperAdminRequired, OAuthConsent, OrgMember, OrgMembership, Organization,
     OrganizationMembershipMutation, OutboxEventFilter, OutboxEventRow, Profile, ServiceAccount,
     SuperAdmin, TrustedAuditContext, User, UserInvitation, ValidatedAuditEvent, canonical_email,
@@ -1558,11 +1560,7 @@ impl DbStore for Service {
             .await
     }
 
-    async fn get_credential_history(
-        &self,
-        user_id: &str,
-        limit: i64,
-    ) -> Result<Vec<CredentialHistory>> {
+    async fn get_credential_history(&self, user_id: &str, limit: i64) -> Result<Vec<String>> {
         self.credential
             .get_history(&self.pool, user_id, limit)
             .await
@@ -1782,7 +1780,7 @@ impl DbStore for Service {
 
     async fn upsert_oauth_consent(
         &self,
-        consent: OAuthConsent,
+        consent: NewOAuthConsent,
         context: TrustedAuditContext,
     ) -> Result<OAuthConsent> {
         ensure_consent_owner_context(&context, &consent.user_id)?;
@@ -4439,15 +4437,13 @@ mod sqlite_tests {
             )
             .await
             .expect("create user");
-        let consent = || {
-            OAuthConsent::new(
-                client.client_id.clone(),
-                user.id.clone(),
-                vec!["openid".to_string(), "email".to_string()],
-                vec![],
-                None,
-                serde_json::json!({}),
-            )
+        let consent = || NewOAuthConsent {
+            client_id: client.client_id.clone(),
+            user_id: user.id.clone(),
+            scopes: vec!["openid".to_string(), "email".to_string()],
+            audiences: vec![],
+            expires_at: None,
+            attrs: serde_json::json!({}),
         };
 
         let foreign = svc

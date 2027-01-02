@@ -37,6 +37,12 @@ pub struct OAuthClient {
 }
 
 impl OAuthClient {
+    pub(crate) const COLUMNS: &str = "\
+        client_id, client_secret_hash, name, description, enabled, token_endpoint_auth_method, \
+        grant_types, response_types, redirect_uris, post_logout_redirect_uris, \
+        backchannel_logout_uri, backchannel_logout_session_required, initiate_login_uri, jwks, \
+        jwks_uri, scopes, audiences, attrs, created_at, updated_at";
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         client_id: String,

@@ -162,7 +162,7 @@ async fn recently_used(
     }
     if depth > 1 {
         match crate::data::db::get_credential_history(user_id, (depth - 1) as i64).await {
-            Ok(entries) => hashes.extend(entries.into_iter().map(|entry| entry.value)),
+            Ok(previous) => hashes.extend(previous),
             Err(error) => {
                 tracing::warn!("could not load password history, checking current only: {error}");
             }

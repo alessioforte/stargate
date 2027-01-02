@@ -1,5 +1,6 @@
 use super::SERVICE_ACCOUNT;
 use crate::Timestamp;
+use crate::backend::qualified;
 use crate::ent::{ApiKey, ApiKeyAuth};
 use anyhow::Result;
 
@@ -60,8 +61,9 @@ impl ApiKeyRepository {
             "
             INSERT INTO {api_keys} (id, key_hash, label, revoked, attrs, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7)
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = ApiKey::COLUMNS,
             api_keys = API_KEY
         )))
         .bind(&api_key.id)
@@ -121,11 +123,12 @@ impl ApiKeyRepository {
     {
         let rows = sqlx::query_as::<_, ApiKey>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT ak.* FROM {api_keys} ak
+            SELECT {columns} FROM {api_keys} ak
             INNER JOIN {user_api_keys} uak ON ak.id = uak.api_key_id
             WHERE uak.user_id = $1
             ORDER BY ak.created_at DESC, ak.id DESC
         ",
+            columns = qualified("ak", ApiKey::COLUMNS),
             api_keys = API_KEY,
             user_api_keys = USER_API_KEY
         )))
@@ -146,11 +149,12 @@ impl ApiKeyRepository {
     {
         let rows = sqlx::query_as::<_, ApiKey>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT ak.* FROM {api_keys} ak
+            SELECT {columns} FROM {api_keys} ak
             INNER JOIN {sa_api_keys} sak ON ak.id = sak.api_key_id
             WHERE sak.service_account_id = $1
             ORDER BY ak.created_at DESC, ak.id DESC
         ",
+            columns = qualified("ak", ApiKey::COLUMNS),
             api_keys = API_KEY,
             sa_api_keys = SERVICE_ACCOUNT_API_KEY
         )))
@@ -167,8 +171,9 @@ impl ApiKeyRepository {
     {
         let row = sqlx::query_as::<_, ApiKey>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT * FROM {api_keys} WHERE key_hash = $1
+            SELECT {columns} FROM {api_keys} WHERE key_hash = $1
         ",
+            columns = ApiKey::COLUMNS,
             api_keys = API_KEY
         )))
         .bind(key_hash)
@@ -184,13 +189,14 @@ impl ApiKeyRepository {
     {
         let row = sqlx::query_as::<_, ApiKeyAuth>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT ak.*, COALESCE(uak.org_id, sa.org_id) AS org_id
+            SELECT {columns}, COALESCE(uak.org_id, sa.org_id) AS org_id
             FROM {api_keys} ak
             LEFT JOIN {user_api_keys} uak ON uak.api_key_id = ak.id
             LEFT JOIN {sa_api_keys} sak ON sak.api_key_id = ak.id
             LEFT JOIN {service_accounts} sa ON sa.id = sak.service_account_id
             WHERE ak.key_hash = $1
         ",
+            columns = qualified("ak", ApiKey::COLUMNS),
             api_keys = API_KEY,
             user_api_keys = USER_API_KEY,
             sa_api_keys = SERVICE_ACCOUNT_API_KEY,
@@ -210,7 +216,7 @@ impl ApiKeyRepository {
     ) -> Result<Option<ApiKeyAuditRecord>> {
         let row = sqlx::query_as::<_, ApiKeyAuditRecord>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT ak.*,
+            SELECT {columns},
                    CASE
                        WHEN uak.user_id IS NOT NULL THEN 'user'
                        WHEN sak.service_account_id IS NOT NULL THEN 'service_account'
@@ -224,6 +230,7 @@ impl ApiKeyRepository {
             WHERE ak.id = $1
             {for_update}
         ",
+            columns = qualified("ak", ApiKey::COLUMNS),
             api_keys = API_KEY,
             user_api_keys = USER_API_KEY,
             sa_api_keys = SERVICE_ACCOUNT_API_KEY,
@@ -405,8 +412,9 @@ impl ApiKeyRepository {
     {
         let row = sqlx::query_as::<_, ApiKey>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT * FROM {api_keys} WHERE id = $1
+            SELECT {columns} FROM {api_keys} WHERE id = $1
         ",
+            columns = ApiKey::COLUMNS,
             api_keys = API_KEY
         )))
         .bind(id)
@@ -439,8 +447,9 @@ impl ApiKeyRepository {
             UPDATE {api_keys}
             SET label = $2, attrs = $3, updated_at = $4
             WHERE id = $1
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = ApiKey::COLUMNS,
             api_keys = API_KEY
         )))
         .bind(&api_key.id)
@@ -464,7 +473,7 @@ impl ApiKeyRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let mut sql = super::listing::search("api_keys", "id", &["label"], page);
+        let mut sql = super::listing::search(API_KEY, "id", ApiKey::COLUMNS, &["label"], page);
         super::listing::api_key_filter(&mut sql, filter);
         super::listing::finish(&mut sql, "id", page.limit);
         Ok(sql.build_query_as::<ApiKey>().fetch_all(ex).await?)

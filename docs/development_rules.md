@@ -78,6 +78,23 @@ that "seems to work."
 - **When the spec is ambiguous, prefer the interpretation that maximizes
   interoperability** and document the choice.
 
+## 5. Queries name their columns
+
+Old replicas keep serving while a rolling upgrade migrates the database.
+PostgreSQL rejects a cached statement whose result type changed (`cached plan
+must not change result type`), so a star projection fails on every replica
+already running as soon as a migration adds a column.
+
+- **List every column a query reads.** Never write `SELECT *`, `RETURNING *`, or
+  `alias.*`; `crates/db/tests/explicit_columns.rs` rejects them.
+- **Keep one list per row type**, in `COLUMNS` beside its struct in
+  `crates/db/src/ent/`. Joined queries prefix it with `backend::qualified`.
+- **Select only what is read.** A list holds its struct's fields and nothing else;
+  a query that needs a single value selects that column alone.
+- **To add a column**, write a migration for each backend, making it nullable or
+  giving it a default, then add the struct field, its name in `COLUMNS`, and the
+  statements that write it.
+
 ## The test for every change
 
 Before considering an implementation done, it should pass all of these:

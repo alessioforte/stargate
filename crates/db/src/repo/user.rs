@@ -34,8 +34,9 @@ impl UserRepository {
                 "
             INSERT INTO {users} (id, email, given_name, family_name, nickname, picture, phone_number, attrs, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-            RETURNING *
+            RETURNING {columns}
         ",
+                columns = User::COLUMNS,
                 users = USER
             )),
         )
@@ -60,7 +61,8 @@ impl UserRepository {
         E: crate::backend::ReadExecutor<'c>,
     {
         let row = sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {users} WHERE nickname = $1",
+            "SELECT {columns} FROM {users} WHERE nickname = $1",
+            columns = User::COLUMNS,
             users = USER
         )))
         .bind(canonical_nickname(nickname))
@@ -76,7 +78,8 @@ impl UserRepository {
         E: crate::backend::ReadExecutor<'c>,
     {
         let row = sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {users} WHERE email = $1",
+            "SELECT {columns} FROM {users} WHERE email = $1",
+            columns = User::COLUMNS,
             users = USER
         )))
         .bind(canonical_email(email))
@@ -97,8 +100,9 @@ impl UserRepository {
             UPDATE {users}
             SET email = $2, given_name = $3, family_name = $4, nickname = $5, picture = $6, phone_number = $7, attrs = $8, updated_at = $9
             WHERE id = $1
-            RETURNING *
+            RETURNING {columns}
         ",
+                columns = User::COLUMNS,
                 users = USER
             )),
         )
@@ -124,7 +128,8 @@ impl UserRepository {
         attrs: &serde_json::Value,
     ) -> Result<User> {
         Ok(sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
-            "UPDATE {users} SET attrs = $2, updated_at = $3 WHERE id = $1 RETURNING *",
+            "UPDATE {users} SET attrs = $2, updated_at = $3 WHERE id = $1 RETURNING {columns}",
+            columns = User::COLUMNS,
             users = USER,
         )))
         .bind(id)
@@ -187,7 +192,8 @@ impl UserRepository {
             format!("WHERE {}", conditions.join(" AND "))
         };
         format!(
-            "SELECT u.* FROM {users} u {join} {filter} ORDER BY {key} DESC LIMIT {limit}",
+            "SELECT {columns} FROM {users} u {join} {filter} ORDER BY {key} DESC LIMIT {limit}",
+            columns = crate::backend::qualified("u", User::COLUMNS),
             users = USER,
             limit = parameter()
         )
@@ -212,7 +218,8 @@ impl UserRepository {
         E: crate::backend::ReadExecutor<'c>,
     {
         let row = sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {users} WHERE id = $1",
+            "SELECT {columns} FROM {users} WHERE id = $1",
+            columns = User::COLUMNS,
             users = USER
         )))
         .bind(id)
@@ -228,7 +235,8 @@ impl UserRepository {
         id: &str,
     ) -> Result<Option<User>> {
         let row = sqlx::query_as::<_, User>(sqlx::AssertSqlSafe(format!(
-            "SELECT * FROM {users} WHERE id = $1 {for_update}",
+            "SELECT {columns} FROM {users} WHERE id = $1 {for_update}",
+            columns = User::COLUMNS,
             users = USER,
             for_update = crate::backend::FOR_UPDATE,
         )))
@@ -292,7 +300,7 @@ impl UserRepository {
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let mut sql = super::listing::search(USER, "id", USER_SEARCH_COLUMNS, page);
+        let mut sql = super::listing::search(USER, "id", User::COLUMNS, USER_SEARCH_COLUMNS, page);
         super::listing::user_filter(&mut sql, filter);
         super::listing::finish(&mut sql, "id", page.limit);
         Ok(sql.build_query_as::<User>().fetch_all(ex).await?)
