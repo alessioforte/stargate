@@ -29,6 +29,8 @@ translation of visible validation and API messages. It samples the first frames
 of login, logout and signed-out in both themes and checks browser errors during
 hydration. The native login case retries an incorrect password and verifies
 that the parked request's presentation hints survive without JavaScript.
+Returns to login after social errors and password recovery retain the same
+flow across reloads; a new destination or credential link starts another.
 
 ## Layout
 

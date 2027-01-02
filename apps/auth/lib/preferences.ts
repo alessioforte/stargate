@@ -8,6 +8,7 @@ interface Preferences {
 
 interface FlowPreferences extends Preferences {
   id: string;
+  returnTo?: string;
   manual: Preferences;
 }
 
@@ -61,6 +62,7 @@ function readFlow(): FlowPreferences | undefined {
     if (flow && typeof flow.id === "string") {
       return {
         id: flow.id,
+        returnTo: typeof flow.returnTo === "string" ? flow.returnTo : undefined,
         language: preferredLanguage(flow.language),
         colorScheme: colorScheme(flow.colorScheme),
         manual: {
@@ -103,18 +105,29 @@ export function initializePreferences(): Required<Preferences> {
   const hasLocaleHint =
     !/\/logout\/?$/.test(window.location.pathname) && params.has("ui_locales");
   const hasHints = hasLocaleHint || params.has("color_scheme");
-  const isEntry =
-    /\/login\/?$/.test(window.location.pathname) || params.has("token");
-  const id =
-    flowId ??
-    (hasHints || isEntry
-      ? window.location.pathname + window.location.search
-      : undefined);
+  const isLogin = /\/login\/?$/.test(window.location.pathname);
+  const hasToken = params.has("token");
+  const isEntry = isLogin || hasToken;
   const previous = activeFlow ?? readFlow();
+  const returnTo = params.get("return_to") ?? undefined;
+  const continuesLogin =
+    previous &&
+    !flowId &&
+    !hasToken &&
+    isLogin &&
+    (returnTo !== undefined
+      ? returnTo === previous.returnTo
+      : params.has("error"));
+  const id = continuesLogin
+    ? previous.id
+    : (flowId ??
+      (hasHints || isEntry
+        ? window.location.pathname + window.location.search
+        : undefined));
   activeFlow =
     previous && (!id || id === previous.id)
       ? previous
-      : { id: id ?? window.location.pathname, manual: {} };
+      : { id: id ?? window.location.pathname, returnTo, manual: {} };
   if (hasLocaleHint)
     activeFlow.language = preferredLanguage(params.get("ui_locales"));
   if (params.has("color_scheme"))

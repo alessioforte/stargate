@@ -1842,7 +1842,10 @@ guard; unresponsive peers log at debug level.
   `lib/preferences.ts` resolves presentation preferences: a manual choice in
   the current tab's flow, the URL hint, a saved manual preference, then the
   browser. `stargate.auth.appearance` in sessionStorage keeps flow hints and
-  overrides; `stargate.auth.language` and `mantine-color-scheme-value` in
+  overrides plus the initial `return_to`. A login without `flow` continues
+  it when `return_to` matches, or when it has an error without a destination;
+  different flows, destinations and credential links start anew.
+  `stargate.auth.language` and `mantine-color-scheme-value` in
   localStorage keep only manual preferences. The external initializer sets the
   theme before paint; the store initializes language after hydration. The
   Console passes its language and resolved theme to every hosted login and

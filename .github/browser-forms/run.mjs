@@ -101,7 +101,14 @@ try {
     await logoutConfirmation(browser);
     await nativeLogin(browser);
     await formPost(browser, relyingParty);
-    await checkAppearance(browser, ISSUER);
+    await checkAppearance(
+      browser,
+      ISSUER,
+      authorizeUrl({
+        redirectUri: `${RP_A}/login-cb`,
+        state: "appearance-state",
+      }),
+    );
   } finally {
     if (browser) {
       await browser.close();

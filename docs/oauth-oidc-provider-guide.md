@@ -568,10 +568,14 @@ With JavaScript, the hosted app resolves each preference in this order:
 Parameters never update saved preferences. A manual choice is saved for future
 visits and stays effective through MFA, organization selection, consent,
 step-up and reloads in the same flow. A new authorization flow applies its
-own parameters before earlier preferences. The external initializer sets the
-theme before the first paint, with no inline script; prerendered pages hydrate
-before changing their text to the chosen language. Without JavaScript, the
-prerendered form keeps its build-time text and theme, while the server retains
+own parameters before earlier preferences. Returning to login with the same
+`return_to` keeps the current flow, including a failed social sign-in or a
+return from password recovery. A login error without `return_to` also keeps
+it. A different return destination or a credential link starts a new flow.
+The external initializer sets the theme before the first paint, with no inline
+script; prerendered pages hydrate before changing their text to the chosen
+language. Without JavaScript, the prerendered form keeps its build-time text
+and theme, while the server retains
 the hints for the authorization flow. The logout endpoint continues to ignore
 `ui_locales`.
 

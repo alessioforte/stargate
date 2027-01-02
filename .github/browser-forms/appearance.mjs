@@ -44,7 +44,7 @@ async function selectLanguage(page, from, to) {
 }
 
 /** Real built pages exercise the initializer, Mantine and hydration together. */
-export async function checkAppearance(browser, issuer) {
+export async function checkAppearance(browser, issuer, authorizationUrl) {
   for (const theme of ["light", "dark"]) {
     for (const route of ["login", "logout", "signed-out"]) {
       const context = await browser.newContext({
@@ -223,7 +223,99 @@ export async function checkAppearance(browser, issuer) {
   } finally {
     await context.close();
   }
+  await checkLoginReturns(browser, issuer, authorizationUrl);
   console.log(
     "appearance: preference precedence, first frames, hydration and live translations passed",
   );
+}
+
+async function checkLoginReturns(browser, issuer, authorizationUrl) {
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    locale: "en-US",
+    colorScheme: "light",
+  });
+  try {
+    const page = await context.newPage();
+    const authorize = new URL(authorizationUrl);
+    authorize.searchParams.set("ui_locales", "it");
+    authorize.searchParams.set("color_scheme", "dark");
+    await page.goto(authorize.toString());
+    await language(page, "it");
+    await scheme(page, "dark");
+    const returnTo = new URL(page.url()).searchParams.get("return_to");
+    assert.ok(returnTo, "authorization should provide a return destination");
+
+    const cancelled = new URL(`${issuer}/auth/login`);
+    cancelled.search = new URLSearchParams({
+      error: "social_cancelled",
+      return_to: returnTo,
+    });
+    await page.goto(cancelled.toString());
+    await language(page, "it");
+    await scheme(page, "dark");
+    await page.reload();
+    await language(page, "it");
+    await scheme(page, "dark");
+
+    await page.goto(`${issuer}/auth/login?error=social_failed`);
+    await language(page, "it");
+    await scheme(page, "dark");
+    await page.reload();
+    await language(page, "it");
+    await scheme(page, "dark");
+
+    await page
+      .getByRole("link", { name: "Password dimenticata", exact: true })
+      .click();
+    await page
+      .getByRole("link", { name: "Torna al login", exact: true })
+      .click();
+    assert.equal(new URL(page.url()).searchParams.get("return_to"), returnTo);
+    await page.reload();
+    await language(page, "it");
+    await scheme(page, "dark");
+
+    // A manual choice still wins when the same flow supplies its hints again.
+    await selectLanguage(page, "it", "en");
+    await page
+      .getByRole("button", { name: "Toggle theme", exact: true })
+      .click();
+    cancelled.searchParams.set("ui_locales", "it");
+    cancelled.searchParams.set("color_scheme", "dark");
+    await page.goto(cancelled.toString());
+    await language(page, "en");
+    await scheme(page, "light");
+
+    // An explicit new flow takes its own hints before the saved preferences.
+    await page.goto(authorize.toString());
+    await language(page, "it");
+    await scheme(page, "dark");
+
+    const linked = new URL(cancelled);
+    linked.searchParams.set(
+      "return_to",
+      new URL(page.url()).searchParams.get("return_to"),
+    );
+    linked.searchParams.delete("ui_locales");
+    linked.searchParams.delete("color_scheme");
+    linked.searchParams.set("token", "new-link");
+    await page.goto(linked.toString());
+    await language(page, "en");
+    await scheme(page, "light");
+
+    await page.goto(authorize.toString());
+    await language(page, "it");
+    await scheme(page, "dark");
+    await page.goto(
+      `${issuer}/auth/login?return_to=${encodeURIComponent(`${issuer}/another-application`)}`,
+    );
+    await language(page, "en");
+    await scheme(page, "light");
+    await page.reload();
+    await language(page, "en");
+    await scheme(page, "light");
+  } finally {
+    await context.close();
+  }
 }
