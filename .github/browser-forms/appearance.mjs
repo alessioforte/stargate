@@ -199,17 +199,11 @@ export async function checkAppearance(browser, issuer) {
       .fill("Incorrect-Password-9281!");
     await page.locator('button[type="submit"]').click();
     await page.getByRole("alert").waitFor();
-    const italian = await page.getByRole("alert").textContent();
     await selectLanguage(page, "it", "en");
-    await page.waitForFunction(
-      (previous) =>
-        document.querySelector('[role="alert"]')?.textContent !== previous,
-      italian,
-    );
-    assert.match(
-      await page.getByRole("alert").textContent(),
-      /Invalid username or password/,
-    );
+    await page
+      .getByRole("alert")
+      .getByText("Invalid username or password", { exact: true })
+      .waitFor();
 
     await page.goto(
       `${issuer}/auth/reset-password?flow=reset-feedback&ui_locales=en`,
@@ -218,17 +212,14 @@ export async function checkAppearance(browser, issuer) {
     await page.locator('input[type="email"]').fill("unknown@example.com");
     await page.locator('button[type="submit"]').click();
     await page.getByRole("alert").waitFor();
-    const english = await page.getByRole("alert").textContent();
     await selectLanguage(page, "en", "it");
-    await page.waitForFunction(
-      (previous) =>
-        document.querySelector('[role="alert"]')?.textContent !== previous,
-      english,
-    );
-    assert.match(
-      await page.getByRole("alert").textContent(),
-      /inviato un link per reimpostare/,
-    );
+    await page
+      .getByRole("alert")
+      .getByText(
+        "Se un account usa questo indirizzo, è stato inviato un link per reimpostare la password. Controlla la tua email.",
+        { exact: true },
+      )
+      .waitFor();
   } finally {
     await context.close();
   }
