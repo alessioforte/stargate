@@ -457,8 +457,8 @@ async fn id_lookups_use_their_indexes_with_text_parameters() {
         ),
     ] {
         for (statement, paged) in [
-            (filtered(SELECT_ROWS, &filter), false),
-            (filtered("SELECT COUNT(*)", &filter), false),
+            (filtered(OutboxEventRow::COLUMNS, &filter), false),
+            (filtered("COUNT(*)", &filter), false),
             (listing(&filter, 20, 0), true),
         ] {
             let explain = format!("EXPLAIN {}", statement.into_string());

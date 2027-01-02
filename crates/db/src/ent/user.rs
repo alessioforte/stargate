@@ -90,6 +90,10 @@ pub struct User {
 }
 
 impl User {
+    pub(crate) const COLUMNS: &str = "\
+        id, email, given_name, family_name, nickname, picture, phone_number, attrs, created_at, \
+        updated_at";
+
     pub fn new(email: String, nickname: String) -> Self {
         let id = ulid::Ulid::generate().to_string();
         let now = Timestamp::now();

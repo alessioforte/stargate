@@ -1,16 +1,20 @@
-use crate::backend::Db;
+use crate::backend::{Db, qualified};
 use crate::ent::{ApiKeyFilter, ApiKeyOwner, SearchPage, UserFilter};
 use sqlx::QueryBuilder;
 
 pub(super) fn search(
     table: &'static str,
     key: &'static str,
-    columns: &[&'static str],
+    columns: &str,
+    searched: &[&'static str],
     page: &SearchPage<'_>,
 ) -> QueryBuilder<Db> {
-    let mut sql = QueryBuilder::new("SELECT e.* FROM ");
-    sql.push(table).push(" e WHERE TRUE");
-    text_filter(&mut sql, table, columns, page.query);
+    let mut sql = QueryBuilder::new("SELECT ");
+    sql.push(qualified("e", columns))
+        .push(" FROM ")
+        .push(table)
+        .push(" e WHERE TRUE");
+    text_filter(&mut sql, table, searched, page.query);
     if let Some(before) = page.before {
         sql.push(" AND (e.created_at, e.")
             .push(key)

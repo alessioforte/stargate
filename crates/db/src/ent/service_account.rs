@@ -15,6 +15,8 @@ pub struct ServiceAccount {
 }
 
 impl ServiceAccount {
+    pub(crate) const COLUMNS: &str = "id, name, description, attrs, org_id, created_at, updated_at";
+
     pub fn new(name: String, description: Option<String>, org_id: Option<String>) -> Self {
         let id = ulid::Ulid::generate().to_string();
         let now = Timestamp::now();

@@ -47,6 +47,10 @@ pub enum ArchiveOutcome {
 }
 
 impl OutboxEventRow {
+    pub(crate) const COLUMNS: &str = "\
+        event_id, payload, seq, operation_id, created_at, published_at, ack_outcome, ack_reason, \
+        acked_at, publish_attempts, next_publish_at";
+
     pub fn status(&self) -> OutboxStatus {
         match self.ack_outcome {
             Some(ArchiveOutcome::Stored | ArchiveOutcome::Duplicate) => OutboxStatus::Archived,

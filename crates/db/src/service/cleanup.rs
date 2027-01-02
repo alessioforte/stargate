@@ -67,10 +67,11 @@ impl super::Service {
             (1..=100).contains(&limit),
             "cleanup page size must be 1..100"
         );
-        Ok(sqlx::query_as(
-            "SELECT * FROM store_cleanup WHERE completed_at IS NULL
+        Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {columns} FROM store_cleanup WHERE completed_at IS NULL
             AND ($1 IS NULL OR id > $1) ORDER BY id LIMIT $2",
-        )
+            columns = StoreCleanupRow::COLUMNS,
+        )))
         .bind(before)
         .bind(limit)
         .fetch_all(&self.pool)
@@ -107,9 +108,10 @@ impl super::Service {
             FOR_UPDATE_SKIP_LOCKED
         };
         let query = format!(
-            "SELECT * FROM store_cleanup WHERE completed_at IS NULL
+            "SELECT {columns} FROM store_cleanup WHERE completed_at IS NULL
             AND (($1 IS NOT NULL AND id = $1) OR ($1 IS NULL AND next_attempt_at <= $2))
-            ORDER BY next_attempt_at, id LIMIT 1 {lock}"
+            ORDER BY next_attempt_at, id LIMIT 1 {lock}",
+            columns = StoreCleanupRow::COLUMNS,
         );
         let row = sqlx::query_as(sqlx::AssertSqlSafe(query))
             .bind(id)

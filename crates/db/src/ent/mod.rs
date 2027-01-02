@@ -1,3 +1,10 @@
+//! Row types and the columns their queries read.
+//!
+//! A type read by its own queries lists its columns once, in `COLUMNS`, and
+//! every query selects that list. PostgreSQL rejects a cached statement whose
+//! result type changed, so a star projection would break the replicas already
+//! running as soon as a migration adds a column.
+
 mod listing;
 pub use listing::{
     ApiKeyFilter, ApiKeyOwner, InvitationFilter, ListCursor, SearchPage, UserFilter,

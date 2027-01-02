@@ -19,7 +19,11 @@ pub struct StoreCleanupRow {
     pub created_at: Timestamp,
     pub next_attempt_at: Timestamp,
     pub attempts: i64,
-    pub completed_at: Option<Timestamp>,
+}
+
+impl StoreCleanupRow {
+    pub(crate) const COLUMNS: &str =
+        "id, resource_kind, resource_id, payload, created_at, next_attempt_at, attempts";
 }
 
 #[derive(Debug, Clone, Default, PartialEq, sqlx::FromRow)]

@@ -939,8 +939,12 @@ may remain after a failed run and are replaced on the next attempt.
 
 During a rolling upgrade, old replicas continue using the upgraded schema.
 Migrations must therefore remain compatible with the previous release: add
-new structures first and remove old ones in a later release. The Job is
-cluster-only; edge applies SQLite migrations at startup.
+new structures first and remove old ones in a later release. A new table is
+compatible with every release. A new column, nullable or with a default, is
+compatible with replicas running `0.5.0` or later. Earlier releases are not:
+after the migration, a replica already running can answer `500` to requests that
+use the changed table until it is replaced. The Job is cluster-only; edge applies
+SQLite migrations at startup.
 
 ## Bootstrap the first administrator
 

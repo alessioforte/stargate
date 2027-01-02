@@ -1330,6 +1330,12 @@ immutable: never edit or squash them. Every schema change must be a new forward
 migration. Local databases created before the initial schema was consolidated
 must be recreated, because sqlx rejects a modified applied migration checksum.
 
+Queries in `crates/db` list the columns they read, never a star projection, so a
+migration that adds a column does not break the cached statements of running
+replicas. Each row type keeps its list in `COLUMNS` beside its struct
+(`crates/db/src/ent`); the rule and the steps to add a column are in
+`docs/development_rules.md`, "Queries name their columns".
+
 On SQLite, `users`, `organizations`, `service_accounts`, `oauth_clients` and
 `api_keys` each have an external-content FTS5 trigram index named
 `<table>_search`, keyed by the table's implicit `rowid` and maintained by

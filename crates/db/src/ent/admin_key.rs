@@ -5,8 +5,6 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct AdminKey {
     pub id: String,
-    #[serde(skip_serializing)]
-    pub key_hash: String,
     pub label: Option<String>,
     pub permissions: sqlx::types::Json<Vec<String>>,
     pub allowed_listeners: Option<sqlx::types::Json<Vec<String>>>,
@@ -16,8 +14,10 @@ pub struct AdminKey {
 }
 
 impl AdminKey {
+    pub(crate) const COLUMNS: &str =
+        "id, label, permissions, allowed_listeners, revoked, created_at, updated_at";
+
     pub fn new(
-        key_hash: String,
         label: Option<String>,
         permissions: Vec<String>,
         allowed_listeners: Option<Vec<String>>,
@@ -26,7 +26,6 @@ impl AdminKey {
         let now = Timestamp::now();
         AdminKey {
             id,
-            key_hash,
             label,
             permissions: sqlx::types::Json(permissions),
             allowed_listeners: allowed_listeners.map(sqlx::types::Json),

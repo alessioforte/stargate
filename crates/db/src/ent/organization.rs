@@ -15,6 +15,8 @@ pub struct Organization {
 }
 
 impl Organization {
+    pub(crate) const COLUMNS: &str = "id, name, description, attrs, created_at, updated_at";
+
     pub fn new(name: String, description: Option<String>) -> Self {
         let id = ulid::Ulid::generate().to_string();
         let now = Timestamp::now();
@@ -46,6 +48,10 @@ pub enum OrganizationMembershipMutation {
     Create,
     Update,
 }
+
+/// The membership metadata of [`OrgMembership`] and [`OrgMember`], read from
+/// `user_organizations` joined as `uo`.
+pub(crate) const MEMBERSHIP_COLUMNS: &str = "uo.role, uo.created_at AS member_since";
 
 /// An organization a user belongs to, with the membership metadata.
 #[derive(sqlx::FromRow, Debug, Clone, Serialize, Deserialize)]

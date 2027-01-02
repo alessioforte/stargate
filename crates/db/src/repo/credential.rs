@@ -1,5 +1,5 @@
 use crate::Timestamp;
-use crate::ent::{Credential, CredentialHistory, CredentialType};
+use crate::ent::{Credential, CredentialType};
 use anyhow::Result;
 
 pub const CREDENTIAL: &str = "credentials";
@@ -38,8 +38,9 @@ impl CredentialRepository {
             "
             INSERT INTO {credentials} (id, user_id, type, value, created_at, updated_at)
             VALUES ($1, $2, $3, $4, $5, $6)
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = Credential::COLUMNS,
             credentials = CREDENTIAL
         )))
         .bind(&credential.id)
@@ -65,8 +66,9 @@ impl CredentialRepository {
     {
         let row = sqlx::query_as::<_, Credential>(sqlx::AssertSqlSafe(format!(
             "
-            SELECT * FROM {credentials} WHERE user_id = $1 AND type = $2
+            SELECT {columns} FROM {credentials} WHERE user_id = $1 AND type = $2
         ",
+            columns = Credential::COLUMNS,
             credentials = CREDENTIAL
         )))
         .bind(user_id)
@@ -89,8 +91,9 @@ impl CredentialRepository {
             UPDATE {credentials}
             SET value = $1, updated_at = $4
             WHERE user_id = $2 AND type = $3
-            RETURNING *
+            RETURNING {columns}
         ",
+            columns = Credential::COLUMNS,
             credentials = CREDENTIAL
         )))
         .bind(new_password)
@@ -155,8 +158,6 @@ impl CredentialRepository {
         user_id: &str,
         value: &str,
     ) -> Result<()> {
-        let entry = CredentialHistory::new(user_id.to_string(), value.to_string());
-
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "
             INSERT INTO {history} (id, user_id, value, created_at)
@@ -164,28 +165,24 @@ impl CredentialRepository {
         ",
             history = CREDENTIAL_HISTORY
         )))
-        .bind(&entry.id)
-        .bind(&entry.user_id)
-        .bind(&entry.value)
-        .bind(entry.created_at)
+        .bind(ulid::Ulid::generate().to_string())
+        .bind(user_id)
+        .bind(value)
+        .bind(Timestamp::now())
         .execute(&mut **tx)
         .await?;
 
         Ok(())
     }
 
-    pub async fn get_history<'c, E>(
-        &self,
-        ex: E,
-        user_id: &str,
-        limit: i64,
-    ) -> Result<Vec<CredentialHistory>>
+    /// Previous password hashes, newest first.
+    pub async fn get_history<'c, E>(&self, ex: E, user_id: &str, limit: i64) -> Result<Vec<String>>
     where
         E: crate::backend::ReadExecutor<'c>,
     {
-        let rows = sqlx::query_as::<_, CredentialHistory>(sqlx::AssertSqlSafe(format!(
+        let hashes = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "
-            SELECT * FROM {history}
+            SELECT value FROM {history}
             WHERE user_id = $1
             ORDER BY created_at DESC, id DESC
             LIMIT $2
@@ -197,7 +194,7 @@ impl CredentialRepository {
         .fetch_all(ex)
         .await?;
 
-        Ok(rows)
+        Ok(hashes)
     }
 
     pub async fn prune_history(

@@ -8,6 +8,8 @@ pub struct SuperAdmin {
 }
 
 impl SuperAdmin {
+    pub(crate) const COLUMNS: &str = "user_id, active";
+
     pub fn new(user_id: String) -> Self {
         SuperAdmin {
             user_id,

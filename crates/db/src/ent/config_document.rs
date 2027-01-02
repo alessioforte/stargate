@@ -93,6 +93,11 @@ pub struct ConfigDocument {
     pub created_at: Timestamp,
 }
 
+impl ConfigDocument {
+    pub(crate) const COLUMNS: &str =
+        "id, kind, version, revision, content, source, created_by, created_at";
+}
+
 #[derive(Debug)]
 pub enum ConfigSaveOutcome {
     Saved(ConfigDocument),
